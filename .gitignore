@@ -1,0 +1,10 @@
+# Nix build links
+result
+result-*
+
+# Rust
+target/
+
+# Local secrets
+.env
+.env.*
