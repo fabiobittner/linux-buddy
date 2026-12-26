@@ -2,7 +2,7 @@
 
 ## Clicky
 
-The arrow's flight path and timing in `prototypes/gnome-probe/extension/extension.js` are adapted from `OverlayWindow.swift` in [farzaa/clicky](https://github.com/farzaa/clicky).
+The arrow's flight path and timing in `extension/extension.js` and `prototypes/gnome-probe/extension/extension.js` are adapted from `OverlayWindow.swift` in [farzaa/clicky](https://github.com/farzaa/clicky).
 
 ```text
 MIT License
@@ -28,3 +28,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ```
+
+## Speech library and models
+
+The app links to [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache License 2.0) and downloads two models, which are not part of this repository:
+
+- **Parakeet TDT 0.6b v3** by NVIDIA, converted by the sherpa-onnx project. License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Supertonic 3** by Supertone, converted by the sherpa-onnx project. License: MIT, the file is part of the download.

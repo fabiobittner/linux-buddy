@@ -1,0 +1,52 @@
+[package]
+name = "linux-buddy"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Hold a key, ask out loud, and an arrow shows you where to click"
+publish = false
+
+[dependencies]
+anthropic = "0.5"
+anyhow = "1"
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "global_shortcuts", "screenshot"] }
+async-channel = "2"
+async-trait = "0.1"
+bzip2 = "0.6"
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
+reqwest = { version = "0.13", features = ["json", "query", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+# Must match the sherpa-onnx library that the flake links against.
+sherpa-onnx = { version = "=1.13.8", default-features = false, features = ["shared"] }
+tar = "0.4"
+thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
+toml = "0.9"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+zbus = { version = "6", default-features = false, features = ["tokio"] }
+
+[dev-dependencies]
+anthropic = { version = "0.5", features = ["test-util"] }
+rstest = "0.26"
+tokio = { version = "1", features = ["test-util"] }
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+
+[profile.dev]
+debug = "line-tables-only"

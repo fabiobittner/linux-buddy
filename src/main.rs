@@ -1,0 +1,126 @@
+//! The app. A second start passes its command on to the copy that already runs.
+
+use std::{cell::OnceCell, rc::Rc};
+
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand, ValueEnum};
+use gtk::{gio, glib, prelude::*};
+use linux_buddy::{
+    APP_ID,
+    backend::{self, Request},
+    session::Command,
+    window::{Window, send_command},
+};
+use tokio::sync::mpsc;
+
+/// Hold a key, ask out loud, and an arrow shows you where to click.
+#[derive(Parser)]
+#[command(version)]
+struct Cli {
+    /// Start without opening the window
+    #[arg(long)]
+    background: bool,
+    #[command(subcommand)]
+    action: Option<Action>,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Start or stop listening, for keys that your desktop manages itself
+    Listen { step: Step },
+    /// Ask a question in writing
+    Ask { question: Vec<String> },
+    /// Stop the current answer
+    Cancel,
+    /// Close Linux Buddy
+    Quit,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Step {
+    Start,
+    Stop,
+    Toggle,
+}
+
+impl From<Step> for Command {
+    fn from(step: Step) -> Self {
+        match step {
+            Step::Start => Self::StartListening,
+            Step::Stop => Self::StopListening,
+            Step::Toggle => Self::ToggleListening,
+        }
+    }
+}
+
+/// Lives as long as the app.
+struct Running {
+    window: Rc<Window>,
+    requests: mpsc::Sender<Request>,
+    _stays_open: gio::ApplicationHoldGuard,
+}
+
+fn main() -> Result<glib::ExitCode> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "warn,linux_buddy=info".into()),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    // Answers --help and mistakes right here, before anything starts.
+    Cli::parse();
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .context("could not start the background work")?;
+    let app = gtk::Application::builder()
+        .application_id(APP_ID)
+        .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
+        .build();
+    let running: Rc<OnceCell<Running>> = Rc::default();
+    let handle = runtime.handle().clone();
+    app.connect_command_line(move |app, line| {
+        let cli = match Cli::try_parse_from(line.arguments()) {
+            Ok(cli) => cli,
+            Err(error) => {
+                tracing::warn!("{error}");
+                return glib::ExitCode::from(2);
+            }
+        };
+        let running = running.get_or_init(|| start(app, &handle));
+        act(app, running, cli);
+        glib::ExitCode::SUCCESS
+    });
+    let code = app.run();
+    runtime.shutdown_background();
+    Ok(code)
+}
+
+fn start(app: &gtk::Application, runtime: &tokio::runtime::Handle) -> Running {
+    let (requests, receiver) = mpsc::channel(16);
+    let (sender, updates) = async_channel::bounded(256);
+    runtime.spawn(backend::run(receiver, sender));
+    let window = Window::new(app, requests.clone());
+    let shown = Rc::clone(&window);
+    glib::spawn_future_local(async move {
+        while let Ok(update) = updates.recv().await {
+            shown.update(update);
+        }
+    });
+    Running { window, requests, _stays_open: app.hold() }
+}
+
+fn act(app: &gtk::Application, running: &Running, cli: Cli) {
+    match cli.action {
+        None if cli.background => (),
+        None => running.window.present(),
+        Some(Action::Listen { step }) => send_command(&running.requests, step.into()),
+        Some(Action::Ask { question }) => {
+            send_command(&running.requests, Command::Ask(question.join(" ")));
+        }
+        Some(Action::Cancel) => send_command(&running.requests, Command::Cancel),
+        Some(Action::Quit) => app.quit(),
+    }
+}

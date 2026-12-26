@@ -1,0 +1,111 @@
+//! Settings, kept in `~/.config/linux-buddy/config.toml`. API keys are never stored here.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+/// Where speech is recognised and spoken.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SpeechMode {
+    /// On this computer, at no cost.
+    #[default]
+    Offline,
+    /// AssemblyAI and ElevenLabs, with the user's own paid keys. Only ever used when chosen here.
+    Cloud,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub speech: SpeechMode,
+    pub claude_model: String,
+    /// Which of the offline voices speaks, from 0 to 9.
+    pub offline_voice: u8,
+    /// Voice ID from the ElevenLabs voice library. Needed for cloud speech.
+    pub elevenlabs_voice: Option<String>,
+    /// Suggested to the desktop once. The desktop decides, and the user can change it there.
+    pub shortcut: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            speech: SpeechMode::Offline,
+            claude_model: "claude-sonnet-5-6".into(),
+            offline_voice: 0,
+            elevenlabs_voice: None,
+            shortcut: "CTRL+ALT+space".into(),
+        }
+    }
+}
+
+impl Config {
+    /// Reads the settings. A missing file means the defaults.
+    pub fn load(path: &Path) -> Result<Self> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Self::default());
+            }
+            Err(error) => {
+                return Err(error).with_context(|| format!("could not read {}", path.display()));
+            }
+        };
+        toml::from_str(&text).with_context(|| format!("{} has a mistake", path.display()))
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)
+                .with_context(|| format!("could not create {}", folder.display()))?;
+        }
+        std::fs::write(path, toml::to_string_pretty(self)?)
+            .with_context(|| format!("could not write {}", path.display()))
+    }
+}
+
+pub fn config_file() -> PathBuf {
+    gtk::glib::user_config_dir().join("linux-buddy/config.toml")
+}
+
+/// Downloaded speech models live here.
+pub fn data_dir() -> PathBuf {
+    gtk::glib::user_data_dir().join("linux-buddy")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn speaks_offline_unless_told_otherwise() {
+        let folder = tempfile::tempdir().unwrap();
+        let config = Config::load(&folder.path().join("missing.toml")).unwrap();
+        assert_eq!(config.speech, SpeechMode::Offline);
+    }
+
+    #[test]
+    fn survives_saving_and_loading() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("new/config.toml");
+        let config = Config { speech: SpeechMode::Cloud, offline_voice: 3, ..Config::default() };
+        config.save(&path).unwrap();
+        assert_eq!(Config::load(&path).unwrap(), config);
+    }
+
+    #[test]
+    fn keeps_defaults_for_settings_that_are_left_out() {
+        let config: Config = toml::from_str("offline_voice = 2").unwrap();
+        assert_eq!(config, Config { offline_voice: 2, ..Config::default() });
+    }
+
+    #[test]
+    fn reports_a_misspelled_setting() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("config.toml");
+        std::fs::write(&path, "speach = \"cloud\"").unwrap();
+        assert!(Config::load(&path).is_err());
+    }
+}

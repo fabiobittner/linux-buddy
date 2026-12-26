@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Linux Buddy
+Comment=Hold a key, ask out loud, and an arrow shows you where to click
+Exec=linux-buddy
+Icon=org.linuxbuddy.App
+Categories=Utility;Accessibility;
+Keywords=assistant;help;voice;speech;
+StartupNotify=true

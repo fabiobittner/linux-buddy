@@ -93,9 +93,9 @@ flowchart TB
 
 ### AI services and cost
 
-Keep the original three services, each behind a swappable interface so local speech can follow later. Default to Claude Sonnet 5.6, with Opus 5.6 and Haiku 5.5 selectable. The Mac code still names Sonnet 4.6, which is an older and dearer model.
+Listening and speaking run offline by default, at no cost. AssemblyAI and ElevenLabs stay as an optional setting with your own keys, and the app never switches to them by itself. Every service sits behind a swappable interface. Default to Claude Sonnet 5.6, with Opus 5.6 and Haiku 5.5 selectable. The Mac code still names Sonnet 4.6, which is an older and dearer model.
 
-One question with one 1280×720 screenshot costs about **$0.024**, and the voice is most of it:
+One question with one 1280×720 screenshot costs about **$0.024** with the paid speech services. With offline speech only the Claude row remains, about $0.008:
 
 | Step | Assumption | Cost |
 | --- | --- | --- |
@@ -142,7 +142,7 @@ Each milestone ends in something that can be run and has a clear pass condition.
    - *Passes when* the M1 test passes on each of those five desktops and on Xfce.
 5. **M4, public release.** NixOS modules, `.deb`, `.rpm`, AUR, Flatpak, and tests on every change.
    - *Passes when* each package installs on a clean machine and completes one conversation.
-6. **Later.** Offline speech and voice (Zov shows a working setup), typed questions, drawing on screen, then agents and computer control. These copy the current HeyClicky, so they need their own design.
+6. **Later.** An optional local model for the answers, drawing on screen, then agents and computer control. These copy the current HeyClicky, so they need their own design.
 
 ### M0 results so far
 
@@ -157,11 +157,24 @@ Every check passed on a real machine on 26 December 2026: NixOS 27.05, GNOME 51.
 | Screen stream through the portal | Asks once, then opens in under 0.1 seconds | GNOME 51 |
 | XWayland window instead of the extension | Stays above a normal window and lets clicks through | GNOME 51 at 100% scaling |
 
-On the real machine, the second screenshot took 0.5 seconds and reopening the screen stream took 0.03 seconds. M1 therefore uses the stream wherever a quick answer matters.
+On the real machine, the second screenshot took 0.5 seconds and reopening the screen stream took 0.03 seconds. M1 uses the screenshot anyway. It is taken while you are still speaking, so nobody waits for it.
 
 - **The extension may become optional.** XWayland can draw and point. Following the pointer over Wayland apps still needs the extension.
 - **First-run setup needs a real window.** GNOME refuses the screenshot permission dialog unless the app asking has the focus, so a background program cannot request it.
 - **GNOME describes the shortcut in the system language.** The app must show that text as it is and never try to read the keys out of it.
+
+### M1 results so far
+
+The first version runs in a simulated GNOME 51 session with a stand-in for Claude. A question spoken into a virtual microphone was understood, answered aloud, and the arrow landed on the named spot. A real Claude answer and a real machine are still open, so M1 is not closed yet.
+
+| Part | Choice | Measured |
+| --- | --- | --- |
+| Listening | Parakeet v3, on the computer | German and English correct, under 1 second per question |
+| Voice | Supertonic 3, on the computer | About 0.8 seconds for 7 seconds of speech |
+| Paid speech | AssemblyAI and ElevenLabs, off by default | Only tested against stand-in servers |
+
+- **Norwegian is not supported offline.** Neither model knows it. Whisper understands it but is slower, and the voice would need another model.
+- **The four points from the prototype review are fixed.** They are listed at the end of this document.
 
 ## How it will be built
 

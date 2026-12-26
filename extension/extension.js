@@ -1,0 +1,299 @@
+// Draws the arrow of Linux Buddy. It is shown only while the app runs, and only the app may move it.
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import St from 'gi://St';
+
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+const CLIENT_NAME = 'org.linuxbuddy.Core';
+const OBJECT_PATH = '/org/linuxbuddy/Overlay';
+const INTERFACE = `
+<node>
+  <interface name="org.linuxbuddy.Overlay">
+    <method name="GetState"><arg type="s" direction="out" name="json"/></method>
+    <method name="SetPhase"><arg type="s" direction="in" name="phase"/></method>
+    <method name="PointAt">
+      <arg type="u" direction="in" name="monitor"/>
+      <arg type="d" direction="in" name="x"/>
+      <arg type="d" direction="in" name="y"/>
+      <arg type="s" direction="in" name="label"/>
+    </method>
+  </interface>
+</node>`;
+
+const BUDDY_SIZE = 28;
+// Resting place, below and right of the pointer.
+const FOLLOW_OFFSET = 18;
+const MAX_LABEL_LENGTH = 60;
+// How long the arrow stays on its target after the answer has been read.
+const LINGER_SECONDS = 4;
+
+// Each phase differs in colour and in shape, so it can be told apart without seeing colours.
+const PHASES = {
+    idle: {color: [0.10, 0.37, 0.84], ring: false, pulse: false},
+    listening: {color: [0.75, 0.11, 0.16], ring: true, pulse: false},
+    thinking: {color: [0.10, 0.37, 0.84], ring: true, pulse: true},
+    speaking: {color: [0.10, 0.37, 0.84], ring: true, pulse: false},
+};
+
+export default class LinuxBuddyExtension extends Extension {
+    enable() {
+        this._client = null;
+        this._phase = 'idle';
+        this._isPointing = false;
+        this._tip = {x: 0, y: 0};
+        this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+
+        // reactive: false lets clicks fall through to the app below.
+        this._buddy = new St.DrawingArea({
+            reactive: false,
+            visible: false,
+            width: BUDDY_SIZE * this._scale,
+            height: BUDDY_SIZE * this._scale,
+        });
+        this._buddy.connect('repaint', area => this._draw(area));
+        // White on this blue has a contrast of 5.8 to 1.
+        this._bubble = new St.Label({
+            reactive: false,
+            visible: false,
+            style: 'background-color: #1a5fd6; color: white; border-radius: 10px; padding: 6px 10px; font-weight: bold;',
+        });
+        // Added straight to uiGroup: it stays above windows and full-screen apps.
+        for (const actor of [this._bubble, this._buddy])
+            Main.uiGroup.add_child(actor);
+
+        // Fires only when the pointer moves, so an idle desktop costs nothing.
+        this._cursorTracker = global.backend.get_cursor_tracker();
+        // Versions that stop tracking an unwatched pointer have these methods.
+        this._cursorTracker.track_position?.();
+        this._cursorSignal = this._cursorTracker.connect('position-invalidated', () => this._follow());
+
+        this._dbus = Gio.DBusExportedObject.wrapJSObject(INTERFACE, this);
+        this._dbus.export(Gio.DBus.session, OBJECT_PATH);
+        this._watch = Gio.bus_watch_name(Gio.BusType.SESSION, CLIENT_NAME, Gio.BusNameWatcherFlags.NONE,
+            (_connection, _name, owner) => this._clientAppeared(owner),
+            () => this._clientVanished());
+    }
+
+    disable() {
+        Gio.bus_unwatch_name(this._watch);
+        this._dbus.unexport();
+        this._dbus = null;
+        this._stopMoving();
+        this._cursorTracker.disconnect(this._cursorSignal);
+        this._cursorTracker.untrack_position?.();
+        this._cursorTracker = null;
+        this._buddy.destroy();
+        this._bubble.destroy();
+        this._buddy = null;
+        this._bubble = null;
+        this._client = null;
+    }
+
+    _clientAppeared(owner) {
+        this._client = owner;
+        this._setPhase('idle');
+        this._returnToPointer();
+        this._buddy.show();
+    }
+
+    _clientVanished() {
+        this._client = null;
+        this._returnToPointer();
+        this._buddy?.hide();
+    }
+
+    // --- D-Bus methods. The Async suffix hands over the caller, so that it can be checked. ---
+
+    GetStateAsync(_params, invocation) {
+        this._answer(invocation, () => new GLib.Variant('(s)', [JSON.stringify({
+            pointerMonitor: global.display.get_current_monitor(),
+            monitors: Main.layoutManager.monitors.map(m => ({
+                index: m.index, x: m.x, y: m.y, width: m.width, height: m.height,
+            })),
+        })]));
+    }
+
+    SetPhaseAsync([phase], invocation) {
+        this._answer(invocation, () => {
+            if (!Object.hasOwn(PHASES, phase))
+                throw new Error('unknown phase');
+            this._setPhase(phase);
+            if (phase === 'listening')
+                this._returnToPointer();
+            else if (phase === 'idle' && this._isPointing)
+                this._returnLater();
+        });
+    }
+
+    // x and y run from 0 to 1 across one monitor, so display scaling never matters.
+    PointAtAsync([index, x, y, label], invocation) {
+        this._answer(invocation, () => {
+            const monitor = Main.layoutManager.monitors[index];
+            if (!monitor)
+                throw new Error('unknown monitor');
+            if (![x, y].every(value => value >= 0 && value <= 1))
+                throw new Error('the spot is outside the monitor');
+            const target = {
+                x: monitor.x + x * (monitor.width - 1),
+                y: monitor.y + y * (monitor.height - 1),
+            };
+            this._fly(target, () => this._showBubble([...label].slice(0, MAX_LABEL_LENGTH).join(''), monitor));
+        });
+    }
+
+    _answer(invocation, action) {
+        if (this._client === null || invocation.get_sender() !== this._client) {
+            invocation.return_dbus_error('org.freedesktop.DBus.Error.AccessDenied',
+                'Only the Linux Buddy app may use this');
+            return;
+        }
+        try {
+            invocation.return_value(action() ?? null);
+        } catch (error) {
+            invocation.return_dbus_error('org.freedesktop.DBus.Error.InvalidArgs', error.message);
+        }
+    }
+
+    // --- Drawing ---
+
+    _setPhase(phase) {
+        this._phase = phase;
+        this._buddy.queue_repaint();
+        this._buddy.remove_transition('opacity');
+        this._buddy.opacity = 255;
+        if (PHASES[phase].pulse && St.Settings.get().enable_animations) {
+            const pulse = new Clutter.PropertyTransition({
+                property_name: 'opacity', duration: 700, repeat_count: -1, auto_reverse: true,
+            });
+            pulse.set_from(255);
+            pulse.set_to(110);
+            this._buddy.add_transition('opacity', pulse);
+        }
+    }
+
+    _draw(area) {
+        const cr = area.get_context();
+        const [w, h] = area.get_surface_size();
+        const {color, ring} = PHASES[this._phase];
+        // The tip sits exactly at the top left corner of the actor.
+        cr.moveTo(0, 0);
+        cr.lineTo(w * 0.80, h * 0.36);
+        cr.lineTo(w * 0.36, h * 0.80);
+        cr.closePath();
+        cr.setSourceRGBA(...color, 1);
+        cr.fillPreserve();
+        // A white edge keeps the arrow visible on a background of the same colour.
+        cr.setSourceRGBA(1, 1, 1, 0.9);
+        cr.setLineWidth(w * 0.05);
+        cr.stroke();
+        if (ring) {
+            cr.arc(w * 0.76, h * 0.76, w * 0.17, 0, 2 * Math.PI);
+            cr.setSourceRGBA(...color, 1);
+            cr.fillPreserve();
+            cr.setSourceRGBA(1, 1, 1, 0.9);
+            cr.stroke();
+        }
+        cr.$dispose();
+    }
+
+    _showBubble(label, monitor) {
+        if (!label)
+            return;
+        this._bubble.text = label;
+        this._bubble.show();
+        const [, width] = this._bubble.get_preferred_width(-1);
+        const [, height] = this._bubble.get_preferred_height(-1);
+        const gap = BUDDY_SIZE * this._scale;
+        // Keep the bubble on the same monitor as the target.
+        const maxX = monitor.x + monitor.width - width;
+        const maxY = monitor.y + monitor.height - height;
+        this._bubble.set_position(
+            Math.round(Math.max(monitor.x, Math.min(this._tip.x + gap, maxX))),
+            Math.round(Math.max(monitor.y, Math.min(this._tip.y + gap, maxY))));
+    }
+
+    // --- Movement ---
+
+    _moveTip(x, y) {
+        this._tip = {x, y};
+        this._buddy.set_position(Math.round(x), Math.round(y));
+    }
+
+    _follow() {
+        if (this._isPointing || this._client === null)
+            return;
+        const [x, y] = global.get_pointer();
+        const offset = FOLLOW_OFFSET * this._scale;
+        this._moveTip(x + offset, y + offset);
+    }
+
+    _returnToPointer() {
+        this._stopMoving();
+        this._bubble?.hide();
+        this._isPointing = false;
+        this._follow();
+    }
+
+    _returnLater() {
+        this._cancelReturn();
+        this._returnTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, LINGER_SECONDS, () => {
+            this._returnTimer = 0;
+            this._returnToPointer();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _cancelReturn() {
+        if (this._returnTimer)
+            GLib.source_remove(this._returnTimer);
+        this._returnTimer = 0;
+    }
+
+    _stopMoving() {
+        this._cancelReturn();
+        this._flight?.stop();
+        this._flight = null;
+    }
+
+    _fly(target, onArrived) {
+        this._stopMoving();
+        this._bubble.hide();
+        this._isPointing = true;
+        for (const actor of [this._bubble, this._buddy])
+            Main.uiGroup.set_child_above_sibling(actor, null);
+        if (!St.Settings.get().enable_animations) {
+            this._moveTip(target.x, target.y);
+            onArrived();
+            return;
+        }
+        const start = {...this._tip};
+        const distance = Math.hypot(target.x - start.x, target.y - start.y);
+        // A curve that lifts the middle of the path. Path and timing are adapted from
+        // Clicky (MIT), see THIRD_PARTY_NOTICES.md.
+        const control = {
+            x: (start.x + target.x) / 2,
+            y: (start.y + target.y) / 2 - Math.min(distance * 0.2, 80),
+        };
+        this._flight = new Clutter.Timeline({
+            actor: this._buddy,
+            duration: Math.min(Math.max(distance / 0.8, 600), 1400),
+            progress_mode: Clutter.AnimationMode.EASE_IN_OUT_CUBIC,
+        });
+        this._flight.connect('new-frame', timeline => {
+            const t = timeline.get_progress();
+            const u = 1 - t;
+            this._moveTip(
+                u * u * start.x + 2 * u * t * control.x + t * t * target.x,
+                u * u * start.y + 2 * u * t * control.y + t * t * target.y);
+        });
+        this._flight.connect('completed', () => {
+            this._flight = null;
+            this._moveTip(target.x, target.y);
+            onArrived();
+        });
+        this._flight.start();
+    }
+}

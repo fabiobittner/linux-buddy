@@ -4,12 +4,65 @@ An on-screen helper for Linux: hold a key, ask out loud, hear the answer, and wa
 
 ## Status
 
-The app itself is not built yet. A prototype has shown on NixOS with GNOME 51 that the desktop allows everything the app needs.
+First version for GNOME on Wayland. It was tested in a simulated GNOME 51 session with a stand-in for Claude. Other desktops follow, see the [plan](docs/plan.md).
 
-## What is here
+## Install on NixOS
 
-- [`docs/plan.md`](docs/plan.md): the build plan, with milestones, risks and open questions.
-- [`prototypes/gnome-probe`](prototypes/gnome-probe): a test app that checks the overlay, the hold-to-talk key, screenshots and the screen stream on GNOME 48 to 51.
+In a terminal, in this folder:
+
+```sh
+nix-env -f . -i
+```
+
+The first time, this takes several minutes because the app is compiled. Then log out and log in again, so that GNOME finds the extension that draws the arrow.
+
+With flakes, add this repository as an input and import `linux-buddy.nixosModules.default` instead. Do not let the input follow your own nixpkgs: the app needs the exact version of the speech library that `flake.lock` names.
+
+To remove it, run `nix-env -e linux-buddy` and delete `~/.local/share/linux-buddy`.
+
+## Set up
+
+Open "Linux Buddy" from the app overview and go through the window from top to bottom:
+
+1. **Offline speech:** download the speech models once (620 MB).
+2. **Claude API key:** create one at [platform.claude.com](https://platform.claude.com) and paste it. It is stored in your keyring.
+3. **Screenshots:** allow them.
+4. **Key to hold:** accept Ctrl+Alt+Space or choose another key.
+
+Then hold the key in any app, ask your question, and let go. You can close the window. The app keeps running until you run `linux-buddy quit` or log out.
+
+## Speech
+
+By default, listening and speaking happen on your computer and cost nothing. German and English were tested. The voice knows 31 languages, but Norwegian is not one of them.
+
+As an alternative you can choose AssemblyAI and ElevenLabs in the window, with your own paid keys. That also needs `elevenlabs_voice = "<voice ID>"` in `~/.config/linux-buddy/config.toml` and a restart of the app. The app never switches to the paid services by itself.
+
+## What leaves your computer
+
+With each question, the text of the question, the last six questions and answers, and a picture of each screen go to Claude. Your voice stays here, unless you choose the paid speech services. Screenshots are deleted from the disk as soon as they are read.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `linux-buddy --background` | Starts without a window, for example at login |
+| `linux-buddy ask "Where are the settings?"` | Asks in writing |
+| `linux-buddy listen toggle` | Starts or stops listening, for keys that your desktop manages itself |
+| `linux-buddy cancel` | Stops the current answer |
+| `linux-buddy quit` | Closes the app |
+
+`~/.config/linux-buddy/config.toml` also accepts `claude_model` (default `claude-sonnet-5-6`), `offline_voice` (0 to 9) and `shortcut`.
+
+## Develop
+
+```sh
+nix develop
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo deny check
+```
+
+The test with the real speech models is described in [`tests/offline_speech.rs`](tests/offline_speech.rs). The earlier desktop test app is in [`prototypes/gnome-probe`](prototypes/gnome-probe).
 
 ## License
 

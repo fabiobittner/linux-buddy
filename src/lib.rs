@@ -1,0 +1,20 @@
+//! Linux Buddy: hold a key, ask out loud, hear the answer, and see where to click.
+//!
+//! [`session`] runs the conversation and knows nothing about the desktop. The parts it needs are
+//! traits: [`speech::SpeechToText`], [`speech::TextToSpeech`], [`answer::AnswerEngine`],
+//! [`audio::AudioDevice`] and [`desktop::Desktop`].
+
+pub mod answer;
+pub mod audio;
+pub mod backend;
+pub mod config;
+pub mod desktop;
+pub mod reply;
+pub mod screen;
+pub mod secrets;
+pub mod session;
+pub mod speech;
+pub mod window;
+
+/// Desktop file name, D-Bus name and portal identity of the app.
+pub const APP_ID: &str = "org.linuxbuddy.App";
