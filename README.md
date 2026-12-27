@@ -56,7 +56,7 @@ While Linux Buddy speaks, the sentence also appears at the bottom of the screen.
 
 ## When it listens
 
-A line at the bottom of the screen says "Listening…" while the microphone is on, and "Heard you" as soon as it is off. It stops when you let go of the first key, in any order. If your keys are not held, for example because you started it with a command, it stops after ten seconds of silence.
+A line at the bottom of the screen says "Listening…" while the microphone is on, and "Heard you" as soon as it is off. It stops when you let go of the first key, in any order. The keys also work while the calendar or another menu of GNOME is open. If your keys are not held, for example because you started it with a command, it stops after ten seconds of silence.
 
 ## Dictation
 

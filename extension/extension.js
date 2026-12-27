@@ -13,6 +13,7 @@ import {PictureBoard, ScreenMarks} from './drawing.js';
 import {Hold} from './hold.js';
 import {Indicator} from './indicator.js';
 import {insertText, stop as stopInserting} from './insert.js';
+import {allowInMenus, restore as restoreKeys} from './keys.js';
 import {drawRing, drawShape, getLook, setLook} from './look.js';
 import {Subtitles} from './subtitles.js';
 
@@ -40,6 +41,7 @@ const INTERFACE = `
     <method name="CloseBoard"/>
     <method name="Caption"><arg type="s" direction="in" name="text"/></method>
     <method name="Suggest"><arg type="as" direction="in" name="questions"/></method>
+    <method name="KeysChanged"/>
     <method name="WatchTarget"/>
     <method name="IsSettled"><arg type="b" direction="out" name="settled"/></method>
     <method name="Insert"><arg type="s" direction="in" name="text"/></method>
@@ -89,7 +91,7 @@ const PHASES = {
 };
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 6;
+const VERSION = 7;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -164,6 +166,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._hold.destroy();
         this._hold = null;
         stopInserting();
+        restoreKeys();
         this._subtitles = null;
         this._removeIndicator();
         this._buddy.destroy();
@@ -212,10 +215,13 @@ export default class LinuxBuddyExtension extends Extension {
             if (!Object.hasOwn(PHASES, phase))
                 throw new Error('unknown phase');
             this._setPhase(phase);
-            if (phase === 'listening' || phase === 'dictating')
+            if (phase === 'listening' || phase === 'dictating') {
+                // GNOME may have registered the keys again since the last time.
+                allowInMenus().catch(logError);
                 this._hold.start();
-            else
+            } else {
                 this._hold.end();
+            }
             // While it speaks and waits, a click at the arrow counts.
             if (phase !== 'speaking' && phase !== 'waiting')
                 this._stopWatching();
@@ -316,6 +322,13 @@ export default class LinuxBuddyExtension extends Extension {
     // Whether the user surely still holds the keys.
     IsHeldAsync(_params, invocation) {
         this._answer(invocation, () => new GLib.Variant('(b)', [this._hold.isHeld]));
+    }
+
+    // The app has registered its keys again.
+    KeysChangedAsync(_params, invocation) {
+        this._answer(invocation, () => {
+            allowInMenus().catch(logError);
+        });
     }
 
     // Reports a click near the spot that the arrow points to, also one from before this call.

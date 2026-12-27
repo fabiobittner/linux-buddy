@@ -31,7 +31,7 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 6;
+const OVERLAY_VERSION: u32 = 7;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
@@ -65,6 +65,7 @@ trait Overlay {
     fn close_board(&self) -> zbus::Result<()>;
     fn caption(&self, text: &str) -> zbus::Result<()>;
     fn suggest(&self, questions: &[String]) -> zbus::Result<()>;
+    fn keys_changed(&self) -> zbus::Result<()>;
     fn watch_target(&self) -> zbus::Result<()>;
     fn is_settled(&self) -> zbus::Result<bool>;
     fn is_held(&self) -> zbus::Result<bool>;
@@ -329,7 +330,9 @@ impl Gnome {
         let keys = Keys::from(bound.shortcuts());
         ensure!(!keys.talk.is_empty(), "GNOME assigned no key. {CHANGE_KEYS_BY_HAND}");
         on_change(keys);
+        self.let_keys_work_in_menus().await;
 
+        let overlay = self.overlay.clone();
         tokio::spawn(async move {
             loop {
                 let command = tokio::select! {
@@ -345,6 +348,9 @@ impl Gnome {
                     Some(_) = let_go.next() => Command::StopListening,
                     Some(change) = changed.next() => {
                         on_change(Keys::from(change.shortcuts()));
+                        if let Err(error) = overlay.keys_changed().await {
+                            tracing::debug!("the new keys will not work in menus: {error}");
+                        }
                         continue;
                     }
                     else => break,
@@ -355,6 +361,13 @@ impl Gnome {
             }
         });
         Ok(Shortcuts { portal, session })
+    }
+
+    /// GNOME ignores the keys of apps while the calendar or another menu is open.
+    async fn let_keys_work_in_menus(&self) {
+        if let Err(error) = self.overlay.keys_changed().await {
+            tracing::debug!("the keys will not work in menus: {error}");
+        }
     }
 
     async fn state(&self) -> Result<OverlayState> {

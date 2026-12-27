@@ -6,10 +6,13 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {MODIFIERS} from './hold.js';
+import {closeMenu} from './keys.js';
 
 const MAX_LENGTH = 20_000;
 const KEY_CHECK_MS = 30;
 const KEY_CHECKS = 100;
+// The app below a menu gets the keyboard back a moment after the menu has closed.
+const MENU_MS = 400;
 // Apps fetch the clipboard only after they have seen the key.
 const RESTORE_MS = 700;
 
@@ -18,6 +21,17 @@ let keyboard = null;
 export function insertText(text) {
     // Text can never press Enter or any other key, so dictation can't start a command by itself.
     const plain = text.replace(/\p{Cc}/gu, ' ').slice(0, MAX_LENGTH);
+    if (closeMenu()) {
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, MENU_MS, () => {
+            write(plain);
+            return GLib.SOURCE_REMOVE;
+        });
+        return;
+    }
+    write(plain);
+}
+
+function write(plain) {
     if (Main.inputMethod.currentFocus) {
         Main.inputMethod.commit(plain);
         return;
