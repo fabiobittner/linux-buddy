@@ -5,7 +5,7 @@ use std::{collections::VecDeque, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
 use tokio::{
-    sync::mpsc,
+    sync::{Notify, OnceCell, mpsc},
     task::JoinHandle,
     time::{Instant, sleep_until, timeout},
 };
@@ -18,6 +18,7 @@ use crate::{
     reply::{ReplyParser, ReplyPart},
     screen::{Screen, locate},
     speech::{SpeechToText, TextToSpeech},
+    timing::{Moment, Stopwatch, Times},
 };
 
 /// A shorter press asks nothing. It stops the answer and closes the picture board.
@@ -30,8 +31,8 @@ const MAX_DICTATION: Duration = Duration::from_secs(180);
 const MAX_STEPS: usize = 15;
 /// A guide ends if nothing is clicked for this long.
 const STEP_TIMEOUT: Duration = Duration::from_secs(300);
-/// Time for menus and windows to open after a click.
-const SETTLE_TIME: Duration = Duration::from_millis(1_200);
+/// Used to guess how long a sentence takes before its sound exists.
+const CHARS_PER_SECOND: f64 = 15.0;
 const MAX_SUGGESTIONS: usize = 3;
 /// Tells Claude why it is asked again.
 pub const STEP_DONE: &str = "[The user clicked where the arrow pointed. This is the screen now.]";
@@ -68,6 +69,8 @@ pub enum Command {
     /// A typed question.
     Ask(String),
     Cancel,
+    /// Later questions no longer build on earlier ones.
+    Forget,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -79,6 +82,8 @@ pub enum Event {
     Suggestions(Vec<String>),
     /// A finished answer with its tags, for the history.
     Answered(Exchange),
+    /// Where the time of an answer went.
+    Timed(Times),
     Problem(String),
 }
 
@@ -105,8 +110,10 @@ enum Purpose {
 /// How a piece of work ended.
 enum Outcome {
     Answered(Answer),
-    /// The user did what the last step of the guide asked for.
-    StepDone,
+    /// The user clicked where the arrow pointed.
+    Clicked,
+    /// The screen shows what the click did.
+    StepDone(Stopwatch),
     /// Nothing happened for a long time.
     GaveUp,
     Dictated(String),
@@ -117,14 +124,16 @@ struct Answer {
     exchange: Exchange,
     /// The guide goes on after the user has clicked at the spot.
     has_next_step: bool,
+    /// The user did not wait for the end of the sentence.
+    has_clicked: bool,
     suggestions: Vec<String>,
 }
 
 enum Question {
     Spoken(Box<dyn Recording>),
     Typed(String),
-    /// Goes on with a guide.
-    StepDone,
+    /// Goes on with a guide. The time runs since the click.
+    StepDone(Stopwatch),
 }
 
 pub struct Session {
@@ -180,6 +189,10 @@ impl Session {
                 self.stop_listening().await
             }
             Command::ToggleListening => self.start_listening().await,
+            Command::Forget => {
+                self.history.clear();
+                Ok(())
+            }
             Command::StartDictation if self.is_key_repeat() => Ok(()),
             Command::StartDictation => self.start_dictation().await,
             Command::ToggleDictation if matches!(self.state, State::Listening { .. }) => {
@@ -296,7 +309,8 @@ impl Session {
     async fn go_on(&mut self, outcome: Outcome) -> Result<()> {
         match outcome {
             Outcome::Answered(answer) => self.finish_answer(answer).await,
-            Outcome::StepDone => self.ask(Question::StepDone).await,
+            Outcome::Clicked => self.go_to_next_step().await,
+            Outcome::StepDone(watch) => self.ask(Question::StepDone(watch)).await,
             Outcome::Dictated(text) => {
                 anyhow::ensure!(!text.is_empty(), "I did not hear anything to write down.");
                 // The space lets the next dictation go on right behind this one.
@@ -315,7 +329,7 @@ impl Session {
     }
 
     async fn finish_answer(&mut self, answer: Answer) -> Result<()> {
-        let Answer { exchange, has_next_step, suggestions } = answer;
+        let Answer { exchange, has_next_step, has_clicked, suggestions } = answer;
         send(&self.events, Event::Answered(exchange.clone())).await;
         self.history.push_back(exchange);
         // A guide keeps its beginning, where the user said what they want.
@@ -325,6 +339,9 @@ impl Session {
         let parts = self.parts()?;
         if has_next_step && self.steps < MAX_STEPS {
             self.steps += 1;
+            if has_clicked {
+                return self.go_to_next_step().await;
+            }
             announce(&parts, &self.events, Phase::Waiting).await;
             let desktop = Arc::clone(&parts.desktop);
             self.state = State::Busy(Task(tokio::spawn(async move {
@@ -332,8 +349,7 @@ impl Session {
                     return Ok(Outcome::GaveUp);
                 };
                 clicked?;
-                tokio::time::sleep(SETTLE_TIME).await;
-                Ok(Outcome::StepDone)
+                Ok(Outcome::Clicked)
             })));
             return Ok(());
         }
@@ -345,6 +361,20 @@ impl Session {
             }
             send(&self.events, Event::Suggestions(suggestions)).await;
         }
+        Ok(())
+    }
+
+    async fn go_to_next_step(&mut self) -> Result<()> {
+        let watch = Stopwatch::since(Instant::now());
+        let parts = self.parts()?;
+        // Shows right away that the click counted.
+        announce(&parts, &self.events, Phase::Thinking).await;
+        let desktop = Arc::clone(&parts.desktop);
+        self.state = State::Busy(Task(tokio::spawn(async move {
+            desktop.settle().await;
+            watch.note(Moment::Settled);
+            Ok(Outcome::StepDone(watch))
+        })));
         Ok(())
     }
 
@@ -426,6 +456,13 @@ struct Reply {
     suggestions: Vec<String>,
 }
 
+impl Reply {
+    /// Whether a guide goes on once the user has clicked at the arrow.
+    fn is_step(&self) -> bool {
+        self.has_next && self.has_pointed
+    }
+}
+
 /// One sentence and what appears on the screen while it is read out.
 struct Sentence {
     /// Empty if something is left to show after the last sentence.
@@ -449,12 +486,19 @@ impl Turn {
         question: Question,
         mut screens: Task<Result<Vec<Screen>>>,
     ) -> Result<Outcome> {
-        let is_new = !matches!(question, Question::StepDone);
+        let mut is_new = true;
+        let mut watch = Stopwatch::since(Instant::now());
         let question = match question {
-            Question::StepDone => STEP_DONE.to_owned(),
+            Question::StepDone(since_click) => {
+                is_new = false;
+                watch = since_click;
+                STEP_DONE.to_owned()
+            }
             Question::Typed(text) => text.trim().to_owned(),
             Question::Spoken(recording) => {
-                self.parts.ears.transcribe(recording.stop().await?).await?
+                let text = self.parts.ears.transcribe(recording.stop().await?).await?;
+                watch.note(Moment::Understood);
+                text
             }
         };
         if question.is_empty() {
@@ -464,25 +508,55 @@ impl Turn {
             send(&self.events, Event::Heard(question.clone())).await;
         }
         let screens = (&mut screens.0).await.context("the screenshot stopped unexpectedly")??;
+        watch.note(Moment::Pictured);
 
         let (text_in, text_out) = mpsc::channel(64);
         let (sentence_in, sentence_out) = mpsc::channel(32);
         // Prepares at most two sentences ahead of the one being read.
         let (sound_in, sound_out) = mpsc::channel(2);
         let (scene_in, scene_out) = mpsc::channel(64);
-        let (reply, (), (), (), ()) = tokio::try_join!(
-            self.understand(text_out, &screens, sentence_in),
-            async {
-                let brain = &self.parts.brain;
-                Ok(brain.answer(&question, &screens, &self.history, text_in).await?)
-            },
-            self.read_out(sentence_out, sound_in, scene_in),
-            self.perform(scene_out),
-            self.parts.audio.play(sound_out),
-        )?;
+        // The whole answer is known long before the voice has finished reading it.
+        let reply = OnceCell::new();
+        let (is_known, has_pointed) = (Notify::new(), Notify::new());
+        let answering = async {
+            tokio::try_join!(
+                async {
+                    let whole = self.understand(text_out, &screens, sentence_in, &watch).await?;
+                    reply.set(whole).ok().context("the answer came twice")?;
+                    is_known.notify_one();
+                    Ok(())
+                },
+                async {
+                    let brain = &self.parts.brain;
+                    Ok(brain.answer(&question, &screens, &self.history, text_in).await?)
+                },
+                self.read_out(sentence_out, sound_in, scene_in, &watch),
+                self.perform(scene_out, &has_pointed),
+                self.parts.audio.play(sound_out),
+            )
+        };
+        let clicking = async {
+            is_known.notified().await;
+            has_pointed.notified().await;
+            if !reply.get().is_some_and(Reply::is_step) {
+                std::future::pending::<()>().await;
+            }
+            self.parts.desktop.wait_for_click().await
+        };
+        let has_clicked = tokio::select! {
+            result = answering => {
+                result?;
+                false
+            }
+            // Leaving here stops the voice.
+            Ok(()) = clicking => true,
+        };
+        send(&self.events, Event::Timed(watch.times())).await;
+        let reply = reply.into_inner().context("the answer got lost")?;
         Ok(Outcome::Answered(Answer {
+            has_next_step: reply.is_step(),
+            has_clicked,
             exchange: Exchange { question, answer: reply.text },
-            has_next_step: reply.has_next && reply.has_pointed,
             suggestions: reply.suggestions,
         }))
     }
@@ -496,6 +570,7 @@ impl Turn {
         mut text: mpsc::Receiver<String>,
         screens: &[Screen],
         sentences: mpsc::Sender<Sentence>,
+        watch: &Stopwatch,
     ) -> Result<Reply> {
         let mut parser = ReplyParser::default();
         let mut language = DEFAULT_LANGUAGE.to_owned();
@@ -507,6 +582,7 @@ impl Turn {
             let is_last = piece.is_none();
             let parts = match piece {
                 Some(piece) => {
+                    watch.note(Moment::FirstWord);
                     reply.text.push_str(&piece);
                     parser.push(&piece)
                 }
@@ -519,6 +595,7 @@ impl Turn {
                         continue;
                     }
                     ReplyPart::Sentence(text) => {
+                        watch.note(Moment::FirstSentence);
                         send(&self.events, Event::Said(text.clone())).await;
                         has_spoken = true;
                         let cues = std::mem::take(&mut cues);
@@ -563,41 +640,59 @@ impl Turn {
         mut sentences: mpsc::Receiver<Sentence>,
         sounds: mpsc::Sender<Sound>,
         scenes: mpsc::Sender<Scene>,
+        watch: &Stopwatch,
     ) -> Result<()> {
         let mut has_started = false;
         // The sentence that was prepared last runs from here to here. Sounds are played without
         // gaps, so the lengths tell when each sentence is heard.
         let (mut starts, mut ends) = (Instant::now(), Instant::now());
         while let Some(Sentence { text, language, cues }) = sentences.recv().await {
-            let mut sound = None;
-            if !text.is_empty() {
-                let spoken = self.parts.voice.speak(&text, &language).await?;
-                starts = ends.max(Instant::now());
-                ends = starts + spoken.length();
-                sound = Some(spoken);
-            }
-            if !has_started {
+            let is_first = !std::mem::replace(&mut has_started, true);
+            if is_first {
                 announce(&self.parts, &self.events, Phase::Speaking).await;
-                has_started = true;
+                // The arrow does not wait until the voice is ready.
+                let guess = Duration::from_secs_f64(text.chars().count() as f64 / CHARS_PER_SECOND);
+                self.show(&scenes, Instant::now(), guess, &text, cues.clone()).await?;
             }
-            let caption = if self.parts.has_captions { text } else { String::new() };
-            if !cues.is_empty() || !caption.is_empty() {
-                let count = u32::try_from(cues.len()).unwrap_or(u32::MAX).max(1);
-                let pause = ((ends - starts) / count).min(MAX_CUE_PAUSE);
-                scenes
-                    .send(Scene { starts, pause, caption, cues })
-                    .await
-                    .context("the drawing stopped")?;
+            if text.is_empty() {
+                if !is_first {
+                    self.show(&scenes, starts, Duration::ZERO, &text, cues).await?;
+                }
+                continue;
             }
-            if let Some(sound) = sound {
-                sounds.send(sound).await.context("the loudspeaker stopped")?;
+            let sound = self.parts.voice.speak(&text, &language).await?;
+            starts = ends.max(Instant::now());
+            ends = starts + sound.length();
+            if is_first {
+                watch.note(Moment::Heard);
+            } else {
+                self.show(&scenes, starts, ends - starts, &text, cues).await?;
             }
+            sounds.send(sound).await.context("the loudspeaker stopped")?;
         }
         Ok(())
     }
 
+    /// Plans what appears during one sentence.
+    async fn show(
+        &self,
+        scenes: &mpsc::Sender<Scene>,
+        starts: Instant,
+        length: Duration,
+        text: &str,
+        cues: Vec<Cue>,
+    ) -> Result<()> {
+        let caption = if self.parts.has_captions { text.to_owned() } else { String::new() };
+        if cues.is_empty() && caption.is_empty() {
+            return Ok(());
+        }
+        let count = u32::try_from(cues.len()).unwrap_or(u32::MAX).max(1);
+        let pause = (length / count).min(MAX_CUE_PAUSE);
+        scenes.send(Scene { starts, pause, caption, cues }).await.context("the drawing stopped")
+    }
+
     /// Points and draws in step with the voice. If that fails, the spoken answer still goes on.
-    async fn perform(&self, mut scenes: mpsc::Receiver<Scene>) -> Result<()> {
+    async fn perform(&self, mut scenes: mpsc::Receiver<Scene>, has_pointed: &Notify) -> Result<()> {
         let desktop = &self.parts.desktop;
         while let Some(Scene { starts, pause, caption, cues }) = scenes.recv().await {
             sleep_until(starts).await;
@@ -611,7 +706,11 @@ impl Turn {
                     tokio::time::sleep(pause).await;
                 }
                 let result = match cue {
-                    Cue::Point(target) => desktop.point(target).await,
+                    Cue::Point(target) => {
+                        let result = desktop.point(target).await;
+                        has_pointed.notify_one();
+                        result
+                    }
                     Cue::Board(title) => desktop.open_board(title).await,
                     Cue::Draw(drawing) => desktop.draw(drawing).await,
                 };
@@ -640,6 +739,7 @@ mod tests {
         fails: Mutex<Option<AnswerError>>,
         never_ends: bool,
         never_clicks: bool,
+        click_after: Duration,
         questions: Mutex<Vec<String>>,
         capture_fails: bool,
         histories: Mutex<Vec<usize>>,
@@ -655,6 +755,7 @@ mod tests {
                 fails: Mutex::default(),
                 never_ends: false,
                 never_clicks: false,
+                click_after: Duration::from_secs(30),
                 questions: Mutex::default(),
                 capture_fails: false,
                 histories: Mutex::default(),
@@ -709,10 +810,11 @@ mod tests {
             if self.0.never_clicks {
                 std::future::pending::<()>().await;
             }
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            tokio::time::sleep(self.0.click_after).await;
             self.0.note("clicked");
             Ok(())
         }
+        async fn settle(&self) {}
         async fn insert(&self, text: &str) -> Result<()> {
             self.0.note(format!("insert {text}"));
             Ok(())
@@ -905,7 +1007,7 @@ mod tests {
             .collect();
         assert_eq!(
             shown,
-            ["board Pump", "draw A at 1", "draw B at 2", "draw C at 3", "draw D at 3"]
+            ["board Pump", "draw A at 0", "draw B at 1", "draw C at 3", "draw D at 3"]
         );
         assert_eq!(rig.world.log().last().unwrap(), "idle");
     }
@@ -930,6 +1032,17 @@ mod tests {
         assert!(questions[1..].iter().all(|question| question == STEP_DONE));
         // The first question is never forgotten on the way.
         assert_eq!(rig.world.histories.lock().unwrap().last(), Some(&MAX_STEPS));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_click_counts_while_the_voice_is_still_reading() {
+        let world = World { click_after: Duration::from_millis(100), ..guide() };
+        let mut rig = Rig::start(world).await;
+        rig.send(Command::Ask("Guide me".into())).await;
+        let events = rig.until_idle().await;
+        // It never had to wait, because each click came before the end of the sentence.
+        assert!(!events.contains(&Event::Phase(Phase::Waiting)));
+        assert_eq!(rig.world.questions.lock().unwrap().len(), 1 + MAX_STEPS);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1002,6 +1115,17 @@ mod tests {
         }
         let histories = rig.world.histories.lock().unwrap().clone();
         assert_eq!(histories, [0, 1, 2, 3, 4, 5, 6, 6]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn forgets_earlier_exchanges_on_request() {
+        let mut rig = Rig::start(german_answer()).await;
+        for command in [Command::Ask("Eins?".into()), Command::Ask("Zwei?".into())] {
+            rig.send(command).await;
+            rig.until_idle().await;
+            rig.send(Command::Forget).await;
+        }
+        assert_eq!(*rig.world.histories.lock().unwrap(), [0, 0]);
     }
 
     #[tokio::test(start_paused = true)]

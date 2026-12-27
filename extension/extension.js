@@ -3,12 +3,14 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {PictureBoard, ScreenMarks} from './drawing.js';
+import {Indicator} from './indicator.js';
 import {insertText, stop as stopInserting} from './insert.js';
 import {drawRing, drawShape, getLook, setLook} from './look.js';
 import {Subtitles} from './subtitles.js';
@@ -30,14 +32,18 @@ const INTERFACE = `
       <arg type="s" direction="in" name="color"/>
       <arg type="d" direction="in" name="size"/>
       <arg type="s" direction="in" name="shape"/>
+      <arg type="b" direction="in" name="isAlwaysVisible"/>
+      <arg type="b" direction="in" name="hasIcon"/>
     </method>
     <method name="OpenBoard"><arg type="s" direction="in" name="title"/></method>
     <method name="CloseBoard"/>
     <method name="Caption"><arg type="s" direction="in" name="text"/></method>
     <method name="Suggest"><arg type="as" direction="in" name="questions"/></method>
     <method name="WatchTarget"/>
+    <method name="IsSettled"><arg type="b" direction="out" name="settled"/></method>
     <method name="Insert"><arg type="s" direction="in" name="text"/></method>
     <signal name="TargetClicked"/>
+    <signal name="MenuChosen"><arg type="s" name="choice"/></signal>
     <signal name="SuggestionChosen"><arg type="s" name="question"/></signal>
     <method name="Draw">
       <arg type="i" direction="in" name="monitor"/>
@@ -56,11 +62,16 @@ const FOLLOW_OFFSET = 18;
 const MAX_LABEL_LENGTH = 60;
 // How long the arrow and the marks stay after the answer has been read.
 const LINGER_SECONDS = 4;
+// How long an arrow that is not needed any more stays next to the mouse.
+const HIDE_MS = 1000;
+const FADE_MS = 300;
 // Suggestions need time to be read.
 const SUGGESTIONS_SECONDS = 15;
 // A click this close to the target counts. Buttons can be wide, and the arrow points at the middle.
 const TARGET_RADIUS = 160;
 const CLICK_CHECK_MS = 30;
+// A new window needs a moment to open and to show its content.
+const NEW_WINDOW_MS = 500;
 
 // Each phase differs in more than its colour, so it can be told apart without seeing colours. Phases
 // without a colour use the one that the user picked.
@@ -74,7 +85,7 @@ const PHASES = {
 };
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 4;
+const VERSION = 5;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -83,6 +94,7 @@ const shorten = text => [...text].slice(0, MAX_LABEL_LENGTH).join('');
 export default class LinuxBuddyExtension extends Extension {
     enable() {
         this._client = null;
+        this._indicator = null;
         this._phase = 'idle';
         this._isPointing = false;
         this._tip = {x: 0, y: 0};
@@ -110,6 +122,17 @@ export default class LinuxBuddyExtension extends Extension {
         this._cursorTracker.track_position?.();
         this._cursorSignal = this._cursorTracker.connect('position-invalidated', () => this._follow());
 
+        this._startingApps = new Set();
+        this._newWindowTime = 0;
+        Shell.AppSystem.get_default().connectObject('app-state-changed', (_system, app) => {
+            if (app.state === Shell.AppState.STARTING)
+                this._startingApps.add(app.id);
+            else
+                this._startingApps.delete(app.id);
+        }, this);
+        global.display.connectObject('window-created',
+            () => { this._newWindowTime = GLib.get_monotonic_time(); }, this);
+
         this._dbus = Gio.DBusExportedObject.wrapJSObject(INTERFACE, this);
         this._dbus.export(Gio.DBus.session, OBJECT_PATH);
         this._watch = Gio.bus_watch_name(Gio.BusType.SESSION, CLIENT_NAME, Gio.BusNameWatcherFlags.NONE,
@@ -119,9 +142,12 @@ export default class LinuxBuddyExtension extends Extension {
 
     disable() {
         Gio.bus_unwatch_name(this._watch);
+        Shell.AppSystem.get_default().disconnectObject(this);
+        global.display.disconnectObject(this);
         this._dbus.unexport();
         this._dbus = null;
         this._stopWatching();
+        this._cancelHiding();
         this._stopMoving();
         this._cursorTracker.disconnect(this._cursorSignal);
         this._cursorTracker.untrack_position?.();
@@ -132,6 +158,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._subtitles.destroy();
         stopInserting();
         this._subtitles = null;
+        this._removeIndicator();
         this._buddy.destroy();
         this._bubble.destroy();
         this._buddy = null;
@@ -141,18 +168,22 @@ export default class LinuxBuddyExtension extends Extension {
 
     _clientAppeared(owner) {
         this._client = owner;
+        this._updateIndicator();
         this._setPhase('idle');
         this._returnToPointer();
-        this._buddy.show();
+        if (getLook().isAlwaysVisible)
+            this._showBuddy();
     }
 
     _clientVanished() {
         this._client = null;
+        this._removeIndicator();
         this._stopWatching();
         this._closeBoard();
         this._marks?.clear();
         this._subtitles?.clear();
         this._returnToPointer();
+        this._cancelHiding();
         this._buddy?.hide();
     }
 
@@ -173,7 +204,9 @@ export default class LinuxBuddyExtension extends Extension {
             if (!Object.hasOwn(PHASES, phase))
                 throw new Error('unknown phase');
             this._setPhase(phase);
-            this._stopWatching();
+            // While it speaks and waits, a click at the arrow counts.
+            if (phase !== 'speaking' && phase !== 'waiting')
+                this._stopWatching();
             if (['listening', 'thinking', 'dictating'].includes(phase)) {
                 this._isBoardInUse = false;
                 this._isBoardUnwanted = false;
@@ -183,16 +216,20 @@ export default class LinuxBuddyExtension extends Extension {
             } else if (phase === 'idle') {
                 // The answer is over, so a picture from the history may open again.
                 this._isBoardUnwanted = false;
-                if ( this._isPointing || !this._marks.isEmpty || !this._subtitles.isEmpty)
+                if (this._isPointing || !this._marks.isEmpty || !this._subtitles.isEmpty)
                     this._returnLater();
             }
         });
     }
 
-    SetLookAsync([color, size, shape], invocation) {
+    SetLookAsync([color, size, shape, isAlwaysVisible, hasIcon], invocation) {
         this._answer(invocation, () => {
-            setLook(color, size, shape);
+            setLook(color, size, shape, isAlwaysVisible, hasIcon);
             this._applyLook();
+            this._updateIndicator();
+            // Shows the new look for a moment, even if the arrow hides itself.
+            this._showBuddy();
+            this._hideLater();
         });
     }
 
@@ -210,6 +247,7 @@ export default class LinuxBuddyExtension extends Extension {
             };
             this._closeOldBoard();
             this._target = target;
+            this._watchClicks();
             this._fly(target, () => this._showBubble(shorten(label), monitor));
         });
     }
@@ -259,32 +297,53 @@ export default class LinuxBuddyExtension extends Extension {
         this._answer(invocation, () => insertText(text));
     }
 
-    // Reports the next click near the spot that the arrow points to. Looks at the mouse buttons only
-    // while a guide waits for it.
+    // Reports a click near the spot that the arrow points to, also one from before this call.
     WatchTargetAsync(_params, invocation) {
         this._answer(invocation, () => {
             if (!this._target)
                 throw new Error('the arrow points at nothing');
-            this._stopWatching();
-            let isPressed = false;
-            this._watchTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CLICK_CHECK_MS, () => {
-                const [x, y, state] = global.get_pointer();
-                const wasPressed = isPressed;
-                isPressed = (state & Clutter.ModifierType.BUTTON1_MASK) !== 0;
-                const distance = Math.hypot(x - this._target.x, y - this._target.y);
-                if (!wasPressed || isPressed || distance > TARGET_RADIUS * this._scale)
-                    return GLib.SOURCE_CONTINUE;
-                this._watchTimer = 0;
-                this._emit('TargetClicked', null);
-                return GLib.SOURCE_REMOVE;
-            });
+            this._isClickWanted = true;
+            this._reportClick();
         });
+    }
+
+    // Whether nothing is opening any more.
+    IsSettledAsync(_params, invocation) {
+        this._answer(invocation, () => {
+            const age = (GLib.get_monotonic_time() - this._newWindowTime) / 1000;
+            return new GLib.Variant('(b)', [this._startingApps.size === 0 && age > NEW_WINDOW_MS]);
+        });
+    }
+
+    // Looks at the mouse buttons only while the arrow points at something.
+    _watchClicks() {
+        this._stopWatching();
+        let isPressed = (global.get_pointer()[2] & Clutter.ModifierType.BUTTON1_MASK) !== 0;
+        this._watchTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CLICK_CHECK_MS, () => {
+            const [x, y, state] = global.get_pointer();
+            const wasPressed = isPressed;
+            isPressed = (state & Clutter.ModifierType.BUTTON1_MASK) !== 0;
+            const distance = Math.hypot(x - this._target.x, y - this._target.y);
+            if (!wasPressed || isPressed || distance > TARGET_RADIUS * this._scale)
+                return GLib.SOURCE_CONTINUE;
+            this._watchTimer = 0;
+            this._hasClicked = true;
+            this._reportClick();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _reportClick() {
+        if (this._hasClicked && this._isClickWanted)
+            this._emit('TargetClicked', null);
     }
 
     _stopWatching() {
         if (this._watchTimer)
             GLib.source_remove(this._watchTimer);
         this._watchTimer = 0;
+        this._hasClicked = false;
+        this._isClickWanted = false;
     }
 
     // Goes to the app only, not to everyone on the bus.
@@ -329,13 +388,68 @@ export default class LinuxBuddyExtension extends Extension {
         }
     }
 
+    // --- Icon in the top bar ---
+
+    _updateIndicator() {
+        if (!getLook().hasIcon) {
+            this._removeIndicator();
+            return;
+        }
+        if (!this._indicator) {
+            this._indicator = new Indicator(this.path,
+                choice => this._emit('MenuChosen', new GLib.Variant('(s)', [choice])));
+            Main.panel.addToStatusArea(this.uuid, this._indicator);
+        }
+        this._indicator.showPhase(this._phase);
+        this._indicator.showLook(getLook());
+    }
+
+    _removeIndicator() {
+        this._indicator?.destroy();
+        this._indicator = null;
+    }
+
     // --- Drawing ---
+
+    _showBuddy() {
+        this._cancelHiding();
+        this._buddy.remove_transition('opacity');
+        this._buddy.opacity = 255;
+        this._follow();
+        this._buddy.show();
+    }
+
+    // The arrow keeps out of the way while nobody needs it, unless the user wants to see it.
+    _hideLater() {
+        this._cancelHiding();
+        if (this._phase !== 'idle' || this._isPointing || getLook().isAlwaysVisible)
+            return;
+        this._hideTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HIDE_MS, () => {
+            this._hideTimer = 0;
+            this._buddy.ease({
+                opacity: 0, duration: FADE_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => this._buddy.hide(),
+            });
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _cancelHiding() {
+        if (this._hideTimer)
+            GLib.source_remove(this._hideTimer);
+        this._hideTimer = 0;
+    }
 
     _setPhase(phase) {
         this._phase = phase;
+        this._indicator?.showPhase(phase);
         this._buddy.queue_repaint();
         this._buddy.remove_transition('opacity');
         this._buddy.opacity = 255;
+        if (phase === 'idle')
+            this._hideLater();
+        else
+            this._showBuddy();
         if (PHASES[phase].pulse && St.Settings.get().enable_animations) {
             const pulse = new Clutter.PropertyTransition({
                 property_name: 'opacity', duration: 700, repeat_count: -1, auto_reverse: true,
@@ -400,8 +514,11 @@ export default class LinuxBuddyExtension extends Extension {
         this._stopMoving();
         this._bubble?.hide();
         this._isPointing = false;
+        this._stopWatching();
         this._target = null;
         this._follow();
+        if (this._buddy)
+            this._hideLater();
     }
 
     _returnLater(seconds = LINGER_SECONDS) {
@@ -430,6 +547,7 @@ export default class LinuxBuddyExtension extends Extension {
     _fly(target, onArrived) {
         this._stopMoving();
         this._bubble.hide();
+        this._showBuddy();
         this._isPointing = true;
         for (const actor of [this._bubble, this._buddy])
             Main.uiGroup.set_child_above_sibling(actor, null);

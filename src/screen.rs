@@ -72,6 +72,11 @@ pub fn split_by_monitor(
         .collect()
 }
 
+/// Prepares a picture that stands for a single screen.
+pub fn whole_picture(picture: &DynamicImage) -> Result<Screen> {
+    encode(picture, 0, true)
+}
+
 fn encode(picture: &DynamicImage, monitor: u32, has_pointer: bool) -> Result<Screen> {
     ensure!(
         picture.width() > 0 && picture.height() > 0,

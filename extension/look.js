@@ -39,7 +39,7 @@ const MIN_SIZE = 0.5;
 const MAX_SIZE = 3;
 
 // Kept here because GNOME switches extensions off while the screen is locked.
-let current = checkLook('#1a5fd6', 1, 'arrow');
+let current = checkLook('#1a5fd6', 1, 'arrow', false, true);
 
 function polygon(cr, points) {
     points.forEach(([x, y], i) => i === 0 ? cr.moveTo(x, y) : cr.lineTo(x, y));
@@ -51,7 +51,7 @@ function luminance(rgb) {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-function checkLook(color, size, shape) {
+function checkLook(color, size, shape, isAlwaysVisible, hasIcon) {
     if (!/^#[0-9a-f]{6}$/i.test(color))
         throw new Error('unknown color');
     if (!(size >= MIN_SIZE && size <= MAX_SIZE))
@@ -62,13 +62,13 @@ function checkLook(color, size, shape) {
     const light = luminance(rgb);
     // Black or white, whichever is easier to read on this colour. Always at least 4.5 to 1.
     const textColor = 1.05 / (light + 0.05) >= (light + 0.05) / 0.05 ? 'white' : 'black';
-    return {color, size, shape, rgb, textColor};
+    return {color, size, shape, isAlwaysVisible, hasIcon, rgb, textColor};
 }
 
 export const getLook = () => current;
 
-export function setLook(color, size, shape) {
-    current = checkLook(color, size, shape);
+export function setLook(color, size, shape, isAlwaysVisible, hasIcon) {
+    current = checkLook(color, size, shape, isAlwaysVisible, hasIcon);
 }
 
 /** Draws the chosen shape. `rgb` overrides its colour while a phase has one of its own. */

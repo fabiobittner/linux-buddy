@@ -8,6 +8,8 @@ use crate::{backend::Request, checks::Check};
 
 pub struct ChecksPart {
     run: gtk::Button,
+    /// Opens the test of all features.
+    pub test: gtk::Button,
     rows: [Row; Check::ALL.len()],
 }
 
@@ -20,7 +22,6 @@ struct Row {
 impl ChecksPart {
     pub fn new(requests: &mpsc::Sender<Request>, key_entry: &gtk::Box) -> Self {
         let run = gtk::Button::with_mnemonic("Check _everything");
-        run.set_halign(gtk::Align::Start);
         on_click(&run, requests, || Request::RunChecks);
         let rows = Check::ALL.map(|check| {
             let fix = gtk::Button::with_label("Fix");
@@ -45,7 +46,8 @@ impl ChecksPart {
             }
             Row { check, state: text_label(""), fix }
         });
-        let part = Self { run, rows };
+        let test = gtk::Button::with_mnemonic("_Test every feature…");
+        let part = Self { run, test, rows };
         let states: Vec<_> = part.rows.iter().map(|row| row.state.clone()).collect();
         part.run.connect_clicked(move |run| {
             run.set_sensitive(false);
@@ -72,7 +74,10 @@ impl ChecksPart {
             line.append(&row.fix);
             area.append(&line);
         }
-        area.append(&self.run);
+        let buttons = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
+        buttons.append(&self.run);
+        buttons.append(&self.test);
+        area.append(&buttons);
         area
     }
 

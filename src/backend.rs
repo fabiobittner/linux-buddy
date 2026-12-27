@@ -1,9 +1,12 @@
 //! Connects the window, the settings and the conversation. Runs beside the user interface.
 
-use std::sync::Arc;
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
 
 use anyhow::{Context, Result, ensure};
-use tokio::sync::mpsc;
+use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
     answer::{Claude, Exchange},
@@ -13,12 +16,13 @@ use crate::{
     config::{Config, SpeechMode, config_file, data_dir},
     desktop::{
         Desktop,
-        gnome::{Gnome, Keys, Shortcuts},
+        gnome::{Gnome, Keys, MenuChoice, Shortcuts},
     },
     drawing::Cue,
     history::{Entry, History, history_file, now},
     look::Look,
     secrets::{self, Service},
+    selftest::{self, Bench, ClaudeBench},
     session::{Command, Event, Parts, STEP_DONE, Session},
     speech::{
         SpeechToText, TextToSpeech,
@@ -26,6 +30,7 @@ use crate::{
         models,
         offline::{Parakeet, Supertonic},
     },
+    timing::Times,
     usage::{Budget, Spent, Summary, UsageLog, is_getting_close, today, usage_file},
 };
 
@@ -57,6 +62,8 @@ pub enum Request {
     ClearHistory,
     RunChecks,
     OpenSoundSettings,
+    StartTest { with_claude: bool },
+    StopTest,
     Conversation(Command),
 }
 
@@ -105,6 +112,9 @@ pub enum Update {
     Checked(Check, Option<String>),
     /// Something to know that is not a problem yet.
     Notice(String),
+    Test(selftest::Update),
+    /// The user picked something from the menu in the top bar.
+    Menu(MenuChoice),
     Conversation(Event),
     Problem(String),
 }
@@ -117,6 +127,35 @@ pub struct Status {
     pub has_models: bool,
     pub has_claude_key: bool,
     pub is_ready: bool,
+}
+
+/// Answers of which the durations are kept, for the test report.
+const REMEMBERED_TIMES: usize = 20;
+
+/// Looks at the events on their way to the window.
+#[derive(Default)]
+struct Observer {
+    /// Gets a copy of everything while a test runs.
+    test: Option<mpsc::UnboundedSender<Event>>,
+    recent: VecDeque<Times>,
+}
+
+impl Observer {
+    /// Returns whether the event belongs to a test.
+    fn see(&mut self, event: &Event) -> bool {
+        if let Some(test) = &self.test {
+            // A test that is over does not listen any more.
+            test.send(event.clone()).ok();
+            return true;
+        }
+        if let Event::Timed(times) = event {
+            self.recent.push_back(times.clone());
+            if self.recent.len() > REMEMBERED_TIMES {
+                self.recent.pop_front();
+            }
+        }
+        false
+    }
 }
 
 /// The loaded speech engines. Loading takes seconds, so they are kept until their settings change.
@@ -137,6 +176,10 @@ struct Backend {
     reports: mpsc::UnboundedSender<Spent>,
     budget: Arc<Budget>,
     history: History,
+    observer: Arc<Mutex<Observer>>,
+    parts: Option<Arc<Parts>>,
+    keys: Arc<Mutex<Option<Keys>>>,
+    test: Option<JoinHandle<()>>,
 }
 
 /// Runs until the window drops its end of `requests`.
@@ -173,6 +216,20 @@ async fn report(updates: &async_channel::Sender<Update>, update: Update) {
     }
 }
 
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Puts the real Claude back, and lets no test answer leak into later questions.
+async fn leave_test(session: &mpsc::Sender<Command>, observer: &Mutex<Observer>, real: Arc<Parts>) {
+    for command in [Command::Cancel, Command::Use(real), Command::Forget] {
+        if session.send(command).await.is_err() {
+            tracing::warn!("the conversation stopped");
+        }
+    }
+    lock(observer).test = None;
+}
+
 impl Backend {
     async fn start(
         updates: async_channel::Sender<Update>,
@@ -187,9 +244,15 @@ impl Backend {
         let (session, commands) = mpsc::channel(16);
         tokio::spawn(Session::new(events_in).run(commands));
         let forward = updates.clone();
+        let observer = Arc::new(Mutex::new(Observer::default()));
+        let observing = Arc::clone(&observer);
         tokio::spawn(async move {
             while let Some(event) = events_out.recv().await {
+                let is_test = lock(&observing).see(&event);
                 if let Event::Answered(exchange) = event {
+                    if is_test {
+                        continue;
+                    }
                     if answers.send(exchange).is_err() {
                         break;
                     }
@@ -210,6 +273,10 @@ impl Backend {
             reports,
             budget: Arc::default(),
             history: History::load(history_file()),
+            observer,
+            parts: None,
+            keys: Arc::default(),
+            test: None,
         };
         backend.show_usage().await;
         backend.show_history().await;
@@ -221,6 +288,15 @@ impl Backend {
         }
         if let Err(error) = backend.gnome.listen_for_suggestions(backend.session.clone()).await {
             tracing::warn!("suggestions can't be clicked: {error:#}");
+        }
+        let menu = backend.updates.clone();
+        let on_choice = move |choice| {
+            if menu.try_send(Update::Menu(choice)).is_err() {
+                tracing::warn!("the window does not react to the menu");
+            }
+        };
+        if let Err(error) = backend.gnome.listen_to_menu(on_choice).await {
+            tracing::warn!("the menu in the top bar does not work: {error:#}");
         }
         if backend.gnome.may_take_screenshots().await {
             report(&backend.updates, Update::ScreenshotsAllowed).await;
@@ -297,6 +373,11 @@ impl Backend {
             }
             Request::ClearHistory => {
                 self.history.clear()?;
+                self.session
+                    .send(Command::Forget)
+                    .await
+                    .ok()
+                    .context("the conversation stopped")?;
                 self.show_history().await;
                 Ok(())
             }
@@ -311,6 +392,14 @@ impl Backend {
                     .context("Please open the sound page in the GNOME settings.")?;
                 Ok(())
             }
+            Request::StartTest { with_claude } => {
+                if let Err(error) = self.start_test(with_claude).await {
+                    let problem = selftest::Update::Problem(format!("{error:#}"));
+                    report(&self.updates, Update::Test(problem)).await;
+                }
+                Ok(())
+            }
+            Request::StopTest => self.stop_test().await,
             Request::Conversation(command) => {
                 self.session.send(command).await.ok().context("the conversation stopped")
             }
@@ -398,6 +487,62 @@ impl Backend {
         Ok(())
     }
 
+    async fn start_test(&mut self, with_claude: bool) -> Result<()> {
+        self.stop_test().await?;
+        let real = self.parts.clone().context("Please finish the setup first.")?;
+        let keys = lock(&self.keys).clone().context("Please set up the keys first.")?;
+        let claude = if with_claude {
+            let key = secrets::load(Service::Claude).await?.context("There is no API key yet.")?;
+            let (reports, budget) = (self.reports.clone(), Arc::clone(&self.budget));
+            Some(ClaudeBench {
+                model: self.config.claude_model.clone(),
+                engine: Box::new(move |model| {
+                    let claude = Claude::with_key(&key, model)?;
+                    Ok(claude.reporting_to(reports.clone()).within(Arc::clone(&budget)))
+                }),
+            })
+        } else {
+            None
+        };
+        let (observed, events) = mpsc::unbounded_channel();
+        let recent = {
+            let mut observer = lock(&self.observer);
+            observer.test = Some(observed);
+            observer.recent.iter().cloned().collect()
+        };
+        let bench = Bench {
+            gnome: Arc::clone(&self.gnome),
+            session: self.session.clone(),
+            events,
+            updates: self.updates.clone(),
+            real: Arc::clone(&real),
+            claude,
+            recent,
+            talk_key: keys.talk,
+            dictation_key: keys.dictate,
+        };
+        let (session, observer) = (self.session.clone(), Arc::clone(&self.observer));
+        let updates = self.updates.clone();
+        self.test = Some(tokio::spawn(async move {
+            let text = bench.run().await;
+            leave_test(&session, &observer, real).await;
+            report(&updates, Update::Test(selftest::Update::Finished(text))).await;
+        }));
+        Ok(())
+    }
+
+    /// Goes back to normal, also in the middle of a test.
+    async fn stop_test(&mut self) -> Result<()> {
+        if let Some(test) = self.test.take()
+            && !test.is_finished()
+        {
+            test.abort();
+            let real = self.parts.clone().context("the conversation is gone")?;
+            leave_test(&self.session, &self.observer, real).await;
+        }
+        Ok(())
+    }
+
     /// Lets the user hear the voice that they picked.
     async fn play_sample(&self) -> Result<()> {
         let Some(engines) = &self.engines else {
@@ -416,9 +561,11 @@ impl Backend {
         }
         let Config { shortcut, dictation_shortcut, .. } = &self.config;
         let updates = self.updates.clone();
+        let known = Arc::clone(&self.keys);
         let shortcuts = self
             .gnome
             .listen_for_shortcuts(shortcut, dictation_shortcut, self.session.clone(), move |keys| {
+                *lock(&known) = Some(keys.clone());
                 if updates.try_send(Update::Shortcuts(keys)).is_err() {
                     tracing::warn!("the window does not show the new keys");
                 }
@@ -464,7 +611,9 @@ impl Backend {
             voice,
             has_captions: self.config.captions,
         };
-        self.session.send(Command::Use(Arc::new(parts))).await.ok().context("no conversation")?;
+        let parts = Arc::new(parts);
+        self.parts = Some(Arc::clone(&parts));
+        self.session.send(Command::Use(parts)).await.ok().context("no conversation")?;
         status.is_ready = true;
         report(&self.updates, Update::Status(status)).await;
         self.set_up_shortcut().await

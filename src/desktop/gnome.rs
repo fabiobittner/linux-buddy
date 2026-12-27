@@ -1,6 +1,6 @@
 //! GNOME: the Shell extension draws the arrow, portals provide the shortcut and screenshots.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use ashpd::{
@@ -31,10 +31,15 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 4;
+const OVERLAY_VERSION: u32 = 5;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
+/// Enough for a menu to open.
+const MIN_SETTLE_TIME: Duration = Duration::from_millis(350);
+const SETTLE_CHECK: Duration = Duration::from_millis(60);
+/// Some apps take long to start.
+const MAX_SETTLE_TIME: Duration = Duration::from_secs(6);
 const TALK: &str = "talk";
 const DICTATE: &str = "dictate";
 const CHANGE_KEYS_BY_HAND: &str =
@@ -48,17 +53,27 @@ const CHANGE_KEYS_BY_HAND: &str =
 trait Overlay {
     fn get_state(&self) -> zbus::Result<String>;
     fn set_phase(&self, phase: &str) -> zbus::Result<()>;
-    fn set_look(&self, color: &str, size: f64, shape: &str) -> zbus::Result<()>;
+    fn set_look(
+        &self,
+        color: &str,
+        size: f64,
+        shape: &str,
+        is_always_visible: bool,
+        has_icon: bool,
+    ) -> zbus::Result<()>;
     fn open_board(&self, title: &str) -> zbus::Result<()>;
     fn close_board(&self) -> zbus::Result<()>;
     fn caption(&self, text: &str) -> zbus::Result<()>;
     fn suggest(&self, questions: &[String]) -> zbus::Result<()>;
     fn watch_target(&self) -> zbus::Result<()>;
+    fn is_settled(&self) -> zbus::Result<bool>;
     fn insert(&self, text: &str) -> zbus::Result<()>;
     #[zbus(signal)]
     fn target_clicked(&self) -> zbus::Result<()>;
     #[zbus(signal)]
     fn suggestion_chosen(&self, question: String) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn menu_chosen(&self, choice: String) -> zbus::Result<()>;
     fn draw(
         &self,
         monitor: i32,
@@ -105,6 +120,28 @@ struct OverlayState {
     version: u32,
     pointer_monitor: u32,
     monitors: Vec<Monitor>,
+}
+
+/// What the menu in the top bar offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuChoice {
+    Open,
+    Stop,
+    ToggleArrow,
+    Quit,
+}
+
+impl MenuChoice {
+    /// The names are those in indicator.js.
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "open" => Some(Self::Open),
+            "stop" => Some(Self::Stop),
+            "arrow" => Some(Self::ToggleArrow),
+            "quit" => Some(Self::Quit),
+            _ => None,
+        }
+    }
 }
 
 /// The keys, as GNOME describes them. That text is in the system language, so it is only ever shown,
@@ -194,14 +231,20 @@ impl Gnome {
             if self.overlay.get_state().await.is_ok() {
                 return Ok(());
             }
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
         anyhow::bail!("The Linux Buddy extension did not start. Please log out and log in again.")
     }
 
     pub async fn set_look(&self, look: &Look) -> Result<()> {
         self.overlay
-            .set_look(&look.color, look.size, look.shape.name())
+            .set_look(
+                &look.color,
+                look.size,
+                look.shape.name(),
+                look.always_visible,
+                look.top_bar_icon,
+            )
             .await
             .context("could not change the look of the arrow")
     }
@@ -218,6 +261,23 @@ impl Gnome {
         permissions.await.is_ok_and(|(apps, _)| {
             apps.get(APP_ID).is_some_and(|answer| answer.iter().any(|word| word == "yes"))
         })
+    }
+
+    /// Reports what the user picks from the menu in the top bar, until the app quits.
+    pub async fn listen_to_menu(
+        &self,
+        on_choice: impl Fn(MenuChoice) + Send + 'static,
+    ) -> Result<()> {
+        let mut chosen = self.overlay.receive_menu_chosen().await?;
+        tokio::spawn(async move {
+            while let Some(signal) = chosen.next().await {
+                match signal.args().ok().and_then(|args| MenuChoice::from_name(&args.choice)) {
+                    Some(choice) => on_choice(choice),
+                    None => tracing::warn!("the menu sent something unknown"),
+                }
+            }
+        });
+        Ok(())
     }
 
     /// Turns a click on a suggestion into a question until the app quits.
@@ -381,7 +441,34 @@ impl Desktop for Gnome {
         Ok(())
     }
 
+    async fn settle(&self) {
+        tokio::time::sleep(MIN_SETTLE_TIME).await;
+        let quiet = async {
+            // An extension that does not answer is no reason to wait.
+            while !self.overlay.is_settled().await.unwrap_or(true) {
+                tokio::time::sleep(SETTLE_CHECK).await;
+            }
+        };
+        if tokio::time::timeout(MAX_SETTLE_TIME, quiet).await.is_err() {
+            tracing::info!("the screen is still changing, going on anyway");
+        }
+    }
+
     async fn insert(&self, text: &str) -> Result<()> {
         self.overlay.insert(text).await.context("could not write the text into the app")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knows_every_choice_of_the_menu() {
+        let menu = include_str!("../../extension/indicator.js");
+        let choices = menu.split("onChoice('").skip(1).filter_map(|rest| rest.split('\'').next());
+        let known = choices.map(|name| MenuChoice::from_name(name).is_some()).collect::<Vec<_>>();
+        assert_eq!(known, [true; 4]);
+        assert_eq!(MenuChoice::from_name("explode"), None);
     }
 }

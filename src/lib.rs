@@ -17,8 +17,10 @@ pub mod look;
 pub mod reply;
 pub mod screen;
 pub mod secrets;
+pub mod selftest;
 pub mod session;
 pub mod speech;
+pub mod timing;
 pub mod usage;
 pub mod window;
 

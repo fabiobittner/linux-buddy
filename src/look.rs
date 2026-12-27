@@ -50,11 +50,21 @@ pub struct Look {
     /// 1 is the normal size.
     pub size: f64,
     pub shape: CursorShape,
+    /// Otherwise the arrow shows only while Linux Buddy is in use.
+    pub always_visible: bool,
+    /// Whether the top bar shows what Linux Buddy is doing.
+    pub top_bar_icon: bool,
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Self { color: "#1a5fd6".into(), size: 1.0, shape: CursorShape::Arrow }
+        Self {
+            color: "#1a5fd6".into(),
+            size: 1.0,
+            shape: CursorShape::Arrow,
+            always_visible: false,
+            top_bar_icon: true,
+        }
     }
 }
 

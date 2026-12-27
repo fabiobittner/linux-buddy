@@ -4,15 +4,16 @@ What HeyClicky can do, and what Linux Buddy can do. Keep this file up to date wi
 
 HeyClicky's list comes from its [website](https://www.heyclicky.com) and [changelog](https://www.heyclicky.com/changelog), read on 27 December 2026. Nobody tried the app itself for this list.
 
-**State:** *Done* is in the current version. *Next* is agreed and being built. *Open* has not been chosen yet.
+**State:** *Done* is in the current version. *Next* is agreed and being built. *Later* is wanted, but not now. *Open* has not been chosen yet. Before 0.6, the look of the window and the drawings gets a design pass, with pictures to choose from.
 
 ## Compared with HeyClicky
 
 | # | HeyClicky | Linux Buddy | State |
 | --- | --- | --- | --- |
 | | Ask by voice about your screen, hear the answer, see an arrow | The same, with free offline speech by default | Done in 0.1 |
+| | **Circling** something while you talk, so the question is about that spot | The same is planned | Next, for 0.6 |
 | 1 | **Drawings** on the screen and graphics, in 2D and 3D | Circles, boxes, arrows, labels, and animated 2D diagrams on a picture board. No 3D. | Done in 0.4 |
-| 2 | **Guided walkthroughs** until a task is done | One step at a time. The arrow waits for your click. | Done in 0.4 |
+| 2 | **Guided walkthroughs** until a task is done | One step at a time. The arrow waits for your click, which counts while the voice is still speaking. | Done in 0.4, faster in 0.5 |
 | 3 | **Typed chat** with past chats in a window | The window shows past questions. Typing works in a terminal only: `linux-buddy ask "…"` | Open |
 | 4 | **Captions and next steps** | Captions, and up to three questions to click on | Done in 0.4 |
 | 5 | **Whole documents:** full PDFs, files and web pages | Sees only what is on the screen | Open |
@@ -42,11 +43,15 @@ Numbers 9 to 15 are bigger. They use more Claude credit, and some need access to
 | **Keys** | Key combinations or double taps | Key combinations | Done in 0.4 |
 | **Captions** | On or off | On or off | Done in 0.4 |
 | **Look** | Customizable cursor | Any color, five sizes, six shapes | Done in 0.4 |
+| **Hiding the arrow** | "Hide floating cursor" | Shows only while in use, or always | Done in 0.5 |
+| **Icon in the menu bar** | Lives in the menu bar | Icon in the top bar with the current state and a menu. Can be hidden. | Done in 0.5 |
+| **Test of every feature** | Not mentioned | Leads through all features and measures the times, with a result to copy | Done in 0.5 |
 | **Status check** | Not mentioned | Microphone, screenshots, speech and Claude key, each with a way to fix it | Done in 0.4 |
 | **Privacy** | Not mentioned | Shows what is sent, and lets you turn off the history | Done in 0.4 |
 | **Answer language** | Not mentioned | The language of the question, or a fixed one | Done in 0.4 |
 | **Start at login** | Not mentioned | On or off | Done in 0.4 |
 | **Claude model** | Not mentioned | Haiku, Sonnet or Opus | Done in 0.4 |
+| **Tidy dictation** | A language model cleans up the text | An option for later, off by default: it costs credit and sends the text to Claude | Later |
 | **Dictionary** | Personal words for dictation | | Open |
-| **Answer style** | Remembers it | A short text about how you like your answers | Open |
+| **Answer style** | Remembers it | Say "shorter answers" once, and it stays. A short text in the settings shows it. | Next, for 0.6 |
 | **Account** | Billing, plans, referrals | Not needed. You use your own Claude API key. | |

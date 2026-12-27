@@ -48,8 +48,11 @@ pub trait Desktop: Send + Sync {
     async fn caption(&self, text: &str) -> Result<()>;
     /// Offers questions to click on. The choice comes back as a command.
     async fn suggest(&self, questions: &[String]) -> Result<()>;
-    /// Returns once the user has clicked at the spot that the arrow points to.
+    /// Returns once the user has clicked at the spot that the arrow points to. A click since the
+    /// arrow set off counts as well.
     async fn wait_for_click(&self) -> Result<()>;
+    /// Gives menus and windows time to open after a click.
+    async fn settle(&self);
     /// Puts text into the app that the user is working in.
     async fn insert(&self, text: &str) -> Result<()>;
 }

@@ -2,17 +2,21 @@
 
 mod checks;
 mod history;
+mod test;
 
 use std::{cell::Cell, rc::Rc};
 
 use gtk::{gdk, gio, glib, prelude::*};
 use tokio::sync::mpsc;
 
-use self::{checks::ChecksPart, history::HistoryPage};
+use self::{checks::ChecksPart, history::HistoryPage, test::TestWindow};
 use crate::{
     backend::{Change, LANGUAGES, Request, Status, Update},
     config::SpeechMode,
-    desktop::{Phase, gnome::Keys},
+    desktop::{
+        Phase,
+        gnome::{Keys, MenuChoice},
+    },
     look::{CursorShape, Look},
     secrets::Service,
     session::{Command, Event},
@@ -46,6 +50,7 @@ pub struct Window {
     usage: UsagePage,
     settings: Rc<Settings>,
     checks: ChecksPart,
+    test: Rc<TestWindow>,
     claude_key: gtk::Box,
     is_ready: Cell<bool>,
 }
@@ -93,6 +98,8 @@ struct Settings {
     color: gtk::ColorDialogButton,
     size: gtk::DropDown,
     shape: gtk::DropDown,
+    visibility: gtk::DropDown,
+    top_bar_icon: gtk::Switch,
     speech: gtk::DropDown,
     voice: gtk::DropDown,
     speed: gtk::DropDown,
@@ -448,6 +455,8 @@ impl Settings {
                 gtk::ColorDialog::builder().title("Color of the arrow").with_alpha(false).build(),
             )),
             size: gtk::DropDown::from_strings(&SIZES.map(|(_, name)| name)),
+            top_bar_icon: gtk::Switch::builder().halign(gtk::Align::Start).build(),
+            visibility: gtk::DropDown::from_strings(&["Only while I use it", "Always"]),
             shape: gtk::DropDown::from_strings(&CursorShape::ALL.map(CursorShape::title)),
             speech: gtk::DropDown::from_strings(&[
                 "On this computer (free)",
@@ -488,7 +497,7 @@ impl Settings {
                 this.change(Change::MonthlyLimit(this.limit()));
             }
         });
-        for list in [&self.size, &self.shape] {
+        for list in [&self.size, &self.shape, &self.visibility] {
             let this = Rc::downgrade(self);
             list.connect_selected_notify(move |_| {
                 if let Some(this) = this.upgrade() {
@@ -496,6 +505,12 @@ impl Settings {
                 }
             });
         }
+        let this = Rc::downgrade(self);
+        self.top_bar_icon.connect_active_notify(move |_| {
+            if let Some(this) = this.upgrade() {
+                this.change(Change::Look(this.look()));
+            }
+        });
         let this = Rc::downgrade(self);
         self.color.connect_rgba_notify(move |_| {
             if let Some(this) = this.upgrade() {
@@ -523,6 +538,8 @@ impl Settings {
             color: hex(&self.color.rgba()),
             size: SIZES.get(size).map_or(1.0, |(size, _)| *size),
             shape: CursorShape::ALL.get(shape).copied().unwrap_or_default(),
+            always_visible: self.visibility.selected() == 1,
+            top_bar_icon: self.top_bar_icon.is_active(),
         }
     }
 
@@ -588,6 +605,8 @@ impl Settings {
         look.append(&setting("_Color", &self.color));
         look.append(&setting("Si_ze", &self.size));
         look.append(&setting("S_hape", &self.shape));
+        look.append(&setting("Show it _next to the mouse", &self.visibility));
+        look.append(&setting("Icon in the top _bar", &self.top_bar_icon));
 
         let privacy = vertical(SPACING);
         privacy.append(&heading("Privacy"));
@@ -634,6 +653,8 @@ impl Settings {
         self.size.set_selected(nearest(&SIZES.map(|(size, _)| size), look.size));
         let shape = CursorShape::ALL.iter().position(|shape| *shape == look.shape);
         self.shape.set_selected(shape.unwrap_or(0) as u32);
+        self.visibility.set_selected(u32::from(look.always_visible));
+        self.top_bar_icon.set_active(look.top_bar_icon);
         self.speech.set_selected(u32::from(config.speech == SpeechMode::Cloud));
         self.voice.set_selected(u32::from(config.offline_voice));
         let speeds = SPEEDS.map(|(speed, _)| f64::from(speed));
@@ -663,14 +684,16 @@ impl Window {
             Service::Claude,
             "Saved in your keyring. Enter a new key to replace it.",
         );
+        let window = gtk::ApplicationWindow::builder()
+            .application(app)
+            .title("Linux Buddy")
+            .default_width(580)
+            .default_height(660)
+            .hide_on_close(true)
+            .build();
         let this = Rc::new(Self {
-            window: gtk::ApplicationWindow::builder()
-                .application(app)
-                .title("Linux Buddy")
-                .default_width(580)
-                .default_height(660)
-                .hide_on_close(true)
-                .build(),
+            test: TestWindow::new(&window, &requests),
+            window,
             conversation: Conversation::new(&requests),
             setup: Setup::new(&requests, &keys[0], &keys[1]),
             history: HistoryPage::new(requests.clone()),
@@ -693,6 +716,8 @@ impl Window {
     }
 
     fn build(&self) {
+        let test = Rc::clone(&self.test);
+        self.checks.test.connect_clicked(move |_| test.present());
         let home = scrolled(&[
             self.conversation.widget().upcast_ref(),
             gtk::Separator::new(gtk::Orientation::Horizontal).upcast_ref(),
@@ -735,12 +760,30 @@ impl Window {
             }
             Update::History(entries) => self.history.show(&entries),
             Update::Checked(check, problem) => self.checks.show(check, problem.as_deref()),
+            Update::Test(update) => self.test.update(update),
+            Update::Menu(choice) => self.obey(choice),
             Update::Notice(notice) => self.notify("Your monthly limit", &notice),
             Update::Conversation(event) => self.show_event(event),
             Update::Problem(problem) => {
                 self.setup.models.button.set_sensitive(true);
                 self.setup.download.set_visible(false);
                 self.show_problem(&problem);
+            }
+        }
+    }
+
+    fn obey(&self, choice: MenuChoice) {
+        match choice {
+            MenuChoice::Open => self.present(),
+            MenuChoice::Stop => send_command(&self.requests, Command::Cancel),
+            MenuChoice::ToggleArrow => {
+                let list = &self.settings.visibility;
+                list.set_selected(u32::from(list.selected() == 0));
+            }
+            MenuChoice::Quit => {
+                if let Some(app) = self.window.application() {
+                    app.quit();
+                }
             }
         }
     }
@@ -791,7 +834,7 @@ impl Window {
             Event::Suggestions(questions) => self.conversation.suggest(&self.requests, questions),
             Event::Problem(problem) => self.show_problem(&problem),
             // The backend keeps these.
-            Event::Answered(_) => (),
+            Event::Answered(_) | Event::Timed(_) => (),
         }
     }
 

@@ -4,7 +4,7 @@ An on-screen helper for Linux: hold a key, ask out loud, hear the answer, and wa
 
 ## Status
 
-Version 0.4, for GNOME 48 to 51 on Wayland. [What it can do](FEATURES.md). Other desktops follow, see the [plan](docs/plan.md).
+Version 0.5, for GNOME 48 to 51 on Wayland. [What it can do](FEATURES.md). Other desktops follow, see the [plan](docs/plan.md).
 
 ## Install on NixOS
 
@@ -34,13 +34,19 @@ The steps disappear once they are done. After that, the window has four pages:
 - **Home:** the last answer, and the keys to hold.
 - **History:** past questions with their answers and pictures. Delete one or all, or switch the history off in the settings.
 - **Usage:** answers and estimated cost, and a monthly limit in dollars. You get a notice at 80%, and at 100% Linux Buddy stops asking Claude until the next month or until you raise the limit.
-- **Settings:** Claude model, language, captions, voice, speed, look of the arrow, keys, start at login, and a check of everything that has to work.
+- **Settings:** Claude model, language, captions, voice, speed, look of the arrow, icon in the top bar, keys, start at login, a check of everything that has to work, and a test of every feature.
 
-Then hold the key in any app, ask your question, and let go. You can close the window. The app keeps running until you run `linux-buddy quit` or log out.
+Then hold the key in any app, ask your question, and let go. You can close the window. The app keeps running until you choose "Quit" in the menu of its icon in the top bar, or log out.
+
+The arrow next to the mouse shows only while Linux Buddy is in use, and fades out a second later. To see it all the time, change that in the settings or in the menu of the icon.
+
+## Icon in the top bar
+
+The icon shows whether Linux Buddy is ready, listening, thinking, speaking, writing down what you say, or waiting for your click. Its menu opens the window, stops the current answer, keeps the arrow visible, and quits. You can hide the icon in the settings.
 
 ## Guided steps
 
-Ask "Guide me through it" or "Show me step by step". The arrow points at the first thing to click and waits. After your click, Linux Buddy looks at the screen again and shows the next step, up to 15 steps. If a step needs typing, do it, then hold the key and say that you are ready. A short tap on the key ends the guide.
+Ask "Guide me through it" or "Show me step by step". The arrow points at the first thing to click and waits. You do not have to let Linux Buddy finish speaking. After your click, it looks at the screen again and shows the next step, up to 15 steps. If a step needs typing, do it, then hold the key and say that you are ready. A short tap on the key ends the guide.
 
 Each step is a separate question to Claude, with new pictures of your screens.
 
@@ -58,6 +64,10 @@ Linux Buddy draws while it speaks:
 
 - **On your screen,** when you ask about something you see: "Which of these buttons do I need?" The marks disappear a few seconds after the answer.
 - **On a picture board,** when you ask how something works: "How does a heat pump work?" The picture builds up step by step and stays open. Drag it by its title, and close it with the ×, or with a short tap on the key you hold to ask. You can ask follow-up questions about it.
+
+## Test every feature
+
+At the end of the settings, "Test every feature…" goes through speech, pictures of the screen, arrow, marks, captions, picture board, guided steps and dictation in about three minutes. It gives you a text with results and times to copy. If you agree, it also asks Claude a few questions about a made-up picture, for about $0.10. That compares the chosen model with Haiku, which is faster and cheaper. The test keeps no recordings or pictures, and its text contains nothing from your screen.
 
 ## Update
 

@@ -163,6 +163,10 @@ On the real machine, the second screenshot took 0.5 seconds and reopening the sc
 - **First-run setup needs a real window.** GNOME refuses the screenshot permission dialog unless the app asking has the focus, so a background program cannot request it.
 - **GNOME describes the shortcut in the system language.** The app must show that text as it is and never try to read the keys out of it.
 
+### State of version 0.5
+
+Version 0.5 makes guided steps faster: a click counts while the voice is still speaking, the arrow no longer waits for the voice, and the fixed pause after a click became a check whether the screen has settled. The arrow hides while it is not in use, an icon in the top bar shows the state, and a test of every feature measures all durations on the real machine. Its results decide what gets faster next.
+
 ### State of version 0.4
 
 Version 0.1 works on the real machine with a real Claude key: a spoken question gets a spoken answer, and the arrow points to the right spot. Version 0.4 adds drawings, a picture board, guided steps, captions with next questions, dictation, and a main window with history, usage, a monthly limit and settings. It was tested in a simulated GNOME 51 session with a stand-in for Claude, and the extension also on GNOME 48, 49 and 50. How well the real Claude draws and guides is still open. [FEATURES.md](../FEATURES.md) lists what is done and what is left.

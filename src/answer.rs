@@ -7,6 +7,7 @@ use anthropic::{
     types::messages::{
         Base64ImageSourceMediaType, ContentBlockParam, EffortLevel, ImageBlockParam,
         MessageCreateParams, MessageParam, MessageStreamEvent, OutputConfig, StopReason,
+        ThinkingConfigParam,
     },
 };
 use async_trait::async_trait;
@@ -69,7 +70,9 @@ and not only like boxes. A follow-up question about the same picture can add to 
 
 When they ask you to guide them, to show them how to do something on this computer, or to go through \
 it together, give exactly one step at a time. Say what to click, point at it, and end with [NEXT] if \
-more steps follow. The arrow then waits. Once they have clicked, you get a message in brackets with \
+more steps follow. Start with the short sentence \
+that has the arrow, so that they can act at once, and add nothing they do not need. They may click \
+before you have finished speaking. Once they have clicked, you get a message in brackets with \
 new screenshots. Look at what really happened, then give the next step in one or two sentences, or \
 help if it went wrong. Leave [NEXT] out of the last step and say that it is done. If a step needs \
 typing or something other than a click, leave [NEXT] out too, and tell them to hold the key and say \
@@ -134,6 +137,7 @@ pub struct Claude {
     reports: Option<mpsc::UnboundedSender<Spent>>,
     budget: Arc<Budget>,
     system: String,
+    can_think: bool,
 }
 
 impl Claude {
@@ -144,7 +148,14 @@ impl Claude {
             reports: None,
             budget: Arc::default(),
             system: SYSTEM_PROMPT.to_owned(),
+            can_think: true,
         }
+    }
+
+    /// Answers without thinking first. Only some models accept this.
+    pub fn without_thinking(mut self) -> Self {
+        self.can_think = false;
+        self
     }
 
     /// Refuses to ask once this budget is used up.
@@ -208,9 +219,10 @@ impl Claude {
         messages.push(MessageParam::user(content));
 
         // Low effort: a spoken answer should start quickly.
-        MessageCreateParams::new(self.model.as_str(), messages, MAX_TOKENS)
+        let params = MessageCreateParams::new(self.model.as_str(), messages, MAX_TOKENS)
             .system(self.system.as_str())
-            .output_config(OutputConfig::new().effort(EffortLevel::Low))
+            .output_config(OutputConfig::new().effort(EffortLevel::Low));
+        if self.can_think { params } else { params.thinking(ThinkingConfigParam::disabled()) }
     }
 }
 
@@ -407,6 +419,15 @@ mod tests {
         claude(&mock).always_in("German").answer("Where?", &[], &[], sender).await.unwrap();
         let body = mock.last_request().json();
         assert!(body["system"].to_string().contains("always answer in German"));
+    }
+
+    #[tokio::test]
+    async fn can_answer_without_thinking() {
+        let mock = MockHttpClient::new();
+        reply(&mock, &["ok"], "end_turn");
+        let (sender, _receiver) = mpsc::channel(64);
+        claude(&mock).without_thinking().answer("Where?", &[], &[], sender).await.unwrap();
+        assert_eq!(mock.last_request().json()["thinking"]["type"], "disabled");
     }
 
     #[tokio::test]
