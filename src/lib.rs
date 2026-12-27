@@ -12,6 +12,7 @@ pub mod checks;
 pub mod config;
 pub mod desktop;
 pub mod drawing;
+pub mod gesture;
 pub mod history;
 pub mod look;
 pub mod reply;

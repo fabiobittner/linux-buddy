@@ -50,6 +50,10 @@ Ask "Guide me through it" or "Show me step by step". The arrow points at the fir
 
 Each step is a separate question to Claude, with new pictures of your screens.
 
+## Circle what you mean
+
+While you hold the key and speak, a line follows the mouse. Circle something and ask "What is this?". Claude gets a close-up of the circled area together with the picture of the screen. The line disappears when you let go. You do not have to click.
+
 ## Text and next questions
 
 While Linux Buddy speaks, the sentence also appears at the bottom of the screen. You can switch that off in the settings. After an answer, it may offer up to three questions. Click one to ask it.
@@ -85,7 +89,7 @@ As an alternative you can choose AssemblyAI and ElevenLabs in the window, with y
 
 ## What leaves your computer
 
-With each question, the text of the question, the last six questions and answers, and a picture of each screen go to Claude. During a guide, the earlier steps go along too, and a new picture follows after each click at the arrow. Your voice stays here, unless you choose the paid speech services. Screenshots are deleted from the disk as soon as they are read.
+With each question, the text of the question, the last six questions and answers, a picture of each screen, the position of the mouse and a close-up of what you circled go to Claude. During a guide, the earlier steps go along too, and a new picture follows after each click at the arrow. Your voice stays here, unless you choose the paid speech services. Screenshots are deleted from the disk as soon as they are read.
 
 ## Commands
 

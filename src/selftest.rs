@@ -5,7 +5,10 @@
 use std::{
     collections::VecDeque,
     fmt::Write as _,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -81,11 +84,14 @@ pub struct ClaudeBench {
 
 /// Gives the answers that were written in advance, one after the other.
 #[derive(Clone, Default)]
-struct Script(Arc<Mutex<VecDeque<String>>>);
+struct Script {
+    answers: Arc<Mutex<VecDeque<String>>>,
+    has_seen_circle: Arc<AtomicBool>,
+}
 
 impl Script {
     fn set(&self, answers: &[&str]) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) =
+        *self.answers.lock().unwrap_or_else(PoisonError::into_inner) =
             answers.iter().map(|answer| (*answer).to_owned()).collect();
     }
 }
@@ -95,11 +101,13 @@ impl AnswerEngine for Script {
     async fn answer(
         &self,
         _: &str,
-        _: &[Screen],
+        screens: &[Screen],
         _: &[Exchange],
         text: mpsc::Sender<String>,
     ) -> Result<(), AnswerError> {
-        let answer = self.0.lock().unwrap_or_else(PoisonError::into_inner).pop_front();
+        let has_circle = screens.iter().any(|screen| screen.circled.is_some());
+        self.has_seen_circle.store(has_circle, Ordering::Relaxed);
+        let answer = self.answers.lock().unwrap_or_else(PoisonError::into_inner).pop_front();
         let answer = answer.unwrap_or_else(|| "[LANG:en]This part of the test is over.".into());
         // A closed channel means that the user moved on.
         text.send(answer).await.ok();
@@ -136,6 +144,7 @@ impl Bench {
         }
         if let Some((width, height)) = width_and_height {
             self.test_question(&script, width, height, &mut report).await;
+            self.test_circle(&script, &mut report).await;
             self.test_guide(&script, width, &mut report).await;
         }
         self.test_dictation(&mut report).await;
@@ -310,6 +319,25 @@ impl Bench {
             )
             .await;
         line(report, "Picture board", seen);
+    }
+
+    async fn test_circle(&mut self, script: &Script, report: &mut String) {
+        script.set(&["[LANG:en]Thank you."]);
+        let todo = format!(
+            "Hold your key to ask ({}), draw a circle around these words with the mouse, and say: \
+             “What is this?” Then let go.",
+            self.talk_key
+        );
+        let skip = self.say(&todo).await;
+        while self.events.try_recv().is_ok() {}
+        let answered = self.wait(&skip, |event| matches!(event, Event::Timed(_)).then_some(()));
+        let state = match answered.await {
+            None => "skipped, or nothing was heard",
+            Some(()) if script.has_seen_circle.load(Ordering::Relaxed) => "found the circle",
+            Some(()) => "did NOT find the circle",
+        };
+        line(report, "Circling while speaking", state);
+        self.wait(&skip, |event| (*event == Event::Phase(Phase::Idle)).then_some(())).await;
     }
 
     async fn test_guide(&mut self, script: &Script, width: u32, report: &mut String) {

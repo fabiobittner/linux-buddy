@@ -16,7 +16,7 @@ use crate::{
     desktop::{Desktop, Phase},
     drawing::Cue,
     reply::{ReplyParser, ReplyPart},
-    screen::{Screen, locate},
+    screen::{Screen, add_trail, locate},
     speech::{SpeechToText, TextToSpeech},
     timing::{Moment, Stopwatch, Times},
 };
@@ -518,6 +518,7 @@ impl Turn {
         mut screens: Task<Result<Vec<Screen>>>,
     ) -> Result<Outcome> {
         let mut is_new = true;
+        let mut trail = Vec::new();
         let mut watch = Stopwatch::since(Instant::now());
         let question = match question {
             Question::StepDone(since_click) => {
@@ -527,6 +528,10 @@ impl Turn {
             }
             Question::Typed(text) => text.trim().to_owned(),
             Question::Spoken(recording) => {
+                trail = self.parts.desktop.trail().await.unwrap_or_else(|error| {
+                    tracing::warn!("could not see what was circled: {error:#}");
+                    Vec::new()
+                });
                 let text = self.parts.ears.transcribe(recording.stop().await?).await?;
                 watch.note(Moment::Understood);
                 text
@@ -538,7 +543,17 @@ impl Turn {
         if is_new {
             send(&self.events, Event::Heard(question.clone())).await;
         }
-        let screens = (&mut screens.0).await.context("the screenshot stopped unexpectedly")??;
+        let mut screens =
+            (&mut screens.0).await.context("the screenshot stopped unexpectedly")??;
+        if trail.len() > 1 {
+            screens = tokio::task::spawn_blocking(move || {
+                if let Err(error) = add_trail(&mut screens, &trail) {
+                    tracing::warn!("could not enlarge what was circled: {error:#}");
+                }
+                screens
+            })
+            .await?;
+        }
         watch.note(Moment::Pictured);
 
         let (text_in, text_out) = mpsc::channel(64);
@@ -780,7 +795,11 @@ fn split_for_quick_start(sentence: &str) -> (&str, &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{answer::AnswerError, drawing::Drawing, screen::Target};
+    use crate::{
+        answer::AnswerError,
+        drawing::Drawing,
+        screen::{Target, Trace},
+    };
     use async_trait::async_trait;
     use rstest::rstest;
     use std::sync::Mutex;
@@ -800,6 +819,8 @@ mod tests {
         click_after: Duration,
         questions: Mutex<Vec<String>>,
         capture_fails: bool,
+        trail: Vec<Trace>,
+        pointers: Mutex<Vec<Option<(u32, u32)>>>,
         histories: Mutex<Vec<usize>>,
     }
 
@@ -818,6 +839,8 @@ mod tests {
                 click_after: Duration::from_secs(30),
                 questions: Mutex::default(),
                 capture_fails: false,
+                trail: Vec::new(),
+                pointers: Mutex::default(),
                 histories: Mutex::default(),
             }
         }
@@ -836,6 +859,10 @@ mod tests {
 
     #[async_trait]
     impl Desktop for Handle {
+        async fn trail(&self) -> Result<Vec<Trace>> {
+            Ok(self.0.trail.clone())
+        }
+
         async fn capture(&self) -> Result<Vec<Screen>> {
             anyhow::ensure!(!self.0.capture_fails, "no screenshot allowed");
             Ok(vec![Screen {
@@ -843,6 +870,8 @@ mod tests {
                 width: 100,
                 height: 100,
                 has_pointer: true,
+                pointer: None,
+                circled: None,
                 jpeg: vec![],
             }])
         }
@@ -950,10 +979,11 @@ mod tests {
         async fn answer(
             &self,
             question: &str,
-            _: &[Screen],
+            screens: &[Screen],
             history: &[Exchange],
             text: mpsc::Sender<String>,
         ) -> Result<(), AnswerError> {
+            self.0.pointers.lock().unwrap().push(screens[0].pointer);
             self.0.questions.lock().unwrap().push(question.to_owned());
             self.0.histories.lock().unwrap().push(history.len());
             let pieces = self.0.reply.lock().unwrap().clone();
@@ -1232,6 +1262,18 @@ mod tests {
         }
         let histories = rig.world.histories.lock().unwrap().clone();
         assert_eq!(histories, [0, 1, 2, 3, 4, 5, 6, 6]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tells_where_the_mouse_went_only_for_spoken_questions() {
+        let trail = [0.25, 0.5].map(|x| Trace { monitor: 4, x, y: 0.5 }).to_vec();
+        let mut rig = Rig::start(World { trail, ..german_answer() }).await;
+        rig.hold_key(Duration::from_secs(2)).await;
+        rig.until_idle().await;
+        rig.send(Command::Ask("Und jetzt?".into())).await;
+        rig.until_idle().await;
+        let pointers = rig.world.pointers.lock().unwrap().clone();
+        assert!(pointers[0].is_some() && pointers[1].is_none(), "{pointers:?}");
     }
 
     #[tokio::test(start_paused = true)]

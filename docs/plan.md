@@ -163,6 +163,10 @@ On the real machine, the second screenshot took 0.5 seconds and reopening the sc
 - **First-run setup needs a real window.** GNOME refuses the screenshot permission dialog unless the app asking has the focus, so a background program cannot request it.
 - **GNOME describes the shortcut in the system language.** The app must show that text as it is and never try to read the keys out of it.
 
+### State of version 0.6
+
+Version 0.6 stops listening as soon as the keys are let go in any order. The user can circle something while speaking.
+
 ### State of version 0.5
 
 Version 0.5 makes guided steps faster: a click counts while the voice is still speaking, the arrow no longer waits for the voice, and the fixed pause after a click became a check whether the screen has settled. The arrow hides while it is not in use, an icon in the top bar shows the state, and a test of every feature measures all durations on the real machine. Its results decide what gets faster next.

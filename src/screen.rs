@@ -3,10 +3,13 @@
 use std::io::Cursor;
 
 use anyhow::{Context, Result, ensure};
-use image::{DynamicImage, codecs::jpeg::JpegEncoder, imageops::FilterType};
+use image::{DynamicImage, RgbImage, codecs::jpeg::JpegEncoder, imageops::FilterType};
 use serde::Deserialize;
 
-use crate::reply::PointTag;
+use crate::{
+    gesture::{Area, circled},
+    reply::PointTag,
+};
 
 /// Limits up to which current Claude models read an image without shrinking it themselves.
 /// <https://platform.claude.com/docs/en/build-with-claude/vision-coordinates.md>
@@ -14,6 +17,8 @@ const MAX_EDGE: u32 = 2576;
 const MAX_VISUAL_TOKENS: u32 = 4784;
 const PATCH: u32 = 28;
 const JPEG_QUALITY: u8 = 85;
+const MAX_ZOOM: u32 = 4;
+const CLOSE_UP_EDGE: u32 = 800;
 
 /// A monitor in the desktop's own coordinates.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -33,6 +38,25 @@ pub struct Screen {
     pub height: u32,
     pub has_pointer: bool,
     pub jpeg: Vec<u8>,
+    /// Where the mouse was when the question ended, in pixels of the picture.
+    pub pointer: Option<(u32, u32)>,
+    pub circled: Option<CloseUp>,
+}
+
+/// What the user circled with the mouse, larger than on the whole picture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CloseUp {
+    /// Left, top, right and bottom, in pixels of the whole picture.
+    pub area: [u32; 4],
+    pub jpeg: Vec<u8>,
+}
+
+/// One position of the mouse while the user was speaking. `x` and `y` run from 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Trace {
+    pub monitor: u32,
+    pub x: f64,
+    pub y: f64,
 }
 
 /// A spot on one monitor. `x` and `y` run from 0 to 1, so display scaling never matters.
@@ -89,11 +113,56 @@ fn encode(picture: &DynamicImage, monitor: u32, has_pointer: bool) -> Result<Scr
     } else {
         picture.resize_exact(width, height, FilterType::Triangle).to_rgb8()
     };
+    let jpeg = compress(&resized)?;
+    Ok(Screen { monitor, width, height, has_pointer, jpeg, pointer: None, circled: None })
+}
+
+fn compress(picture: &RgbImage) -> Result<Vec<u8>> {
     let mut jpeg = Cursor::new(Vec::new());
-    resized
+    picture
         .write_with_encoder(JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY))
         .context("could not compress the screenshot")?;
-    Ok(Screen { monitor, width, height, has_pointer, jpeg: jpeg.into_inner() })
+    Ok(jpeg.into_inner())
+}
+
+/// Notes where the mouse went while the user was speaking, and what they circled.
+pub fn add_trail(screens: &mut [Screen], trail: &[Trace]) -> Result<()> {
+    let Some(last) = trail.last() else {
+        return Ok(());
+    };
+    for screen in screens.iter_mut() {
+        let (width, height) = (f64::from(screen.width), f64::from(screen.height));
+        screen.has_pointer = screen.monitor == last.monitor;
+        screen.pointer = screen
+            .has_pointer
+            .then(|| ((last.x * width).round() as u32, (last.y * height).round() as u32));
+        let path: Vec<_> = trail
+            .iter()
+            .filter(|trace| trace.monitor == screen.monitor)
+            .map(|trace| (trace.x * width, trace.y * height))
+            .collect();
+        if let Some(area) = circled(&path) {
+            screen.circled = Some(close_up(screen, &area)?);
+        }
+    }
+    Ok(())
+}
+
+fn close_up(screen: &Screen, area: &Area) -> Result<CloseUp> {
+    // People draw their circles a little too small as often as too large.
+    let margin = area.width().max(area.height()) * 0.15;
+    let bound = |value: f64, size: u32| value.round().clamp(0.0, f64::from(size)) as u32;
+    let left = bound(area.left - margin, screen.width);
+    let top = bound(area.top - margin, screen.height);
+    let right = bound(area.right + margin, screen.width).max(left + 1);
+    let bottom = bound(area.bottom + margin, screen.height).max(top + 1);
+    let whole = image::load_from_memory(&screen.jpeg).context("the picture is damaged")?;
+    let part = whole.crop_imm(left, top, right - left, bottom - top);
+    let edge = part.width().max(part.height()).max(1);
+    // Small symbols are easier to recognise when they are larger.
+    let edge = (edge * MAX_ZOOM).clamp(1, CLOSE_UP_EDGE.max(edge));
+    let larger = part.resize(edge, edge, FilterType::CatmullRom).to_rgb8();
+    Ok(CloseUp { area: [left, top, right, bottom], jpeg: compress(&larger)? })
 }
 
 /// Largest size with the same shape that Claude reads as it is. Because the picture is sent at
@@ -175,6 +244,42 @@ mod tests {
     }
 
     #[test]
+    fn notes_the_mouse_and_enlarges_what_was_circled() {
+        let picture = RgbImage::from_fn(400, 200, |x, y| {
+            if (90..110).contains(&x) && (90..110).contains(&y) {
+                Rgb([250, 0, 0])
+            } else {
+                Rgb([250, 250, 250])
+            }
+        });
+        let mut screens = [encode(&picture.into(), 7, false).unwrap()];
+        let trail: Vec<_> = (0..=40)
+            .map(|i| f64::from(i) / 40.0 * std::f64::consts::TAU)
+            .map(|angle| Trace {
+                monitor: 7,
+                x: (100.0 + 20.0 * angle.cos()) / 400.0,
+                y: (100.0 + 20.0 * angle.sin()) / 200.0,
+            })
+            .collect();
+        add_trail(&mut screens, &trail).unwrap();
+        assert_eq!(screens[0].pointer, Some((120, 100)));
+        let close_up = screens[0].circled.clone().unwrap();
+        assert_eq!(close_up.area, [74, 74, 126, 126]);
+        let larger = image::load_from_memory(&close_up.jpeg).unwrap().to_rgb8();
+        assert_eq!(larger.dimensions(), (208, 208));
+        assert!(close(larger.get_pixel(104, 104).0, [250, 0, 0]));
+    }
+
+    #[test]
+    fn a_still_mouse_circles_nothing() {
+        let mut screens = [encode(&RgbImage::new(10, 10).into(), 0, true).unwrap()];
+        add_trail(&mut screens, &[]).unwrap();
+        assert_eq!(screens[0].pointer, None);
+        add_trail(&mut screens, &[Trace { monitor: 0, x: 0.5, y: 0.5 }]).unwrap();
+        assert_eq!((screens[0].pointer, screens[0].circled.is_none()), (Some((5, 5)), true));
+    }
+
+    #[test]
     fn cuts_each_monitor_out_of_a_scaled_desktop_picture() {
         // Two monitors of 100x50 units side by side, the left one starting at -100, at 200 %.
         let picture =
@@ -203,7 +308,15 @@ mod tests {
     }
 
     fn sent(monitor: u32) -> Screen {
-        Screen { monitor, width: 200, height: 100, has_pointer: false, jpeg: vec![] }
+        Screen {
+            monitor,
+            width: 200,
+            height: 100,
+            has_pointer: false,
+            jpeg: vec![],
+            pointer: None,
+            circled: None,
+        }
     }
 
     fn tag(x: u32, y: u32, screen: usize) -> PointTag {

@@ -15,7 +15,7 @@ use thiserror::Error;
 use tokio::sync::mpsc;
 
 use crate::{
-    screen::Screen,
+    screen::{CloseUp, Screen},
     usage::{Budget, Meter, Spent, today},
 };
 
@@ -34,7 +34,11 @@ detail. Do not use lists, headings, code blocks, links or emoji, because they ca
 Describe what to click by its visible name and place. If you cannot see what they mean, say so and \
 ask. The question comes from speech recognition, so expect small mistakes in it.
 
-Answer in the language of the question. Start with a tag that names that language by its two-letter \
+When a close-up is there, they circled that area with the mouse, and words like this, here or that \
+part mean it. Without one, such words usually mean what is under the mouse.
+
+Answer in the language of the question. If the question is only a word or two, stay with the language \
+of your last answer. Start with a tag that names that language by its two-letter \
 code, for example [LANG:de].
 
 Tags are never read out. Put each tag directly before the sentence it belongs to, so that it appears \
@@ -216,6 +220,18 @@ impl Claude {
                 ImageBlockParam::from_bytes(&screen.jpeg, Base64ImageSourceMediaType::Jpeg).into(),
             );
         }
+        for (index, screen) in screens.iter().enumerate() {
+            if let Some(CloseUp { area: [left, top, right, bottom], jpeg }) = &screen.circled {
+                content.push(ContentBlockParam::text(format!(
+                    "While speaking, the user circled the area from {left},{top} to {right},{bottom} \
+                     on screen {}. The question is about that. Close-up:",
+                    index + 1
+                )));
+                content.push(
+                    ImageBlockParam::from_bytes(jpeg, Base64ImageSourceMediaType::Jpeg).into(),
+                );
+            }
+        }
         content.push(ContentBlockParam::text(question));
         messages.push(MessageParam::user(content));
 
@@ -228,7 +244,11 @@ impl Claude {
 }
 
 fn describe(number: usize, screen: &Screen) -> String {
-    let pointer = if screen.has_pointer { ", the mouse is here" } else { "" };
+    let pointer = match screen.pointer {
+        Some((x, y)) => format!(", the mouse is here at {x},{y}"),
+        None if screen.has_pointer => ", the mouse is here".to_owned(),
+        None => String::new(),
+    };
     format!("Screen {number} ({}x{} pixels{pointer}):", screen.width, screen.height)
 }
 
@@ -333,7 +353,15 @@ mod tests {
     }
 
     fn screen() -> Screen {
-        Screen { monitor: 0, width: 640, height: 480, has_pointer: true, jpeg: vec![1, 2, 3] }
+        Screen {
+            monitor: 0,
+            width: 640,
+            height: 480,
+            has_pointer: true,
+            jpeg: vec![1, 2, 3],
+            pointer: None,
+            circled: None,
+        }
     }
 
     fn reply(mock: &MockHttpClient, pieces: &[&str], stop_reason: &str) {
@@ -420,6 +448,22 @@ mod tests {
         claude(&mock).always_in("German").answer("Where?", &[], &[], sender).await.unwrap();
         let body = mock.last_request().json();
         assert!(body["system"].to_string().contains("always answer in German"));
+    }
+
+    #[tokio::test]
+    async fn sends_what_the_user_circled() {
+        let mock = MockHttpClient::new();
+        reply(&mock, &["ok"], "end_turn");
+        let close_up = CloseUp { area: [1, 2, 30, 40], jpeg: vec![4, 5] };
+        let screen = Screen { pointer: Some((9, 8)), circled: Some(close_up), ..screen() };
+        let (sender, _receiver) = mpsc::channel(64);
+        claude(&mock).answer("What is this?", &[screen], &[], sender).await.unwrap();
+        let body = mock.last_request().json();
+        let content = body["messages"][0]["content"].as_array().unwrap();
+        assert!(content[0]["text"].as_str().unwrap().contains("the mouse is here at 9,8"));
+        assert!(content[2]["text"].as_str().unwrap().contains("from 1,2 to 30,40 on screen 1"));
+        assert_eq!(content[3]["type"], "image");
+        assert_eq!(content[4]["text"], "What is this?");
     }
 
     #[tokio::test]

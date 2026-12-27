@@ -220,7 +220,15 @@ mod tests {
     use rstest::rstest;
 
     fn screens() -> Vec<Screen> {
-        vec![Screen { monitor: 3, width: 200, height: 100, has_pointer: true, jpeg: vec![] }]
+        vec![Screen {
+            monitor: 3,
+            width: 200,
+            height: 100,
+            has_pointer: true,
+            jpeg: vec![],
+            pointer: None,
+            circled: None,
+        }]
     }
 
     fn draw(body: &str) -> Option<Drawing> {

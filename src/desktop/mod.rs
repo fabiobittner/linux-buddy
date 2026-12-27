@@ -7,7 +7,7 @@ use async_trait::async_trait;
 
 use crate::{
     drawing::Drawing,
-    screen::{Screen, Target},
+    screen::{Screen, Target, Trace},
 };
 
 /// What the arrow shows the user while they wait.
@@ -41,6 +41,8 @@ impl Phase {
 #[async_trait]
 pub trait Desktop: Send + Sync {
     async fn capture(&self) -> Result<Vec<Screen>>;
+    /// Where the mouse went while the user was speaking.
+    async fn trail(&self) -> Result<Vec<Trace>>;
     async fn show(&self, phase: Phase) -> Result<()>;
     async fn point(&self, target: &Target) -> Result<()>;
     /// Shows an empty picture board, in place of the one before.

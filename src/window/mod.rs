@@ -611,9 +611,10 @@ impl Settings {
         let privacy = vertical(SPACING);
         privacy.append(&heading("Privacy"));
         privacy.append(&text_label(
-            "With each question, Claude gets your question, a picture of each screen, and the last \
-             few questions and answers. Your voice stays on this computer, unless you choose \
-             AssemblyAI. The pictures are deleted here right away.",
+            "With each question, Claude gets your question, a picture of each screen, where your \
+             mouse is and what you circled, and the last few questions and answers. Your voice \
+             stays on this computer, unless you choose AssemblyAI. The pictures are deleted here \
+             right away.",
         ));
         privacy.append(&setting("_Keep past questions on this computer", &self.history));
 

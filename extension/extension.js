@@ -16,6 +16,7 @@ import {insertText, stop as stopInserting} from './insert.js';
 import {allowInMenus, restore as restoreKeys} from './keys.js';
 import {drawRing, drawShape, getLook, setLook} from './look.js';
 import {Subtitles} from './subtitles.js';
+import {Trail} from './trail.js';
 
 const CLIENT_NAME = 'org.linuxbuddy.Core';
 const OBJECT_PATH = '/org/linuxbuddy/Overlay';
@@ -23,6 +24,7 @@ const INTERFACE = `
 <node>
   <interface name="org.linuxbuddy.Overlay">
     <method name="GetState"><arg type="s" direction="out" name="json"/></method>
+    <method name="GetTrail"><arg type="a(udd)" direction="out" name="positions"/></method>
     <method name="SetPhase"><arg type="s" direction="in" name="phase"/></method>
     <method name="PointAt">
       <arg type="u" direction="in" name="monitor"/>
@@ -91,7 +93,7 @@ const PHASES = {
 };
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 7;
+const VERSION = 8;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -118,6 +120,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._marks = new ScreenMarks(this._scale);
         this._subtitles = new Subtitles(this._scale, question => this._emit('SuggestionChosen', new GLib.Variant('(s)', [question])));
         this._hold = new Hold(() => this._emit('KeysReleased', null));
+        this._trail = new Trail(this._scale);
         this._board = null;
         // Whether the current answer uses the board, and whether the user closed it meanwhile.
         this._isBoardInUse = false;
@@ -165,6 +168,8 @@ export default class LinuxBuddyExtension extends Extension {
         this._subtitles.destroy();
         this._hold.destroy();
         this._hold = null;
+        this._trail.destroy();
+        this._trail = null;
         stopInserting();
         restoreKeys();
         this._subtitles = null;
@@ -193,6 +198,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._marks?.clear();
         this._subtitles?.clear();
         this._hold?.stop();
+        this._trail?.clear();
         this._returnToPointer();
         this._cancelHiding();
         this._buddy?.hide();
@@ -210,6 +216,21 @@ export default class LinuxBuddyExtension extends Extension {
         })]));
     }
 
+    // Where the mouse went while the user was speaking, ending with where it is now.
+    GetTrailAsync(_params, invocation) {
+        this._answer(invocation, () => {
+            const [x, y] = global.get_pointer();
+            const positions = [];
+            for (const [px, py] of [...this._trail.points, [x, y]]) {
+                const monitor = Main.layoutManager.monitors.find(m =>
+                    px >= m.x && px < m.x + m.width && py >= m.y && py < m.y + m.height);
+                if (monitor)
+                    positions.push([monitor.index, (px - monitor.x) / monitor.width, (py - monitor.y) / monitor.height]);
+            }
+            return new GLib.Variant('(a(udd))', [positions]);
+        });
+    }
+
     SetPhaseAsync([phase], invocation) {
         this._answer(invocation, () => {
             if (!Object.hasOwn(PHASES, phase))
@@ -222,6 +243,10 @@ export default class LinuxBuddyExtension extends Extension {
             } else {
                 this._hold.end();
             }
+            if (phase === 'listening')
+                this._trail.start(getLook().rgb);
+            else
+                this._trail.stop();
             // While it speaks and waits, a click at the arrow counts.
             if (phase !== 'speaking' && phase !== 'waiting')
                 this._stopWatching();
@@ -537,6 +562,8 @@ export default class LinuxBuddyExtension extends Extension {
     }
 
     _follow() {
+        if (this._phase === 'listening')
+            this._trail?.add(global.get_pointer());
         if (this._isPointing || this._client === null)
             return;
         const [x, y] = global.get_pointer();

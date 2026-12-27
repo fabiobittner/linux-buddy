@@ -4,14 +4,14 @@ What HeyClicky can do, and what Linux Buddy can do. Keep this file up to date wi
 
 HeyClicky's list comes from its [website](https://www.heyclicky.com) and [changelog](https://www.heyclicky.com/changelog), read on 27 December 2026. Nobody tried the app itself for this list.
 
-**State:** *Done* is in the current version. *Next* is agreed and being built. *Later* is wanted, but not now. *Open* has not been chosen yet. Before 0.6, the look of the window and the drawings gets a design pass, with pictures to choose from.
+**State:** *Done* is in the current version. *Next* is agreed and being built. *Later* is wanted, but not now. *Open* has not been chosen yet.
 
 ## Compared with HeyClicky
 
 | # | HeyClicky | Linux Buddy | State |
 | --- | --- | --- | --- |
 | | Ask by voice about your screen, hear the answer, see an arrow | The same, with free offline speech by default | Done in 0.1 |
-| | **Circling** something while you talk, so the question is about that spot | The same is planned | Next, for 0.6 |
+| | **Circling** something while you talk, so the question is about that spot | The same. Claude gets a close-up of the circled spot. | Done in 0.6 |
 | 1 | **Drawings** on the screen and graphics, in 2D and 3D | Circles, boxes, arrows, labels, and animated 2D diagrams on a picture board. No 3D. | Done in 0.4 |
 | 2 | **Guided walkthroughs** until a task is done | One step at a time. The arrow waits for your click, which counts while the voice is still speaking. | Done in 0.4, faster in 0.5 |
 | 3 | **Typed chat** with past chats in a window | The window shows past questions. Typing works in a terminal only: `linux-buddy ask "…"` | Open |

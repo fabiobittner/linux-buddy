@@ -24,14 +24,14 @@ use crate::look::Look;
 use crate::{
     APP_ID,
     drawing::{Drawing, Surface},
-    screen::{Monitor, Screen, Target, split_by_monitor},
+    screen::{Monitor, Screen, Target, Trace, split_by_monitor},
     session::Command,
 };
 
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 7;
+const OVERLAY_VERSION: u32 = 8;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
@@ -52,6 +52,7 @@ const CHANGE_KEYS_BY_HAND: &str =
 )]
 trait Overlay {
     fn get_state(&self) -> zbus::Result<String>;
+    fn get_trail(&self) -> zbus::Result<Vec<(u32, f64, f64)>>;
     fn set_phase(&self, phase: &str) -> zbus::Result<()>;
     fn set_look(
         &self,
@@ -418,6 +419,11 @@ impl Desktop for Gnome {
             split_by_monitor(&picture, &state.monitors, state.pointer_monitor)
         })
         .await?
+    }
+
+    async fn trail(&self) -> Result<Vec<Trace>> {
+        let trail = self.overlay.get_trail().await?;
+        Ok(trail.into_iter().map(|(monitor, x, y)| Trace { monitor, x, y }).collect())
     }
 
     async fn show(&self, phase: Phase) -> Result<()> {
