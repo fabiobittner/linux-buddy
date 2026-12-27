@@ -35,6 +35,8 @@ pub struct Config {
     pub captions: bool,
     /// Two-letter code. Without it, answers come in the language of the question.
     pub answer_language: Option<String>,
+    /// How the user wants the answers, in their words or Claude's. Empty for no wishes.
+    pub answer_style: String,
     /// Dollars. Linux Buddy stops asking Claude once the estimated cost of a month reaches this.
     pub monthly_limit: Option<f64>,
     /// Keeps past questions and answers on this computer.
@@ -54,6 +56,7 @@ impl Default for Config {
             dictation_shortcut: "CTRL+ALT+v".into(),
             captions: true,
             answer_language: None,
+            answer_style: String::new(),
             monthly_limit: None,
             history: true,
             look: Look::default(),

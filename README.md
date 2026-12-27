@@ -54,6 +54,10 @@ Each step is a separate question to Claude, with new pictures of your screens.
 
 While you hold the key and speak, a line follows the mouse. Circle something and ask "What is this?". Claude gets a close-up of the circled area together with the picture of the screen. The line disappears when you let go. You do not have to click.
 
+## How you like your answers
+
+Say it once, for example "shorter answers from now on" or "use simpler words". Linux Buddy keeps it, also after a restart, until you say something else. You can read, change and delete it in the settings.
+
 ## Text and next questions
 
 While Linux Buddy speaks, the sentence also appears at the bottom of the screen. You can switch that off in the settings. After an answer, it may offer up to three questions. Click one to ask it.
@@ -89,7 +93,7 @@ As an alternative you can choose AssemblyAI and ElevenLabs in the window, with y
 
 ## What leaves your computer
 
-With each question, the text of the question, the last six questions and answers, a picture of each screen, the position of the mouse and a close-up of what you circled go to Claude. During a guide, the earlier steps go along too, and a new picture follows after each click at the arrow. Your voice stays here, unless you choose the paid speech services. Screenshots are deleted from the disk as soon as they are read.
+With each question, the text of the question, the last six questions and answers, a picture of each screen, the position of the mouse and a close-up of what you circled go to Claude. If you have told Linux Buddy how you like your answers, that goes along as well. During a guide, the earlier steps go along too, and a new picture follows after each click at the arrow. Your voice stays here, unless you choose the paid speech services. Screenshots are deleted from the disk as soon as they are read.
 
 ## Commands
 
@@ -102,7 +106,7 @@ With each question, the text of the question, the last six questions and answers
 | `linux-buddy cancel` | Stops the current answer and closes the picture board |
 | `linux-buddy quit` | Closes the app |
 
-`~/.config/linux-buddy/config.toml` also accepts `claude_model` (default `claude-sonnet-5-6`), `offline_voice` (0 to 9), `speaking_speed`, `captions`, `answer_language`, `monthly_limit`, `history`, `[look]`, `shortcut` and `dictation_shortcut`. Most of them are in the settings of the window.
+`~/.config/linux-buddy/config.toml` also accepts `claude_model` (default `claude-sonnet-5-6`), `offline_voice` (0 to 9), `speaking_speed`, `captions`, `answer_language`, `answer_style`, `monthly_limit`, `history`, `[look]`, `shortcut` and `dictation_shortcut`. Most of them are in the settings of the window.
 
 The usage is counted in `~/.local/share/linux-buddy/usage.toml`, and the last 300 questions and answers are in `history.json` beside it. Both stay on your computer. Dictated text is never stored.
 

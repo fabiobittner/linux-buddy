@@ -17,7 +17,7 @@ HeyClicky's list comes from its [website](https://www.heyclicky.com) and [change
 | 3 | **Typed chat** with past chats in a window | The window shows past questions. Typing works in a terminal only: `linux-buddy ask "…"` | Open |
 | 4 | **Captions and next steps** | Captions, and up to three questions to click on | Done in 0.4 |
 | 5 | **Whole documents:** full PDFs, files and web pages | Sees only what is on the screen | Open |
-| 6 | **Memory** about you and how you like your answers | Uses the last six questions until it is closed. The history is only for you. | Open |
+| 6 | **Memory** about you and how you like your answers | Remembers how you like your answers. Otherwise it uses the last six questions until it is closed. | Partly done in 0.6 |
 | 7 | **Dictation** into any app | The same, offline. No personal dictionary yet. | Done in 0.4 |
 | 8 | **Drafted replies** based on the screen | | Open |
 | 9 | **Agents** that work in the background | | Open |
@@ -53,5 +53,5 @@ Numbers 9 to 15 are bigger. They use more Claude credit, and some need access to
 | **Claude model** | Not mentioned | Haiku, Sonnet or Opus | Done in 0.4 |
 | **Tidy dictation** | A language model cleans up the text | An option for later, off by default: it costs credit and sends the text to Claude | Later |
 | **Dictionary** | Personal words for dictation | | Open |
-| **Answer style** | Remembers it | Say "shorter answers" once, and it stays. A short text in the settings shows it. | Next, for 0.6 |
+| **Answer style** | Remembers it | Say "shorter answers" once, and it stays. A short text in the settings shows it. | Done in 0.6 |
 | **Account** | Billing, plans, referrals | Not needed. You use your own Claude API key. | |

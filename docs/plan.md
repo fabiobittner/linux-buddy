@@ -165,7 +165,7 @@ On the real machine, the second screenshot took 0.5 seconds and reopening the sc
 
 ### State of version 0.6
 
-Version 0.6 stops listening as soon as the keys are let go in any order. The user can circle something while speaking.
+Version 0.6 stops listening as soon as the keys are let go in any order. The user can circle something while speaking, and Linux Buddy remembers how they like their answers.
 
 ### State of version 0.5
 

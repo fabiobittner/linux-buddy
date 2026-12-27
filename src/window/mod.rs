@@ -94,6 +94,7 @@ struct Settings {
     login: gtk::Switch,
     history: gtk::Switch,
     language: gtk::DropDown,
+    style: gtk::Entry,
     limit: gtk::SpinButton,
     color: gtk::ColorDialogButton,
     size: gtk::DropDown,
@@ -449,6 +450,7 @@ impl Settings {
             captions: gtk::Switch::new(),
             login: gtk::Switch::new(),
             history: gtk::Switch::new(),
+            style: gtk::Entry::builder().hexpand(true).build(),
             language: gtk::DropDown::from_strings(&languages),
             limit,
             color: gtk::ColorDialogButton::new(Some(
@@ -490,6 +492,12 @@ impl Settings {
         self.on_select(&self.language, |index| {
             let code = index.checked_sub(1).and_then(|index| LANGUAGES.get(index));
             Some(Change::AnswerLanguage(code.map(|(code, _)| (*code).to_owned())))
+        });
+        let this = Rc::downgrade(self);
+        self.style.connect_activate(move |style| {
+            if let Some(this) = this.upgrade() {
+                this.change(Change::AnswerStyle(style.text().trim().to_owned()));
+            }
         });
         let this = Rc::downgrade(self);
         self.limit.connect_value_changed(move |_| {
@@ -578,6 +586,21 @@ impl Settings {
         answers.append(&setting("Answer _in", &self.language));
         answers.append(&setting("Show the answer as _text on the screen", &self.captions));
 
+        let save = gtk::Button::with_label("Save");
+        let style = self.style.clone();
+        save.connect_clicked(move |_| style.emit_activate());
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
+        line.append(&self.style);
+        line.append(&save);
+        let name = gtk::Label::with_mnemonic("How you like your _answers");
+        name.set_mnemonic_widget(Some(&self.style));
+        name.set_xalign(0.0);
+        answers.append(&name);
+        answers.append(&line);
+        answers.append(&text_label(
+            "You can also just say it, for example “shorter answers from now on”.",
+        ));
+
         self.offline.append(&setting("_Voice", &self.voice));
         self.offline.append(&setting("S_peed", &self.speed));
         self.cloud.set_visible(false);
@@ -629,6 +652,13 @@ impl Settings {
         ])
     }
 
+    fn show_style(&self, style: &str) {
+        // Setting the same text again would disturb the user while they type.
+        if self.style.text() != style {
+            self.style.set_text(style);
+        }
+    }
+
     fn show(&self, status: &Status) {
         let config = &status.config;
         self.is_updating.set(true);
@@ -646,6 +676,7 @@ impl Settings {
             .position(|(code, _)| config.answer_language.as_deref() == Some(*code))
             .map_or(0, |index| index + 1);
         self.language.set_selected(language as u32);
+        self.show_style(&config.answer_style);
         self.limit.set_value(config.monthly_limit.unwrap_or(0.0));
         let look = &config.look;
         if let Ok(color) = gdk::RGBA::parse(&look.color) {
@@ -762,6 +793,7 @@ impl Window {
             Update::History(entries) => self.history.show(&entries),
             Update::Checked(check, problem) => self.checks.show(check, problem.as_deref()),
             Update::Test(update) => self.test.update(update),
+            Update::AnswerStyle(style) => self.settings.show_style(&style),
             Update::Menu(choice) => self.obey(choice),
             Update::Notice(notice) => self.notify("Your monthly limit", &notice),
             Update::Conversation(event) => self.show_event(event),
@@ -834,6 +866,9 @@ impl Window {
             Event::Said(sentence) => self.conversation.say(&sentence),
             Event::Suggestions(questions) => self.conversation.suggest(&self.requests, questions),
             Event::Problem(problem) => self.show_problem(&problem),
+            Event::Style(style) => {
+                submit(&self.requests, Request::Change(Change::AnswerStyle(style)));
+            }
             // The backend keeps these.
             Event::Answered(_) | Event::Timed(_) => (),
         }

@@ -87,6 +87,8 @@ pub enum Event {
     Suggestions(Vec<String>),
     /// A finished answer with its tags, for the history.
     Answered(Exchange),
+    /// How the user wants all answers from now on.
+    Style(String),
     /// Where the time of an answer went.
     Timed(Times),
     Problem(String),
@@ -651,6 +653,10 @@ impl Turn {
                     }
                     ReplyPart::Next => {
                         reply.has_next = true;
+                        continue;
+                    }
+                    ReplyPart::Style(style) => {
+                        send(&self.events, Event::Style(style)).await;
                         continue;
                     }
                     ReplyPart::Suggestion(question) => {
@@ -1274,6 +1280,18 @@ mod tests {
         rig.until_idle().await;
         let pointers = rig.world.pointers.lock().unwrap().clone();
         assert!(pointers[0].is_some() && pointers[1].is_none(), "{pointers:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn passes_on_how_the_user_likes_the_answers() {
+        let mut rig = Rig::start(World {
+            reply: Mutex::new(vec!["[LANG:en]Sure. [STYLE:Short.]"]),
+            ..World::default()
+        })
+        .await;
+        rig.send(Command::Ask("Shorter answers, please".into())).await;
+        let events = rig.until_idle().await;
+        assert!(events.contains(&Event::Style("Short.".into())));
     }
 
     #[tokio::test(start_paused = true)]

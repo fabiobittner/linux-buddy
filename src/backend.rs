@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
-    answer::{Claude, Exchange},
+    answer::{Claude, Exchange, Style},
     audio::{AudioDevice, PipeWire},
     autostart::{self, autostart_file},
     checks::{Check, check_microphone},
@@ -75,6 +75,7 @@ pub enum Change {
     Model(String),
     Voice(u8),
     Speed(f32),
+    AnswerStyle(String),
     AnswerLanguage(Option<String>),
     MonthlyLimit(Option<f64>),
     History(bool),
@@ -89,6 +90,7 @@ impl Change {
             Self::Model(model) => config.claude_model = model,
             Self::Voice(voice) => config.offline_voice = voice,
             Self::Speed(speed) => config.speaking_speed = speed,
+            Self::AnswerStyle(style) => config.answer_style = style,
             Self::AnswerLanguage(language) => config.answer_language = language,
             Self::MonthlyLimit(limit) => config.monthly_limit = limit,
             Self::History(is_on) => config.history = is_on,
@@ -112,6 +114,7 @@ pub enum Update {
     Checked(Check, Option<String>),
     /// Something to know that is not a problem yet.
     Notice(String),
+    AnswerStyle(String),
     Test(selftest::Update),
     /// The user picked something from the menu in the top bar.
     Menu(MenuChoice),
@@ -175,6 +178,7 @@ struct Backend {
     usage: UsageLog,
     reports: mpsc::UnboundedSender<Spent>,
     budget: Arc<Budget>,
+    style: Arc<Style>,
     history: History,
     observer: Arc<Mutex<Observer>>,
     parts: Option<Arc<Parts>>,
@@ -272,12 +276,14 @@ impl Backend {
             usage: UsageLog::load(&usage_file()),
             reports,
             budget: Arc::default(),
+            style: Arc::default(),
             history: History::load(history_file()),
             observer,
             parts: None,
             keys: Arc::default(),
             test: None,
         };
+        backend.style.set(&backend.config.answer_style);
         backend.show_usage().await;
         backend.show_history().await;
         if let Err(error) = backend.gnome.start_overlay().await {
@@ -350,6 +356,11 @@ impl Backend {
                         Ok(())
                     }
                     Change::History(_) => Ok(()),
+                    Change::AnswerStyle(style) => {
+                        self.style.set(&style);
+                        report(&self.updates, Update::AnswerStyle(style)).await;
+                        Ok(())
+                    }
                     Change::Voice(_) | Change::Speed(_) => {
                         self.refresh().await?;
                         self.play_sample().await
@@ -598,7 +609,8 @@ impl Backend {
         let (ears, voice) = self.engines().await?;
         let mut brain = Claude::with_key(&key, self.config.claude_model.as_str())?
             .reporting_to(self.reports.clone())
-            .within(Arc::clone(&self.budget));
+            .within(Arc::clone(&self.budget))
+            .in_style(Arc::clone(&self.style));
         let language = self.config.answer_language.as_deref();
         if let Some((_, name)) = LANGUAGES.iter().find(|(code, _)| Some(*code) == language) {
             brain = brain.always_in(name);

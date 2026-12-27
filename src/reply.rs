@@ -12,7 +12,8 @@ const MIN_SENTENCE_CHARS: usize = 24;
 pub const MAX_LABEL_CHARS: usize = 60;
 /// A bracket that stays open longer than this is ordinary text.
 const MAX_TAG_CHARS: usize = 500;
-const TAG_NAMES: [&str; 6] = ["POINT:", "LANG:", "DRAW:", "BOARD:", "SUGGEST:", "NEXT]"];
+const MAX_STYLE_CHARS: usize = 300;
+const TAG_NAMES: [&str; 7] = ["STYLE:", "POINT:", "LANG:", "DRAW:", "BOARD:", "SUGGEST:", "NEXT]"];
 
 /// A spot on one of the screenshots, in pixels of that screenshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +36,8 @@ pub enum ReplyPart {
     Draw(DrawTag),
     /// A question that the user may want to ask next.
     Suggestion(String),
+    /// How the user wants all answers from now on. Empty for no wishes.
+    Style(String),
     /// Another step of a guide follows after this one.
     Next,
 }
@@ -162,6 +165,11 @@ fn parse_tag(tag: &str) -> Option<ReplyPart> {
     if let Some(question) = body.strip_prefix("SUGGEST:") {
         let question = clean_label(question);
         return (!question.is_empty()).then_some(ReplyPart::Suggestion(question));
+    }
+    if let Some(style) = body.strip_prefix("STYLE:") {
+        let style = style.trim();
+        let style = if style.eq_ignore_ascii_case("none") { "" } else { style };
+        return Some(ReplyPart::Style(style.chars().take(MAX_STYLE_CHARS).collect()));
     }
     if let Some(title) = body.strip_prefix("BOARD:") {
         return Some(ReplyPart::Board(clean_label(title)));
@@ -323,6 +331,14 @@ mod tests {
                 ReplyPart::Suggestion("And then?".into()),
             ]
         );
+    }
+
+    #[rstest]
+    #[case("Sure. [STYLE: Short answers. ]", "Short answers.")]
+    #[case("Sure. [STYLE:none]", "")]
+    fn reads_the_style(#[case] text: &str, #[case] style: &str) {
+        let expected = vec![sentence("Sure."), ReplyPart::Style(style.into())];
+        assert_eq!(parse_in_chunks(text, 3), expected);
     }
 
     #[test]
