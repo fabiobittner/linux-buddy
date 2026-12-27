@@ -839,7 +839,7 @@ impl Window {
     }
 
     fn show_phase(&self, phase: Phase) {
-        if matches!(phase, Phase::Listening | Phase::Thinking | Phase::Dictating) {
+        if matches!(phase, Phase::Listening | Phase::Thinking | Phase::Dictating | Phase::Writing) {
             self.conversation.suggest(&self.requests, Vec::new());
         }
         if matches!(phase, Phase::Listening | Phase::Dictating) {
@@ -852,7 +852,8 @@ impl Window {
             Phase::Thinking => "Thinking…",
             Phase::Speaking => "Speaking…",
             Phase::Waiting => "Click where the arrow points…",
-            Phase::Dictating => "Writing down what you say…",
+            Phase::Dictating => "Listening to your dictation…",
+            Phase::Writing => "Writing it down…",
         });
     }
 

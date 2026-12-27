@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     process::{Child, Command},
-    sync::mpsc,
+    sync::{mpsc, watch},
     task::JoinHandle,
 };
 
@@ -36,8 +36,10 @@ pub trait AudioDevice: Send + Sync {
 
 /// A running recording. Dropping it stops the microphone.
 #[async_trait]
-pub trait Recording: Send {
+pub trait Recording: Send + Sync {
     async fn stop(self: Box<Self>) -> Result<Sound>;
+    /// For how long nobody has spoken.
+    fn quiet(&self) -> Duration;
 }
 
 pub struct PipeWire;
@@ -61,11 +63,21 @@ impl AudioDevice for PipeWire {
             .spawn()
             .context("could not start pw-cat to listen to the microphone")?;
         let mut output = process.stdout.take().context("pw-cat has no output")?;
+        let (quiet, heard_quiet) = watch::channel(Duration::ZERO);
         let reader = tokio::spawn(async move {
             let mut bytes = Vec::new();
-            output.read_to_end(&mut bytes).await.map(|_| bytes)
+            let mut silence = Silence::default();
+            let mut checked = 0;
+            while output.read_buf(&mut bytes).await? > 0 {
+                while let Some(part) = bytes.get(checked..checked + 2 * SILENCE_PART) {
+                    silence.hear(&from_bytes(part));
+                    checked += part.len();
+                }
+                quiet.send_replace(silence.length());
+            }
+            Ok(bytes)
         });
-        Ok(Box::new(PipeWireRecording { process, reader }))
+        Ok(Box::new(PipeWireRecording { process, reader, quiet: heard_quiet }))
     }
 
     async fn play(&self, mut sounds: mpsc::Receiver<Sound>) -> Result<()> {
@@ -95,6 +107,7 @@ impl AudioDevice for PipeWire {
 struct PipeWireRecording {
     process: Child,
     reader: JoinHandle<std::io::Result<Vec<u8>>>,
+    quiet: watch::Receiver<Duration>,
 }
 
 #[async_trait]
@@ -106,6 +119,38 @@ impl Recording for PipeWireRecording {
         self.process.kill().await.context("could not stop the recording")?;
         let bytes = self.reader.await?.context("could not read the recording")?;
         Ok(Sound { rate: RECORDING_RATE, samples: from_bytes(&bytes) })
+    }
+
+    fn quiet(&self) -> Duration {
+        *self.quiet.borrow()
+    }
+}
+
+/// Samples that are judged together: a tenth of a second.
+const SILENCE_PART: usize = RECORDING_RATE as usize / 10;
+/// Speech is at least this much louder than the room.
+const SPEECH_OVER_ROOM: f64 = 3.0;
+/// Loudness of a very quiet room. Some microphones deliver nothing at all between words.
+const QUIET_ROOM: f64 = 20.0;
+
+/// Tells how long nobody has spoken. The quietest moment so far shows how loud the room is.
+#[derive(Default)]
+struct Silence {
+    room: Option<f64>,
+    parts: u32,
+}
+
+impl Silence {
+    fn hear(&mut self, samples: &[i16]) {
+        let power: f64 = samples.iter().map(|&s| f64::from(s).powi(2)).sum();
+        let loudness = (power / samples.len().max(1) as f64).sqrt().max(QUIET_ROOM);
+        let room = self.room.map_or(loudness, |room| room.min(loudness));
+        self.room = Some(room);
+        self.parts = if loudness > room * SPEECH_OVER_ROOM { 0 } else { self.parts + 1 };
+    }
+
+    fn length(&self) -> Duration {
+        Duration::from_millis(100) * self.parts
     }
 }
 
@@ -129,6 +174,7 @@ pub fn to_floats(samples: &[i16]) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     #[test]
     fn bytes_survive_a_round_trip_and_half_samples_are_dropped() {
@@ -136,6 +182,23 @@ mod tests {
         let mut bytes = to_bytes(&samples);
         bytes.push(9);
         assert_eq!(from_bytes(&bytes), samples);
+    }
+
+    #[rstest]
+    #[case::quiet_room(0)]
+    #[case::fan(900)]
+    fn silence_starts_after_the_last_word(#[case] room: i16) {
+        let mut silence = Silence::default();
+        let mut hear = |loudness: i16, parts: usize| {
+            for _ in 0..parts {
+                silence.hear(&[loudness, -loudness]);
+            }
+            silence.length()
+        };
+        assert_eq!(hear(room, 5), Duration::from_millis(500));
+        assert_eq!(hear(6000, 20), Duration::ZERO);
+        assert_eq!(hear(room, 30), Duration::from_secs(3));
+        assert_eq!(hear(6000, 1), Duration::ZERO);
     }
 
     #[test]

@@ -16,7 +16,8 @@ const PHASES = {
     thinking: {text: 'Thinking', icon: 'content-loading-symbolic'},
     speaking: {text: 'Speaking', icon: 'audio-volume-high-symbolic'},
     waiting: {text: 'Waiting for your click', icon: 'input-mouse-symbolic'},
-    dictating: {text: 'Writing down what you say', icon: 'document-edit-symbolic'},
+    dictating: {text: 'Listening to your dictation', icon: 'audio-input-microphone-symbolic'},
+    writing: {text: 'Writing it down', icon: 'document-edit-symbolic'},
 };
 
 export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends PanelMenu.Button {

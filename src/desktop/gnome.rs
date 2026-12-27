@@ -31,7 +31,7 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 5;
+const OVERLAY_VERSION: u32 = 6;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
@@ -67,6 +67,9 @@ trait Overlay {
     fn suggest(&self, questions: &[String]) -> zbus::Result<()>;
     fn watch_target(&self) -> zbus::Result<()>;
     fn is_settled(&self) -> zbus::Result<bool>;
+    fn is_held(&self) -> zbus::Result<bool>;
+    #[zbus(signal)]
+    fn keys_released(&self) -> zbus::Result<()>;
     fn insert(&self, text: &str) -> zbus::Result<()>;
     #[zbus(signal)]
     fn target_clicked(&self) -> zbus::Result<()>;
@@ -310,6 +313,7 @@ impl Gnome {
             .context("this desktop offers no global shortcuts")?;
         let mut pressed = portal.receive_activated().await?;
         let mut released = portal.receive_deactivated().await?;
+        let mut let_go = self.overlay.receive_keys_released().await?;
         let mut changed = portal.receive_shortcuts_changed().await?;
         let session: Session<GlobalShortcuts> =
             portal.create_session(CreateSessionOptions::default()).await?;
@@ -329,12 +333,16 @@ impl Gnome {
         tokio::spawn(async move {
             loop {
                 let command = tokio::select! {
+                    // A short tap arrives as both at once, and must not start after it has stopped.
+                    biased;
                     Some(event) = pressed.next() => match event.shortcut_id() {
                         TALK => Command::StartListening,
                         DICTATE => Command::StartDictation,
                         _ => continue,
                     },
                     Some(_) = released.next() => Command::StopListening,
+                    // GNOME says nothing if Ctrl or Alt comes up first, so the extension does.
+                    Some(_) = let_go.next() => Command::StopListening,
                     Some(change) = changed.next() => {
                         on_change(Keys::from(change.shortcuts()));
                         continue;
@@ -439,6 +447,10 @@ impl Desktop for Gnome {
         self.overlay.watch_target().await?;
         clicked.next().await.context("the Linux Buddy extension stopped")?;
         Ok(())
+    }
+
+    async fn is_key_held(&self) -> bool {
+        self.overlay.is_held().await.unwrap_or(false)
     }
 
     async fn settle(&self) {

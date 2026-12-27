@@ -5,9 +5,9 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {MODIFIERS} from './hold.js';
+
 const MAX_LENGTH = 20_000;
-const HELD_KEYS = Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.SHIFT_MASK |
-    Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.MOD4_MASK;
 const KEY_CHECK_MS = 30;
 const KEY_CHECKS = 100;
 // Apps fetch the clipboard only after they have seen the key.
@@ -30,7 +30,7 @@ export function insertText(text) {
 function whenKeysAreReleased(action) {
     let checks = 0;
     GLib.timeout_add(GLib.PRIORITY_DEFAULT, KEY_CHECK_MS, () => {
-        const isHeld = (global.get_pointer()[2] & HELD_KEYS) !== 0;
+        const isHeld = (global.get_pointer()[2] & MODIFIERS) !== 0;
         if (isHeld && ++checks < KEY_CHECKS)
             return GLib.SOURCE_CONTINUE;
         action();

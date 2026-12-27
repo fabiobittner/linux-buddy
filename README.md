@@ -54,9 +54,13 @@ Each step is a separate question to Claude, with new pictures of your screens.
 
 While Linux Buddy speaks, the sentence also appears at the bottom of the screen. You can switch that off in the settings. After an answer, it may offer up to three questions. Click one to ask it.
 
+## When it listens
+
+A line at the bottom of the screen says "Listening…" while the microphone is on, and "Heard you" as soon as it is off. It stops when you let go of the first key, in any order. If your keys are not held, for example because you started it with a command, it stops after ten seconds of silence.
+
 ## Dictation
 
-Hold Ctrl+Alt+V, speak, and let go. The text appears where your cursor is, in any app, after up to three minutes of speech. With offline speech it costs nothing and nothing leaves your computer. Dictation never presses Enter, so you always send or run the text yourself.
+Hold Ctrl+Alt+V, speak, and let go. The text appears where your cursor is, in any app. One dictation can last up to three minutes. With offline speech it costs nothing and nothing leaves your computer. Dictation never presses Enter, so you always send or run the text yourself.
 
 ## Drawings
 

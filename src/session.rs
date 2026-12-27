@@ -27,6 +27,9 @@ const MIN_RECORDING: Duration = Duration::from_millis(300);
 const MAX_RECORDING: Duration = Duration::from_secs(60);
 /// A dictation may be longer. When it reaches this length, it is written down as it is.
 const MAX_DICTATION: Duration = Duration::from_secs(180);
+/// Ends a recording after this much silence, unless the key is surely still held.
+const MAX_QUIET: Duration = Duration::from_secs(10);
+const QUIET_CHECK: Duration = Duration::from_millis(500);
 /// Longest guide. It also limits how often Claude is asked without a new question.
 const MAX_STEPS: usize = 15;
 /// A guide ends if nothing is clicked for this long.
@@ -117,7 +120,8 @@ enum Outcome {
     /// Nothing happened for a long time.
     GaveUp,
     Dictated(String),
-    DictationFull,
+    /// The recording ended without the user letting go of the key.
+    Unattended,
 }
 
 struct Answer {
@@ -167,7 +171,7 @@ impl Session {
                     Some(command) => self.handle(command).await,
                     None => break,
                 },
-                result = next_result(&mut self.state) => self.finish(result).await,
+                result = next_result(&mut self.state, self.parts.as_deref()) => self.finish(result).await,
             }
         }
     }
@@ -260,7 +264,9 @@ impl Session {
                 self.start_answer(Question::Spoken(recording), screens).await
             }
             Purpose::Dictation => {
-                let ears = Arc::clone(&self.parts()?.ears);
+                let parts = self.parts()?;
+                announce(&parts, &self.events, Phase::Writing).await;
+                let ears = Arc::clone(&parts.ears);
                 self.state = State::Busy(Task(tokio::spawn(async move {
                     Ok(Outcome::Dictated(ears.transcribe(recording.stop().await?).await?))
                 })));
@@ -294,7 +300,7 @@ impl Session {
 
     async fn finish(&mut self, result: Result<Outcome>) {
         let next = match result {
-            Ok(Outcome::DictationFull) => self.stop_listening().await,
+            Ok(Outcome::Unattended) => self.stop_listening().await,
             Ok(outcome) => {
                 self.state = State::Idle;
                 self.go_on(outcome).await
@@ -320,7 +326,7 @@ impl Session {
                 self.cancel().await;
                 Ok(())
             }
-            Outcome::GaveUp | Outcome::DictationFull => {
+            Outcome::GaveUp | Outcome::Unattended => {
                 self.steps = 0;
                 self.cancel().await;
                 Ok(())
@@ -410,18 +416,41 @@ fn take_picture(parts: &Parts) -> Task<Result<Vec<Screen>>> {
 }
 
 /// Waits for the running work. While listening, waits for the longest allowed recording.
-async fn next_result(state: &mut State) -> Result<Outcome> {
+async fn next_result(state: &mut State, parts: Option<&Parts>) -> Result<Outcome> {
     match state {
         State::Idle => std::future::pending().await,
-        State::Listening { since, purpose: Purpose::Dictation, .. } => {
-            sleep_until(*since + MAX_DICTATION).await;
-            Ok(Outcome::DictationFull)
-        }
-        State::Listening { since, .. } => {
-            sleep_until(*since + MAX_RECORDING).await;
-            anyhow::bail!("I stopped listening after one minute. Please ask a shorter question.")
-        }
+        State::Listening { recording, since, purpose } => tokio::select! {
+            () = silence(recording.as_ref(), parts) => Ok(Outcome::Unattended),
+            result = longest_recording(*since, purpose) => result,
+        },
         State::Busy(task) => (&mut task.0).await.context("the answer stopped unexpectedly")?,
+    }
+}
+
+async fn longest_recording(since: Instant, purpose: &Purpose) -> Result<Outcome> {
+    if matches!(purpose, Purpose::Dictation) {
+        sleep_until(since + MAX_DICTATION).await;
+        return Ok(Outcome::Unattended);
+    }
+    sleep_until(since + MAX_RECORDING).await;
+    anyhow::bail!("I stopped listening after one minute. Please ask a shorter question.")
+}
+
+/// Returns once nobody has spoken for a while. Whoever still holds the key may think in peace.
+async fn silence(recording: &dyn Recording, parts: Option<&Parts>) {
+    loop {
+        tokio::time::sleep(QUIET_CHECK).await;
+        if recording.quiet() < MAX_QUIET {
+            continue;
+        }
+        let is_held = match parts {
+            Some(parts) => parts.desktop.is_key_held().await,
+            None => false,
+        };
+        if !is_held {
+            tracing::info!("nobody has spoken for a while, so I stopped listening");
+            return;
+        }
     }
 }
 
@@ -728,6 +757,7 @@ mod tests {
     use super::*;
     use crate::{answer::AnswerError, drawing::Drawing, screen::Target};
     use async_trait::async_trait;
+    use rstest::rstest;
     use std::sync::Mutex;
 
     /// Plays every outside part and writes down what happened.
@@ -739,6 +769,9 @@ mod tests {
         fails: Mutex<Option<AnswerError>>,
         never_ends: bool,
         never_clicks: bool,
+        /// When the user stops speaking, counted from the start.
+        quiet_since: Option<Duration>,
+        is_key_held: bool,
         click_after: Duration,
         questions: Mutex<Vec<String>>,
         capture_fails: bool,
@@ -755,6 +788,8 @@ mod tests {
                 fails: Mutex::default(),
                 never_ends: false,
                 never_clicks: false,
+                quiet_since: None,
+                is_key_held: false,
                 click_after: Duration::from_secs(30),
                 questions: Mutex::default(),
                 capture_fails: false,
@@ -785,6 +820,9 @@ mod tests {
                 has_pointer: true,
                 jpeg: vec![],
             }])
+        }
+        async fn is_key_held(&self) -> bool {
+            self.0.is_key_held
         }
         async fn show(&self, phase: Phase) -> Result<()> {
             self.0.note(phase.name());
@@ -836,6 +874,11 @@ mod tests {
     impl Recording for FakeRecording {
         async fn stop(self: Box<Self>) -> Result<Sound> {
             Ok(Sound { rate: 1, samples: vec![] })
+        }
+        fn quiet(&self) -> Duration {
+            self.0
+                .quiet_since
+                .map_or(Duration::ZERO, |quiet| self.0.started.elapsed().saturating_sub(quiet))
         }
     }
 
@@ -1093,6 +1136,38 @@ mod tests {
         rig.send(Command::ToggleDictation).await;
         rig.until_idle().await;
         assert!(rig.world.log().iter().any(|entry| entry.starts_with("insert")));
+    }
+
+    #[rstest]
+    #[case::question(Command::StartListening, "thinking")]
+    #[case::dictation(Command::StartDictation, "writing")]
+    #[tokio::test(start_paused = true)]
+    async fn stops_after_a_long_silence_when_the_release_gets_lost(
+        #[case] start: Command,
+        #[case] next: &str,
+    ) {
+        let world = World { quiet_since: Some(Duration::from_secs(5)), ..german_answer() };
+        let rig = Rig::start(world).await;
+        let begin = Instant::now();
+        rig.send(start).await;
+        while !rig.world.log().iter().any(|entry| entry == next) {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let waited = begin.elapsed();
+        assert!((15..=16).contains(&waited.as_secs()), "{waited:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_for_someone_who_thinks_while_holding_the_key() {
+        let world =
+            World { quiet_since: Some(Duration::ZERO), is_key_held: true, ..german_answer() };
+        let mut rig = Rig::start(world).await;
+        rig.send(Command::StartDictation).await;
+        rig.until(Phase::Dictating).await;
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert!(!rig.world.log().contains(&"writing".to_owned()));
+        rig.send(Command::StopListening).await;
+        rig.until(Phase::Writing).await;
     }
 
     #[tokio::test(start_paused = true)]

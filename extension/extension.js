@@ -10,6 +10,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {PictureBoard, ScreenMarks} from './drawing.js';
+import {Hold} from './hold.js';
 import {Indicator} from './indicator.js';
 import {insertText, stop as stopInserting} from './insert.js';
 import {drawRing, drawShape, getLook, setLook} from './look.js';
@@ -42,6 +43,8 @@ const INTERFACE = `
     <method name="WatchTarget"/>
     <method name="IsSettled"><arg type="b" direction="out" name="settled"/></method>
     <method name="Insert"><arg type="s" direction="in" name="text"/></method>
+    <method name="IsHeld"><arg type="b" direction="out" name="held"/></method>
+    <signal name="KeysReleased"/>
     <signal name="TargetClicked"/>
     <signal name="MenuChosen"><arg type="s" name="choice"/></signal>
     <signal name="SuggestionChosen"><arg type="s" name="question"/></signal>
@@ -82,10 +85,11 @@ const PHASES = {
     speaking: {color: null, ring: true, pulse: false},
     waiting: {color: null, ring: false, pulse: true},
     dictating: {color: [0.10, 0.42, 0.20], ring: true, pulse: false},
+    writing: {color: null, ring: true, pulse: true},
 };
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 5;
+const VERSION = 6;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -111,6 +115,7 @@ export default class LinuxBuddyExtension extends Extension {
 
         this._marks = new ScreenMarks(this._scale);
         this._subtitles = new Subtitles(this._scale, question => this._emit('SuggestionChosen', new GLib.Variant('(s)', [question])));
+        this._hold = new Hold(() => this._emit('KeysReleased', null));
         this._board = null;
         // Whether the current answer uses the board, and whether the user closed it meanwhile.
         this._isBoardInUse = false;
@@ -156,6 +161,8 @@ export default class LinuxBuddyExtension extends Extension {
         this._marks.destroy();
         this._marks = null;
         this._subtitles.destroy();
+        this._hold.destroy();
+        this._hold = null;
         stopInserting();
         this._subtitles = null;
         this._removeIndicator();
@@ -182,6 +189,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._closeBoard();
         this._marks?.clear();
         this._subtitles?.clear();
+        this._hold?.stop();
         this._returnToPointer();
         this._cancelHiding();
         this._buddy?.hide();
@@ -204,16 +212,24 @@ export default class LinuxBuddyExtension extends Extension {
             if (!Object.hasOwn(PHASES, phase))
                 throw new Error('unknown phase');
             this._setPhase(phase);
+            if (phase === 'listening' || phase === 'dictating')
+                this._hold.start();
+            else
+                this._hold.end();
             // While it speaks and waits, a click at the arrow counts.
             if (phase !== 'speaking' && phase !== 'waiting')
                 this._stopWatching();
-            if (['listening', 'thinking', 'dictating'].includes(phase)) {
+            if (['listening', 'thinking', 'dictating', 'writing'].includes(phase)) {
                 this._isBoardInUse = false;
                 this._isBoardUnwanted = false;
                 this._marks.clear();
                 this._subtitles.clear();
                 this._returnToPointer();
-            } else if (phase === 'idle') {
+                this._subtitles.showStatus(phase, Main.layoutManager.currentMonitor);
+            } else {
+                this._subtitles.hideStatus();
+            }
+            if (phase === 'idle') {
                 // The answer is over, so a picture from the history may open again.
                 this._isBoardUnwanted = false;
                 if (this._isPointing || !this._marks.isEmpty || !this._subtitles.isEmpty)
@@ -295,6 +311,11 @@ export default class LinuxBuddyExtension extends Extension {
 
     InsertAsync([text], invocation) {
         this._answer(invocation, () => insertText(text));
+    }
+
+    // Whether the user surely still holds the keys.
+    IsHeldAsync(_params, invocation) {
+        this._answer(invocation, () => new GLib.Variant('(b)', [this._hold.isHeld]));
     }
 
     // Reports a click near the spot that the arrow points to, also one from before this call.

@@ -366,10 +366,11 @@ impl Bench {
         let skip = self.say(&todo).await;
         let (text, arrived) = oneshot::channel();
         self.update(Update::WantText(text)).await;
+        while self.events.try_recv().is_ok() {}
         let state = tokio::select! {
             result = timeout(PATIENCE, arrived) => match result {
                 Ok(Ok(text)) => format!("{}% of the words right", likeness(DICTATION, &text)),
-                _ => "no text arrived in the field".to_owned(),
+                _ => missing_dictation(std::iter::from_fn(|| self.events.try_recv().ok())),
             },
             () = skip.notified() => "skipped".to_owned(),
         };
@@ -590,6 +591,21 @@ async fn draw(engine: &Claude, screen: &Screen) -> Result<String> {
     Ok(format!("{times}; {board}, {usable} of {written} drawings usable\n{answer}"))
 }
 
+/// Says how far a dictation got whose text never reached the field.
+fn missing_dictation(events: impl Iterator<Item = Event>) -> String {
+    let (mut has_started, mut has_heard) = (false, false);
+    for event in events {
+        has_started |= event == Event::Phase(Phase::Dictating);
+        has_heard |= matches!(event, Event::Heard(_));
+    }
+    match (has_started, has_heard) {
+        (_, true) => "heard you, but NO text arrived in the field",
+        (true, false) => "the key was held, but no words were heard",
+        (false, false) => "not tried, nobody held the key",
+    }
+    .to_owned()
+}
+
 fn line(report: &mut String, name: &str, text: &str) {
     // Writing into a string cannot fail.
     writeln!(report, "- {name}: {text}").ok();
@@ -637,6 +653,17 @@ mod tests {
     )]
     fn judges_an_answer(#[case] answer: &str, #[case] expected: &str) {
         assert_eq!(judge(&CASES[1], answer), expected);
+    }
+
+    #[rstest]
+    #[case(vec![], "not tried")]
+    #[case(vec![Event::Phase(Phase::Dictating)], "the key was held")]
+    #[case(vec![Event::Phase(Phase::Dictating), Event::Heard("Hi".into())], "heard you")]
+    fn tells_an_untried_dictation_from_a_lost_one(
+        #[case] events: Vec<Event>,
+        #[case] expected: &str,
+    ) {
+        assert!(missing_dictation(events.into_iter()).starts_with(expected));
     }
 
     #[test]

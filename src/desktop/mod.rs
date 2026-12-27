@@ -20,6 +20,8 @@ pub enum Phase {
     /// The arrow stays where it is until the user has clicked there.
     Waiting,
     Dictating,
+    /// The dictation is over, and its text will appear in a moment.
+    Writing,
 }
 
 impl Phase {
@@ -31,6 +33,7 @@ impl Phase {
             Self::Speaking => "speaking",
             Self::Waiting => "waiting",
             Self::Dictating => "dictating",
+            Self::Writing => "writing",
         }
     }
 }
@@ -44,6 +47,8 @@ pub trait Desktop: Send + Sync {
     async fn open_board(&self, title: &str) -> Result<()>;
     async fn close_board(&self) -> Result<()>;
     async fn draw(&self, drawing: &Drawing) -> Result<()>;
+    /// Whether the user surely still holds the key.
+    async fn is_key_held(&self) -> bool;
     /// Shows the sentence that is being read out.
     async fn caption(&self, text: &str) -> Result<()>;
     /// Offers questions to click on. The choice comes back as a command.
