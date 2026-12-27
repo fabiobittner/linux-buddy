@@ -1,14 +1,15 @@
 //! The page with past questions and answers.
 
-use gtk::prelude::*;
+use adw::prelude::*;
 use tokio::sync::mpsc;
 
-use super::{SPACING, heading, on_click, scrolled, submit, text_label, vertical};
+use super::{SPACING, on_click, scrolled, submit, text_label, vertical};
 use crate::{backend::Request, history::Entry};
 
 pub struct HistoryPage {
     requests: mpsc::Sender<Request>,
     list: gtk::Box,
+    empty: adw::StatusPage,
     clear: gtk::MenuButton,
 }
 
@@ -22,20 +23,22 @@ impl HistoryPage {
         let shown = popover.clone();
         confirm.connect_clicked(move |_| shown.popdown());
         let clear = gtk::MenuButton::builder()
-            .label("Delete all")
+            .label("Delete All…")
+            .css_classes(["flat"])
             .popover(&popover)
             .halign(gtk::Align::End)
             .build();
-        Self { requests, list: vertical(SPACING * 2), clear }
+        let empty = adw::StatusPage::builder()
+            .icon_name("document-open-recent-symbolic")
+            .title("No Questions Yet")
+            .description("Your questions and the answers appear here.")
+            .vexpand(true)
+            .build();
+        Self { requests, list: vertical(0), empty, clear }
     }
 
     pub fn widget(&self) -> gtk::ScrolledWindow {
-        let top = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
-        let title = heading("Past questions");
-        title.set_hexpand(true);
-        top.append(&title);
-        top.append(&self.clear);
-        scrolled(&[top.upcast_ref(), self.list.upcast_ref()])
+        scrolled(&[self.empty.upcast_ref(), self.list.upcast_ref()])
     }
 
     /// The newest answer goes to the top.
@@ -43,35 +46,43 @@ impl HistoryPage {
         while let Some(old) = self.list.first_child() {
             self.list.remove(&old);
         }
-        self.clear.set_visible(!entries.is_empty());
-        if entries.is_empty() {
-            self.list
-                .append(&text_label("Nothing yet. Your questions and the answers appear here."));
-        }
+        self.empty.set_visible(entries.is_empty());
+        self.list.set_visible(!entries.is_empty());
+        self.clear.unparent();
+        let group = adw::PreferencesGroup::builder().title("Past Questions").build();
+        group.set_header_suffix(Some(&self.clear));
         for entry in entries.iter().rev() {
-            self.list.append(&self.row(entry));
+            group.add(&self.row(entry));
         }
+        self.list.append(&group);
     }
 
-    fn row(&self, entry: &Entry) -> gtk::Box {
+    fn row(&self, entry: &Entry) -> adw::ExpanderRow {
         let answer = text_label(&entry.text());
         answer.set_selectable(true);
         let buttons = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
         let id = entry.id;
         if !entry.picture().is_empty() {
             buttons
-                .append(&self.button("Show the picture again", move || Request::ShowPicture(id)));
+                .append(&self.button("Show the Picture Again", move || Request::ShowPicture(id)));
         }
         buttons.append(&self.button("Delete", move || Request::DeleteEntry(id)));
-        let details = vertical(SPACING / 2);
+        let details = vertical(SPACING);
+        details.set_margin_top(SPACING);
+        details.set_margin_bottom(SPACING);
+        details.set_margin_start(SPACING);
+        details.set_margin_end(SPACING);
         details.append(&answer);
         details.append(&buttons);
 
-        let question = heading(&entry.question);
-        let expander = gtk::Expander::builder().label_widget(&question).child(&details).build();
-        let row = vertical(2);
-        row.append(&text_label(&entry.time));
-        row.append(&expander);
+        // The question may contain characters that would count as markup.
+        let row = adw::ExpanderRow::builder()
+            .use_markup(false)
+            .title(&entry.question)
+            .subtitle(&entry.time)
+            .title_lines(2)
+            .build();
+        row.add_row(&gtk::ListBoxRow::builder().activatable(false).child(&details).build());
         row
     }
 

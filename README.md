@@ -75,7 +75,7 @@ Hold Ctrl+Alt+V, speak, and let go. The text appears where your cursor is, in an
 Linux Buddy draws while it speaks:
 
 - **On your screen,** when you ask about something you see: "Which of these buttons do I need?" The marks disappear a few seconds after the answer.
-- **On a picture board,** when you ask how something works: "How does a heat pump work?" The picture builds up step by step and stays open. Drag it by its title, and close it with the ×, or with a short tap on the key you hold to ask. You can ask follow-up questions about it.
+- **On a picture board,** when you ask how something works: "How does a heat pump work?" The picture builds up step by step and stays open. The board is made of glass, white or dark like your desktop. Drag it by its title, and close it with the ×, or with a short tap on the key you hold to ask. You can ask follow-up questions about it.
 
 ## Test every feature
 

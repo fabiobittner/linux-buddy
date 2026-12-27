@@ -5,6 +5,7 @@
   pkg-config,
   wrapGAppsHook4,
   gtk4,
+  libadwaita,
   onnxruntime,
   pipewire,
   sherpa-onnx,
@@ -43,6 +44,7 @@ rustPlatform.buildRustPackage {
   buildInputs = [
     aws-lc # the TLS library
     gtk4
+    libadwaita
     onnxruntime
     sherpa-onnx
   ];

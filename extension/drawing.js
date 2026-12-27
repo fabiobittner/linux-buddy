@@ -1,11 +1,12 @@
 // Draws hand-drawn looking shapes: marks on the screen, and diagrams on the picture board.
 import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-// All of them have a contrast of at least 4.5 to 1 on white and on the paper of the board.
+// All of them have a contrast of at least 4.5 to 1 on white.
 const COLORS = {
     black: [36, 31, 49],
     gray: [94, 92, 100],
@@ -16,15 +17,55 @@ const COLORS = {
     purple: [125, 60, 152],
 };
 const SHAPES = ['circle', 'box', 'arrow', 'line', 'curve', 'area', 'flow', 'text'];
-const FILLED_OPACITY = 0.16;
+const FILLED_OPACITY = 0.13;
+// Less than on the screen, because it makes the words in the shape harder to read.
+const FILLED_OPACITY_ON_GLASS = 0.08;
 const MAX_DRAWINGS = 200;
 
-const HEADER_HEIGHT = 44;
+const HEADER_HEIGHT = 56;
 const BOARD_RATIO = 0.7;
 const MAX_BOARD_WIDTH = 900;
-const PAPER = 'background-color: #fffdf7;';
+const CORNER = 22;
+const BLUR_RADIUS = 40;
+// The board follows the light or dark setting of the desktop. The glass is dense enough to read
+// every color on it, also over a black or a white window.
+const LIGHT_GLASS = {
+    pane: 'rgba(250, 250, 252, 0.82)',
+    // Over a white window, nothing else shows where the board ends.
+    edge: 'rgba(0, 0, 0, 0.2)',
+    text: '#241f31',
+    button: 'rgba(36, 31, 49, 0.1)',
+    // Keeps words readable where they cross a line.
+    backing: 'rgba(250, 250, 252, 0.88)',
+    colors: {
+        black: [36, 31, 49],
+        gray: [72, 70, 78],
+        red: [158, 16, 30],
+        orange: [126, 58, 0],
+        green: [14, 84, 38],
+        blue: [16, 68, 170],
+        purple: [102, 42, 130],
+    },
+};
+const DARK_GLASS = {
+    pane: 'rgba(22, 22, 28, 0.78)',
+    edge: 'transparent',
+    text: 'white',
+    button: 'rgba(255, 255, 255, 0.14)',
+    backing: 'rgba(44, 44, 50, 0.88)',
+    colors: {
+        black: [255, 255, 255],
+        gray: [208, 208, 214],
+        red: [255, 186, 180],
+        orange: [255, 200, 145],
+        green: [155, 226, 170],
+        blue: [174, 206, 255],
+        purple: [224, 196, 255],
+    },
+};
 const DASH = [14, 10];
 
+const isDark = () => St.Settings.get().color_scheme === St.SystemColorScheme.PREFER_DARK;
 const animationsEnabled = () => St.Settings.get().enable_animations;
 
 // --- Paths. Each one is a list of [x, y] that is close enough together to look round. ---
@@ -131,11 +172,11 @@ function traceHead(cr, path, size) {
 }
 
 /** One line or outline that is drawn as if by hand. The actor is only as large as the shape. */
-function sketch({shape, color, isFilled, points, isOnPaper, scale}) {
+function sketch({shape, color, isFilled, points, colors, hasEdge, scale}) {
     const path = pathOf(shape, points);
     const sums = lengths(path);
     const total = sums.at(-1);
-    const width = (isOnPaper ? 3 : 4) * scale;
+    const width = (hasEdge ? 4 : 3) * scale;
     const headSize = Math.min(16 * scale, Math.max(8 * scale, total / 3));
     const margin = headSize + width * 2;
     const [xs, ys] = [path.map(p => p[0]), path.map(p => p[1])];
@@ -147,7 +188,7 @@ function sketch({shape, color, isFilled, points, isOnPaper, scale}) {
         width: Math.ceil(Math.max(...xs) + margin) - left,
         height: Math.ceil(Math.max(...ys) + margin) - top,
     });
-    const rgb = COLORS[color].map(value => value / 255);
+    const rgb = colors[color].map(value => value / 255);
     const hasHead = shape === 'arrow' || shape === 'flow';
     const isFlow = shape === 'flow';
     let progress = 1;
@@ -160,11 +201,11 @@ function sketch({shape, color, isFilled, points, isOnPaper, scale}) {
         cr.setLineJoin(1);
         if (isFilled) {
             traceUntil(cr, path, sums, total);
-            cr.setSourceRGBA(...rgb, FILLED_OPACITY * progress);
+            cr.setSourceRGBA(...rgb, (hasEdge ? FILLED_OPACITY : FILLED_OPACITY_ON_GLASS) * progress);
             cr.fill();
         }
         // On the screen, a white edge keeps the line visible on any background.
-        const strokes = isOnPaper ? [[width, rgb, 1]] : [[width * 2, [1, 1, 1], 0.9], [width, rgb, 1]];
+        const strokes = hasEdge ? [[width * 2, [1, 1, 1], 0.9], [width, rgb, 1]] : [[width, rgb, 1]];
         for (const [size, tint, opacity] of strokes) {
             cr.setSourceRGBA(...tint, opacity);
             cr.setLineWidth(size);
@@ -215,8 +256,8 @@ function sketch({shape, color, isFilled, points, isOnPaper, scale}) {
     return area;
 }
 
-function css(color) {
-    return `rgb(${COLORS[color].join(',')})`;
+function css(color, colors = COLORS) {
+    return `rgb(${colors[color].join(',')})`;
 }
 
 function textLabel(text, style, maxWidth) {
@@ -283,14 +324,14 @@ export class ScreenMarks {
         const points = mark.points.map(([x, y]) =>
             [monitor.x + x * (monitor.width - 1), monitor.y + y * (monitor.height - 1)]);
         if (mark.shape !== 'text')
-            this._layer.add_child(sketch({...mark, points, isOnPaper: false, scale: this._scale}));
+            this._layer.add_child(sketch({...mark, points, colors: COLORS, hasEdge: true, scale: this._scale}));
         if (mark.label)
             this._addLabel(monitor, mark, points);
     }
 
     _addLabel(monitor, {shape, color, label: text}, points) {
         const {label, measure} = textLabel(text,
-            `background-color: ${css(color)}; color: white; border-radius: 8px; padding: 4px 8px; font-weight: bold;`,
+            `background-color: ${css(color)}; color: white; border-radius: 99px; padding: 5px 13px; font-weight: 600;`,
             monitor.width / 3);
         const [width, height] = measure(this._layer);
         const isOutline = ['circle', 'box', 'area'].includes(shape);
@@ -330,10 +371,11 @@ export class ScreenMarks {
     }
 }
 
-/** A sheet of paper on which a picture is built up. It can be moved and closed. */
+/** A pane of glass on which a picture is built up. It can be moved and closed. */
 export class PictureBoard {
     constructor(title, monitor, pointerX, scale, onClosed) {
         this._scale = scale;
+        this._glass = isDark() ? DARK_GLASS : LIGHT_GLASS;
         this._width = Math.round(Math.min(monitor.width * 0.46, MAX_BOARD_WIDTH * scale));
         this._height = Math.round(this._width * BOARD_RATIO);
         const header = HEADER_HEIGHT * scale;
@@ -344,35 +386,66 @@ export class PictureBoard {
         this._actor = new St.Widget({
             reactive: true,
             accessible_name: title,
-            style: `${PAPER} border-radius: 14px; border: 1px solid #c0bfbc; box-shadow: 0 4px 18px rgba(0,0,0,0.35);`,
+            style: `background-color: ${this._glass.pane}; border-radius: ${CORNER}px;`,
             width: this._width,
             height: this._height + header,
             x: isPointerLeft ? monitor.x + monitor.width - this._width - gap : monitor.x + gap,
             y: Math.round(monitor.y + (monitor.height - this._height - header) / 2),
         });
+        this._addGlass();
         this._addHeader(title, header, onClosed);
         this._sheet = new St.Widget({y: header, width: this._width, height: this._height, clip_to_allocation: true});
         this._actor.add_child(this._sheet);
         // Top chrome receives clicks, unlike everything else that Linux Buddy draws.
         Main.layoutManager.addTopChrome(this._actor);
-        fadeIn(this._actor, 0);
+        if (animationsEnabled()) {
+            this._actor.set_pivot_point(0.5, 0.5);
+            this._actor.set({opacity: 0, scale_x: 0.95, scale_y: 0.95});
+            this._actor.ease({
+                opacity: 255, scale_x: 1, scale_y: 1, duration: 260, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            });
+        }
+    }
+
+    _addGlass() {
+        // The effect fills a plain rectangle. Three of them cover the board without its round corners.
+        for (const [dx, dy] of [[0, CORNER], [CORNER, 0], [CORNER / 3, CORNER / 3]]) {
+            const [x, y] = [Math.round(dx * this._scale), Math.round(dy * this._scale)];
+            const blur = new St.Widget({
+                reactive: false, x, y, width: this._actor.width - 2 * x, height: this._actor.height - 2 * y,
+            });
+            blur.add_effect(new Shell.BlurEffect({
+                mode: Shell.BlurMode.BACKGROUND, radius: BLUR_RADIUS * this._scale, brightness: 1,
+            }));
+            this._actor.add_child(blur);
+        }
+        // Above the blur, which would wash it out.
+        this._actor.add_child(new St.Widget({
+            reactive: false,
+            style: `border: 1px solid ${this._glass.edge}; border-radius: ${CORNER}px;`,
+            width: this._actor.width,
+            height: this._actor.height,
+        }));
     }
 
     _addHeader(title, height, onClosed) {
         const bar = new St.Widget({reactive: true, width: this._width, height});
-        const {label, measure} = textLabel(title, 'color: #241f31; font-weight: bold; font-size: 15px;',
-            this._width - 3 * height);
-        label.clutter_text.line_wrap = false;
+        const label = new St.Label({
+            text: title,
+            style: `color: ${this._glass.text}; font-weight: 700; font-size: 18px;`,
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
         label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        const [width, textHeight] = measure(bar);
-        label.set_position(Math.round((this._width - width) / 2), Math.round((height - textHeight) / 2));
+        // The same room on both sides, so that the title is centred on the board.
+        bar.add_child(new St.Bin({child: label, x: 1.5 * height, width: this._width - 3 * height, height}));
         const close = new St.Button({
             accessible_name: 'Close',
-            style: 'color: #241f31; border-radius: 99px; background-color: rgba(36,31,49,0.08);',
-            width: height * 0.7,
-            height: height * 0.7,
-            x: this._width - height * 0.85,
-            y: height * 0.15,
+            style: `color: ${this._glass.text}; border-radius: 99px; background-color: ${this._glass.button};`,
+            width: height * 0.56,
+            height: height * 0.56,
+            x: this._width - height * 0.8,
+            y: height * 0.22,
             child: new St.Icon({icon_name: 'window-close-symbolic', icon_size: 16}),
         });
         close.connect('clicked', onClosed);
@@ -412,11 +485,11 @@ export class PictureBoard {
 
     draw(mark) {
         check(mark);
-        if (this._sheet.get_n_children() >= MAX_DRAWINGS)
+        if (this._sheet.get_n_children() > MAX_DRAWINGS)
             throw new Error('too many drawings');
         const points = mark.points.map(([x, y]) => [x * this._width, y * this._height]);
         if (mark.shape !== 'text')
-            this._sheet.add_child(sketch({...mark, points, isOnPaper: true, scale: this._scale}));
+            this._sheet.add_child(sketch({...mark, points, colors: this._glass.colors, hasEdge: false, scale: this._scale}));
         if (mark.label)
             this._addLabel(mark, points);
     }
@@ -429,10 +502,10 @@ export class PictureBoard {
         const room = (right - left) * (shape === 'box' ? 1 : 0.8) - 2 * gap;
         // The style is in units that grow with the scale by themselves.
         const size = Math.round(this._width / this._scale * 0.024);
-        // Keeps words readable where they cross a line.
-        const backing = 'background-color: rgba(255,253,247,0.85); border-radius: 4px; padding: 0 3px;';
+        const backing = `background-color: ${this._glass.backing}; border-radius: 99px; padding: 2px 10px;`;
         const make = maxWidth => textLabel(text,
-            `color: ${css(color)}; font-weight: bold; font-size: ${size}px;${isOutline ? '' : backing}`, maxWidth);
+            `color: ${css(color, this._glass.colors)}; font-weight: 600; font-size: ${size}px;${isOutline ? '' : backing}`,
+            maxWidth);
 
         let {label, measure} = make(isOutline ? Math.max(room, 1) : this._width * 0.35);
         let [width, height] = measure(this._sheet);

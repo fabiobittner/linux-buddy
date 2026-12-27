@@ -380,6 +380,10 @@ class Test:
             self.desktop.evaluate(f"test.click({frame['x'] + frame['width'] * place}, {frame['y'] + 23}); 1")
             time.sleep(1.5)
             self.desktop.picture(f"window-{page}")
+        # Far down, where the version is.
+        self.desktop.evaluate(f"test.scroll({frame['x'] + frame['width'] / 2}, {frame['y'] + 300}, 60); 1")
+        time.sleep(2)
+        self.desktop.picture("window-about")
         self.check("History", len(self.history()) >= 8, f"{len(self.history())} answers")
 
     def cost(self):

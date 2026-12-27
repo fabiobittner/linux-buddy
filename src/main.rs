@@ -2,9 +2,10 @@
 
 use std::{cell::OnceCell, rc::Rc};
 
+use adw::prelude::*;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use gtk::{gio, glib, prelude::*};
+use gtk::{gio, glib};
 use linux_buddy::{
     APP_ID,
     backend::{self, Request},
@@ -67,7 +68,7 @@ fn main() -> Result<glib::ExitCode> {
         .enable_all()
         .build()
         .context("could not start the background work")?;
-    let app = gtk::Application::builder()
+    let app = adw::Application::builder()
         .application_id(APP_ID)
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
         .build();
@@ -90,7 +91,7 @@ fn main() -> Result<glib::ExitCode> {
     Ok(code)
 }
 
-fn start(app: &gtk::Application, runtime: &tokio::runtime::Handle) -> Running {
+fn start(app: &adw::Application, runtime: &tokio::runtime::Handle) -> Running {
     let (requests, receiver) = mpsc::channel(16);
     let (sender, updates) = async_channel::bounded(256);
     runtime.spawn(backend::run(receiver, sender));
@@ -104,7 +105,7 @@ fn start(app: &gtk::Application, runtime: &tokio::runtime::Handle) -> Running {
     Running { window, requests, _stays_open: app.hold() }
 }
 
-fn act(app: &gtk::Application, running: &Running, cli: Cli) {
+fn act(app: &adw::Application, running: &Running, cli: Cli) {
     match cli.action {
         None if cli.background => (),
         None => running.window.present(),

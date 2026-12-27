@@ -2,7 +2,7 @@
 
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-use gtk::prelude::*;
+use adw::prelude::*;
 use tokio::sync::{Notify, mpsc, oneshot};
 
 use super::{MARGIN, SPACING, submit, text_label, vertical};
@@ -17,7 +17,7 @@ const INTRODUCTION: &str = "This goes through every feature in about three minut
 const TODO_WIDTH: i32 = 36;
 
 pub struct TestWindow {
-    window: gtk::Window,
+    window: adw::Window,
     todo: gtk::Label,
     start: gtk::Button,
     with_claude: gtk::CheckButton,
@@ -40,12 +40,12 @@ struct Waiting {
 }
 
 impl TestWindow {
-    pub fn new(parent: &gtk::ApplicationWindow, requests: &mpsc::Sender<Request>) -> Rc<Self> {
+    pub fn new(parent: &adw::ApplicationWindow, requests: &mpsc::Sender<Request>) -> Rc<Self> {
         let todo = text_label(INTRODUCTION);
         todo.set_halign(gtk::Align::Start);
         todo.set_accessible_role(gtk::AccessibleRole::Status);
         let this = Rc::new(Self {
-            window: gtk::Window::builder()
+            window: adw::Window::builder()
                 .title("Test every feature")
                 .transient_for(parent)
                 .modal(true)
@@ -107,7 +107,14 @@ impl TestWindow {
         page.append(&buttons);
         page.append(&self.field);
         page.append(&self.end);
-        self.window.set_child(Some(&page));
+        self.start.add_css_class("suggested-action");
+        for button in [&self.start, &self.yes, &self.no, &self.skip] {
+            button.add_css_class("pill-small");
+        }
+        self.todo.add_css_class("hint");
+        let view = adw::ToolbarView::builder().content(&page).build();
+        view.add_top_bar(&adw::HeaderBar::new());
+        self.window.set_content(Some(&view));
     }
 
     fn connect(self: &Rc<Self>, requests: &mpsc::Sender<Request>) {

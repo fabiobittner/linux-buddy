@@ -1,9 +1,9 @@
 //! The part of the settings that checks what works.
 
-use gtk::prelude::*;
+use adw::prelude::*;
 use tokio::sync::mpsc;
 
-use super::{SPACING, heading, on_click, text_label, vertical};
+use super::{SPACING, on_click};
 use crate::{backend::Request, checks::Check};
 
 pub struct ChecksPart {
@@ -15,12 +15,13 @@ pub struct ChecksPart {
 
 struct Row {
     check: Check,
-    state: gtk::Label,
+    line: adw::ActionRow,
+    icon: gtk::Image,
     fix: gtk::Button,
 }
 
 impl ChecksPart {
-    pub fn new(requests: &mpsc::Sender<Request>, key_entry: &gtk::Box) -> Self {
+    pub fn new(requests: &mpsc::Sender<Request>, key_entry: &adw::PreferencesGroup) -> Self {
         let run = gtk::Button::with_mnemonic("Check _everything");
         on_click(&run, requests, || Request::RunChecks);
         let rows = Check::ALL.map(|check| {
@@ -44,40 +45,36 @@ impl ChecksPart {
                     });
                 }
             }
-            Row { check, state: text_label(""), fix }
+            let line = adw::ActionRow::builder().title(check.title()).build();
+            let icon = gtk::Image::builder().visible(false).build();
+            line.add_suffix(&fix);
+            line.add_suffix(&icon);
+            Row { check, line, icon, fix }
         });
         let test = gtk::Button::with_mnemonic("_Test every feature…");
         let part = Self { run, test, rows };
-        let states: Vec<_> = part.rows.iter().map(|row| row.state.clone()).collect();
+        let states: Vec<_> =
+            part.rows.iter().map(|row| (row.line.clone(), row.icon.clone())).collect();
         part.run.connect_clicked(move |run| {
             run.set_sensitive(false);
-            for state in &states {
-                state.set_text("Checking…");
-                state.remove_css_class("error");
-                state.set_visible(true);
+            for (line, icon) in &states {
+                line.set_subtitle("Checking…");
+                icon.set_visible(false);
             }
         });
         part
     }
 
-    pub fn widget(&self) -> gtk::Box {
-        let area = vertical(SPACING);
-        area.append(&heading("Does everything work?"));
+    pub fn widget(&self) -> adw::PreferencesGroup {
+        let area = adw::PreferencesGroup::builder().title("Does Everything Work?").build();
         for row in &self.rows {
-            let texts = vertical(2);
-            texts.set_hexpand(true);
-            texts.append(&text_label(row.check.title()));
-            texts.append(&row.state);
-            row.state.set_visible(false);
-            let line = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
-            line.append(&texts);
-            line.append(&row.fix);
-            area.append(&line);
+            area.add(&row.line);
         }
         let buttons = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
+        buttons.set_margin_top(SPACING);
         buttons.append(&self.run);
         buttons.append(&self.test);
-        area.append(&buttons);
+        area.add(&buttons);
         area
     }
 
@@ -85,16 +82,14 @@ impl ChecksPart {
         let Some(row) = self.rows.iter().find(|row| row.check == check) else {
             return;
         };
-        match problem {
-            None => {
-                row.state.remove_css_class("error");
-                row.state.set_text("✓ Works");
-            }
-            Some(problem) => {
-                row.state.add_css_class("error");
-                row.state.set_text(problem);
-            }
-        }
+        row.line.set_subtitle(problem.unwrap_or("Works"));
+        let (icon, class) = match problem {
+            None => ("object-select-symbolic", "success"),
+            Some(_) => ("dialog-warning-symbolic", "error"),
+        };
+        row.icon.set_icon_name(Some(icon));
+        row.icon.set_css_classes(&[class]);
+        row.icon.set_visible(true);
         row.fix.set_visible(problem.is_some() && check != Check::Extension);
         if Check::ALL.last() == Some(&check) {
             self.run.set_sensitive(true);

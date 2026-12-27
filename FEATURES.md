@@ -44,6 +44,7 @@ Numbers 9 to 15 are bigger. They use more Claude credit, and some need access to
 | **Captions** | On or off | On or off | Done in 0.4 |
 | **Look** | Customizable cursor | Any color, five sizes, six shapes | Done in 0.4 |
 | **Hiding the arrow** | "Hide floating cursor" | Shows only while in use, or always | Done in 0.5 |
+| **Design** | Own style | GNOME's own style with a light and a dark version | Done in 0.6 |
 | **Icon in the menu bar** | Lives in the menu bar | Icon in the top bar with the current state and a menu. Can be hidden. | Done in 0.5 |
 | **Test of every feature** | Not mentioned | Leads through all features and measures the times, with a result to copy | Done in 0.5 |
 | **Status check** | Not mentioned | Microphone, screenshots, speech and Claude key, each with a way to fix it | Done in 0.4 |

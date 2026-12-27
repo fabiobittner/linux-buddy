@@ -535,7 +535,7 @@ export default class LinuxBuddyExtension extends Extension {
         const pixels = Math.round(BUDDY_SIZE * size * this._scale);
         this._buddy.set_size(pixels, pixels);
         this._buddy.queue_repaint();
-        this._bubble.style = `background-color: ${color}; color: ${textColor}; border-radius: 10px; padding: 6px 10px; font-weight: bold;`;
+        this._bubble.style = `background-color: ${color}; color: ${textColor}; border-radius: 99px; padding: 6px 14px; font-weight: 600;`;
     }
 
     _showBubble(label, monitor) {
