@@ -5,6 +5,7 @@ stages:
 - safety
 - test
 - build
+- release
 
 .nix:
   image: docker.io/nixos/nix:2.34.9
@@ -78,3 +79,15 @@ build:
   extends: .compile
   script:
   - nix develop .#lint --command just build
+
+release:
+  stage: release
+  extends: .nix
+  only:
+  - /^\d+\.\d+\.\d+$/
+  except:
+  - branches
+  variables:
+    GLAB_ENABLE_CI_AUTOLOGIN: 'true'
+  script:
+  - nix develop .#lint --command just release "$CI_COMMIT_TAG"

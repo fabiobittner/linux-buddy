@@ -34,6 +34,7 @@
             check-jsonschema
             gitleaks
             gitlint
+            glab
             just
             markdownlint-cli2
             nixfmt

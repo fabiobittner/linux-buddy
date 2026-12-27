@@ -40,3 +40,13 @@ test *names:
 [group('build')]
 build:
     nix build --print-build-logs
+
+# Create the GitLab Release of a version tag from its entry in CHANGELOG.md
+[group('release')]
+[no-quiet]
+release tag:
+    grep '^version = "{{ tag }}"$' Cargo.toml
+    grep '^## {{ tag }} ' CHANGELOG.md
+    glab release create {{ tag }} \
+      --name "$(sed -n 's/^## \({{ tag }} .*\)/\1/p' CHANGELOG.md)" \
+      --notes "$(sed -n '/^## {{ tag }} /,/^## /{/^## /!p}' CHANGELOG.md)"

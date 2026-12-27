@@ -32,7 +32,7 @@ The test with the real speech models is described in [`tests/offline_speech.rs`]
 
 ## Releases
 
-Every release has a version tag, which follows [semantic versioning](https://semver.org), for example `0.6.0` without a `v` in front. The middle number grows with new features, and the last one with fixes only.
+Adding a version tag makes GitLab create the [release](https://gitlab.com/fabio-totti-05/linux-buddy/-/releases) with the notes from the changelog, so the two are always identical. The tag follows [semantic versioning](https://semver.org), for example `0.6.0` without a `v` in front. The middle number grows with new features, and the last one with fixes only.
 
 1. On a branch, add the release notes at the top of [`CHANGELOG.md`](CHANGELOG.md), in the style of the other entries: a title, a sentence or two that sum up the release in plain words, a very short list of changes, and the link that compares it with the version before.
 2. On the same branch, set the version in `Cargo.toml`, `Cargo.lock`, `extension/metadata.json` and `README.md`.
@@ -43,3 +43,5 @@ Every release has a version tag, which follows [semantic versioning](https://sem
    git tag -a 0.6.0 -m "0.6.0 · <title>"
    git push origin 0.6.0
    ```
+
+GitLab stops with an error if the changelog has no entry for the tag, or if `Cargo.toml` names another version. Then remove the tag, correct the files and tag again.
