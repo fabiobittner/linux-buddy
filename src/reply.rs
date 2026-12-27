@@ -1,14 +1,18 @@
-//! Turns the answer, while it streams in, into speakable sentences and a place to point at.
+//! Turns the answer, while it streams in, into speakable sentences, places to point
+//! at, and drawings.
 //!
 //! The answer is untrusted text. Nothing in it is ever run: it can only be spoken, shown, or
-//! turned into a checked [`PointTag`].
+//! turned into a checked [`PointTag`] or [`DrawTag`].
+
+use crate::drawing::DrawTag;
 
 /// Shorter pieces are joined with what follows, so "z. B." or "1." never stands alone.
 const MIN_SENTENCE_CHARS: usize = 24;
 /// Longest label shown next to the arrow.
 pub const MAX_LABEL_CHARS: usize = 60;
 /// A bracket that stays open longer than this is ordinary text.
-const MAX_TAG_CHARS: usize = 160;
+const MAX_TAG_CHARS: usize = 500;
+const TAG_NAMES: [&str; 4] = ["POINT:", "LANG:", "DRAW:", "BOARD:"];
 
 /// A spot on one of the screenshots, in pixels of that screenshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,12 +24,15 @@ pub struct PointTag {
     pub screen: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ReplyPart {
     /// Two-letter code of the language the answer is written in.
     Language(String),
     Sentence(String),
     Point(PointTag),
+    /// Opens the picture board with this title.
+    Board(String),
+    Draw(DrawTag),
 }
 
 /// Incremental parser. Feed it text as it arrives and call [`ReplyParser::finish`] at the end.
@@ -97,13 +104,11 @@ fn find_tag_start(text: &str) -> Option<usize> {
         match rest.find(']') {
             Some(end) => {
                 let body = &rest[..end];
-                body.starts_with("POINT:") || body.starts_with("LANG:")
+                TAG_NAMES.iter().any(|name| body.starts_with(name))
             }
             None => {
                 rest.len() <= MAX_TAG_CHARS
-                    && ["POINT:", "LANG:"]
-                        .iter()
-                        .any(|name| rest.starts_with(name) || name.starts_with(rest))
+                    && TAG_NAMES.iter().any(|name| rest.starts_with(name) || name.starts_with(rest))
             }
         }
     })
@@ -147,6 +152,12 @@ fn parse_tag(tag: &str) -> Option<ReplyPart> {
         let valid = code.len() == 2 && code.bytes().all(|b| b.is_ascii_lowercase());
         return valid.then_some(ReplyPart::Language(code));
     }
+    if let Some(title) = body.strip_prefix("BOARD:") {
+        return Some(ReplyPart::Board(clean_label(title)));
+    }
+    if let Some(drawing) = body.strip_prefix("DRAW:") {
+        return DrawTag::parse(drawing).map(ReplyPart::Draw);
+    }
     parse_point(body.strip_prefix("POINT:")?).map(ReplyPart::Point)
 }
 
@@ -166,7 +177,7 @@ fn parse_point(body: &str) -> Option<PointTag> {
     })
 }
 
-fn clean_label(label: &str) -> String {
+pub(crate) fn clean_label(label: &str) -> String {
     label
         .chars()
         .filter(|c| !c.is_control())
@@ -265,6 +276,27 @@ mod tests {
         assert_eq!(
             parse_in_chunks("Press **[Esc]** or `q`.", 1),
             vec![sentence("Press [Esc] or q.")]
+        );
+    }
+
+    #[rstest]
+    #[case(1)]
+    #[case(1000)]
+    fn keeps_drawings_in_front_of_their_sentence(#[case] size: usize) {
+        let draw = |body| ReplyPart::Draw(DrawTag::parse(body).unwrap());
+        assert_eq!(
+            parse_in_chunks(
+                "[BOARD:A pump] [DRAW:circle|500,350,90,90|blue fill|Wheel|board] The wheel turns. \
+                 [DRAW:nonsense] [DRAW:flow|0,350,400,350|blue|Water|board]Water comes in here.",
+                size
+            ),
+            vec![
+                ReplyPart::Board("A pump".into()),
+                draw("circle|500,350,90,90|blue fill|Wheel|board"),
+                sentence("The wheel turns."),
+                draw("flow|0,350,400,350|blue|Water|board"),
+                sentence("Water comes in here."),
+            ]
         );
     }
 

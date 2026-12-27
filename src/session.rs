@@ -14,12 +14,13 @@ use crate::{
     answer::{AnswerEngine, Exchange},
     audio::{AudioDevice, Recording, Sound},
     desktop::{Desktop, Phase},
+    drawing::Cue,
     reply::{ReplyParser, ReplyPart},
     screen::{Screen, locate},
     speech::{SpeechToText, TextToSpeech},
 };
 
-/// A shorter press is a slip of the finger.
+/// A shorter press asks nothing. It stops the answer and closes the picture board.
 const MIN_RECORDING: Duration = Duration::from_millis(300);
 /// Stops a recording whose key release got lost.
 const MAX_RECORDING: Duration = Duration::from_secs(60);
@@ -27,6 +28,10 @@ const MAX_RECORDING: Duration = Duration::from_secs(60);
 const KEY_REPEAT: Duration = Duration::from_millis(200);
 /// Older questions are forgotten, which keeps the cost of each question flat.
 const REMEMBERED_EXCHANGES: usize = 6;
+/// More drawings than this for one sentence can't be followed.
+const MAX_CUES: usize = 30;
+/// Drawings of one sentence are spread over it, but never further apart than this.
+const MAX_CUE_PAUSE: Duration = Duration::from_millis(1_200);
 const DEFAULT_LANGUAGE: &str = "en";
 
 /// Everything the conversation needs from the outside.
@@ -130,7 +135,7 @@ impl Session {
             Command::ToggleListening => self.start_listening().await,
             Command::Ask(question) => self.ask(question).await,
             Command::Cancel => {
-                self.cancel().await;
+                self.dismiss().await;
                 Ok(())
             }
         };
@@ -172,7 +177,7 @@ impl Session {
             return Ok(());
         };
         if since.elapsed() < MIN_RECORDING {
-            self.cancel().await;
+            self.dismiss().await;
             return Ok(());
         }
         self.start_answer(Question::Spoken(recording), screens).await
@@ -224,6 +229,16 @@ impl Session {
         }
     }
 
+    /// The user wants everything gone. A finished answer, in contrast, leaves its picture open.
+    async fn dismiss(&mut self) {
+        self.cancel().await;
+        if let Some(parts) = &self.parts
+            && let Err(error) = parts.desktop.close_board().await
+        {
+            tracing::warn!("could not close the picture board: {error:#}");
+        }
+    }
+
     async fn fail(&mut self, error: &anyhow::Error) {
         tracing::warn!("{error:#}");
         send(&self.events, Event::Problem(error.to_string())).await;
@@ -264,9 +279,20 @@ struct Turn {
     events: mpsc::Sender<Event>,
 }
 
+/// One sentence and what appears on the screen while it is read out.
 struct Sentence {
+    /// Empty if something is left to show after the last sentence.
     text: String,
     language: String,
+    cues: Vec<Cue>,
+}
+
+/// Cues with the moment at which the voice reaches them.
+struct Scene {
+    starts: Instant,
+    /// Time between two cues of the scene.
+    pause: Duration,
+    cues: Vec<Cue>,
 }
 
 impl Turn {
@@ -291,19 +317,24 @@ impl Turn {
         let (sentence_in, sentence_out) = mpsc::channel(32);
         // Prepares at most two sentences ahead of the one being read.
         let (sound_in, sound_out) = mpsc::channel(2);
-        let (answer, (), (), ()) = tokio::try_join!(
+        let (scene_in, scene_out) = mpsc::channel(64);
+        let (answer, (), (), (), ()) = tokio::try_join!(
             self.understand(text_out, &screens, sentence_in),
             async {
                 let brain = &self.parts.brain;
                 Ok(brain.answer(&question, &screens, &self.history, text_in).await?)
             },
-            self.read_out(sentence_out, sound_in),
+            self.read_out(sentence_out, sound_in, scene_in),
+            self.perform(scene_out),
             self.parts.audio.play(sound_out),
         )?;
         Ok(Some(Exchange { question, answer }))
     }
 
-    /// Splits the answer into sentences, points as soon as a spot is named, and returns the text.
+    /// Splits the answer into sentences and what to show with them. Returns the whole answer.
+    ///
+    /// The answer is remembered with its tags. Otherwise Claude would copy its own earlier answers
+    /// and stop drawing.
     async fn understand(
         &self,
         mut text: mpsc::Receiver<String>,
@@ -312,36 +343,50 @@ impl Turn {
     ) -> Result<String> {
         let mut parser = ReplyParser::default();
         let mut language = DEFAULT_LANGUAGE.to_owned();
-        let mut spoken: Vec<String> = Vec::new();
+        let mut answer = String::new();
+        let mut cues = Vec::new();
+        let mut has_spoken = false;
         loop {
             let piece = text.recv().await;
             let is_last = piece.is_none();
             let parts = match piece {
-                Some(piece) => parser.push(&piece),
+                Some(piece) => {
+                    answer.push_str(&piece);
+                    parser.push(&piece)
+                }
                 None => parser.finish(),
             };
             for part in parts {
-                match part {
-                    ReplyPart::Language(code) => language = code,
+                let cue = match part {
+                    ReplyPart::Language(code) => {
+                        language = code;
+                        continue;
+                    }
                     ReplyPart::Sentence(text) => {
                         send(&self.events, Event::Said(text.clone())).await;
-                        spoken.push(text.clone());
-                        let sentence = Sentence { text, language: language.clone() };
+                        has_spoken = true;
+                        let cues = std::mem::take(&mut cues);
+                        let sentence = Sentence { text, language: language.clone(), cues };
                         sentences.send(sentence).await.context("the voice stopped")?;
+                        continue;
                     }
-                    ReplyPart::Point(tag) => match locate(&tag, screens) {
-                        Some(target) => {
-                            if let Err(error) = self.parts.desktop.point(&target).await {
-                                tracing::warn!("could not point: {error:#}");
-                            }
-                        }
-                        None => tracing::info!(?tag, "ignored a spot outside the screens"),
-                    },
+                    ReplyPart::Board(title) => Some(Cue::Board(title)),
+                    ReplyPart::Draw(tag) => tag.place(screens).map(Cue::Draw),
+                    ReplyPart::Point(tag) => locate(&tag, screens).map(Cue::Point),
+                };
+                match cue {
+                    Some(cue) if cues.len() < MAX_CUES => cues.push(cue),
+                    Some(_) => tracing::info!("ignored a drawing, there are too many at once"),
+                    None => tracing::info!("ignored something outside the screens"),
                 }
             }
             if is_last {
-                anyhow::ensure!(!spoken.is_empty(), "Claude gave an empty answer.");
-                return Ok(spoken.join(" "));
+                anyhow::ensure!(has_spoken, "Claude gave an empty answer.");
+                if !cues.is_empty() {
+                    let sentence = Sentence { text: String::new(), language, cues };
+                    sentences.send(sentence).await.context("the voice stopped")?;
+                }
+                return Ok(answer);
             }
         }
     }
@@ -350,15 +395,54 @@ impl Turn {
         &self,
         mut sentences: mpsc::Receiver<Sentence>,
         sounds: mpsc::Sender<Sound>,
+        scenes: mpsc::Sender<Scene>,
     ) -> Result<()> {
         let mut has_started = false;
-        while let Some(Sentence { text, language }) = sentences.recv().await {
-            let sound = self.parts.voice.speak(&text, &language).await?;
+        // The sentence that was prepared last runs from here to here. Sounds are played without
+        // gaps, so the lengths tell when each sentence is heard.
+        let (mut starts, mut ends) = (Instant::now(), Instant::now());
+        while let Some(Sentence { text, language, cues }) = sentences.recv().await {
+            let mut sound = None;
+            if !text.is_empty() {
+                let spoken = self.parts.voice.speak(&text, &language).await?;
+                starts = ends.max(Instant::now());
+                ends = starts + spoken.length();
+                sound = Some(spoken);
+            }
             if !has_started {
                 announce(&self.parts, &self.events, Phase::Speaking).await;
                 has_started = true;
             }
-            sounds.send(sound).await.context("the loudspeaker stopped")?;
+            if !cues.is_empty() {
+                let count = u32::try_from(cues.len()).unwrap_or(u32::MAX);
+                let pause = ((ends - starts) / count).min(MAX_CUE_PAUSE);
+                scenes.send(Scene { starts, pause, cues }).await.context("the drawing stopped")?;
+            }
+            if let Some(sound) = sound {
+                sounds.send(sound).await.context("the loudspeaker stopped")?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Points and draws in step with the voice. If that fails, the spoken answer still goes on.
+    async fn perform(&self, mut scenes: mpsc::Receiver<Scene>) -> Result<()> {
+        let desktop = &self.parts.desktop;
+        while let Some(Scene { starts, pause, cues }) = scenes.recv().await {
+            sleep_until(starts).await;
+            for (index, cue) in cues.iter().enumerate() {
+                if index > 0 {
+                    tokio::time::sleep(pause).await;
+                }
+                let result = match cue {
+                    Cue::Point(target) => desktop.point(target).await,
+                    Cue::Board(title) => desktop.open_board(title).await,
+                    Cue::Draw(drawing) => desktop.draw(drawing).await,
+                };
+                if let Err(error) = result {
+                    tracing::warn!("could not show {cue:?}: {error:#}");
+                }
+            }
         }
         Ok(())
     }
@@ -367,13 +451,13 @@ impl Turn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{answer::AnswerError, screen::Target};
+    use crate::{answer::AnswerError, drawing::Drawing, screen::Target};
     use async_trait::async_trait;
     use std::sync::Mutex;
 
     /// Plays every outside part and writes down what happened.
-    #[derive(Default)]
     struct World {
+        started: Instant,
         log: Mutex<Vec<String>>,
         heard: Mutex<String>,
         reply: Mutex<Vec<&'static str>>,
@@ -381,6 +465,21 @@ mod tests {
         never_ends: bool,
         capture_fails: bool,
         histories: Mutex<Vec<usize>>,
+    }
+
+    impl Default for World {
+        fn default() -> Self {
+            Self {
+                started: Instant::now(),
+                log: Mutex::default(),
+                heard: Mutex::default(),
+                reply: Mutex::default(),
+                fails: Mutex::default(),
+                never_ends: false,
+                capture_fails: false,
+                histories: Mutex::default(),
+            }
+        }
     }
 
     impl World {
@@ -414,6 +513,19 @@ mod tests {
             self.0.note(format!("point {} {}", target.monitor, target.label));
             Ok(())
         }
+        async fn open_board(&self, title: &str) -> Result<()> {
+            self.0.note(format!("board {title}"));
+            Ok(())
+        }
+        async fn close_board(&self) -> Result<()> {
+            self.0.note("close board");
+            Ok(())
+        }
+        async fn draw(&self, drawing: &Drawing) -> Result<()> {
+            let seconds = self.0.started.elapsed().as_secs();
+            self.0.note(format!("draw {} at {seconds}", drawing.label));
+            Ok(())
+        }
     }
 
     struct FakeRecording(Arc<World>);
@@ -440,6 +552,7 @@ mod tests {
         async fn play(&self, mut sounds: mpsc::Receiver<Sound>) -> Result<()> {
             while let Some(sound) = sounds.recv().await {
                 self.0.note(format!("play {}", sound.rate));
+                tokio::time::sleep(sound.length()).await;
             }
             Ok(())
         }
@@ -456,7 +569,9 @@ mod tests {
     impl TextToSpeech for Handle {
         async fn speak(&self, text: &str, language: &str) -> Result<Sound> {
             self.0.note(format!("voice {language} {text}"));
-            Ok(Sound { rate: text.len() as u32, samples: vec![] })
+            // Every sentence takes three seconds.
+            let rate = text.len() as u32;
+            Ok(Sound { rate, samples: vec![0; text.len() * 3] })
         }
     }
 
@@ -565,6 +680,35 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn draws_in_step_with_the_voice() {
+        let world = World {
+            reply: Mutex::new(vec![
+                "[BOARD:Pump][DRAW:box|1,1,9,9|red|A|board][DRAW:box|1,1,9,9|red|B|board]",
+                "This is the first part of the pump. ",
+                "[DRAW:box|1,1,9,9|red|C|board]",
+                "[DRAW:box|900,1,9,9|red|outside|screen1]",
+                "This is the second part of the pump. ",
+                "[DRAW:box|1,1,9,9|red|D|screen1]",
+            ]),
+            ..World::default()
+        };
+        let mut rig = Rig::start(world).await;
+        rig.send(Command::Ask("How does a pump work?".into())).await;
+        rig.until_idle().await;
+        let shown: Vec<_> = rig
+            .world
+            .log()
+            .into_iter()
+            .filter(|entry| entry.starts_with("board") || entry.starts_with("draw"))
+            .collect();
+        assert_eq!(
+            shown,
+            ["board Pump", "draw A at 1", "draw B at 2", "draw C at 3", "draw D at 3"]
+        );
+        assert_eq!(rig.world.log().last().unwrap(), "idle");
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn remembers_only_the_latest_exchanges() {
         let mut rig = Rig::start(german_answer()).await;
         for _ in 0..REMEMBERED_EXCHANGES + 2 {
@@ -585,7 +729,7 @@ mod tests {
         rig.send(Command::Cancel).await;
         rig.until_idle().await;
         let log = rig.world.log();
-        assert_eq!(&log[log.len() - 2..], ["microphone off", "idle"]);
+        assert_eq!(&log[log.len() - 3..], ["microphone off", "idle", "close board"]);
     }
 
     #[tokio::test(start_paused = true)]

@@ -20,13 +20,18 @@ use zbus::{Connection, OwnedVariant, proxy};
 use super::{Desktop, Phase};
 use crate::{
     APP_ID,
+    drawing::{Drawing, Surface},
     screen::{Monitor, Screen, Target, split_by_monitor},
     session::Command,
 };
 
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
+/// Must match `VERSION` in extension.js.
+const OVERLAY_VERSION: u32 = 2;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
+/// Stands for the picture board where a monitor is expected.
+const BOARD: i32 = -1;
 const SHORTCUT_ID: &str = "talk";
 
 #[proxy(
@@ -37,6 +42,17 @@ const SHORTCUT_ID: &str = "talk";
 trait Overlay {
     fn get_state(&self) -> zbus::Result<String>;
     fn set_phase(&self, phase: &str) -> zbus::Result<()>;
+    fn open_board(&self, title: &str) -> zbus::Result<()>;
+    fn close_board(&self) -> zbus::Result<()>;
+    fn draw(
+        &self,
+        monitor: i32,
+        shape: &str,
+        color: &str,
+        is_filled: bool,
+        points: &[(f64, f64)],
+        label: &str,
+    ) -> zbus::Result<()>;
     fn point_at(&self, monitor: u32, x: f64, y: f64, label: &str) -> zbus::Result<()>;
 }
 
@@ -70,6 +86,8 @@ trait PermissionStore {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OverlayState {
+    #[serde(default)]
+    version: u32,
     pointer_monitor: u32,
     monitors: Vec<Monitor>,
 }
@@ -98,6 +116,11 @@ impl Gnome {
     /// Makes sure that the extension runs, and says what to do if it can't.
     pub async fn start_overlay(&self) -> Result<()> {
         if self.overlay.get_state().await.is_ok() {
+            // After an update, GNOME keeps the old extension until the next login.
+            ensure!(
+                self.state().await?.version == OVERLAY_VERSION,
+                "Linux Buddy was updated. Please log out and log in again to finish."
+            );
             return Ok(());
         }
         let extensions = ExtensionsProxy::new(&self.connection).await?;
@@ -233,5 +256,31 @@ impl Desktop for Gnome {
 
     async fn point(&self, target: &Target) -> Result<()> {
         Ok(self.overlay.point_at(target.monitor, target.x, target.y, &target.label).await?)
+    }
+
+    async fn open_board(&self, title: &str) -> Result<()> {
+        Ok(self.overlay.open_board(title).await?)
+    }
+
+    async fn close_board(&self) -> Result<()> {
+        Ok(self.overlay.close_board().await?)
+    }
+
+    async fn draw(&self, drawing: &Drawing) -> Result<()> {
+        let monitor = match drawing.surface {
+            Surface::Board => BOARD,
+            Surface::Monitor(index) => i32::try_from(index)?,
+        };
+        Ok(self
+            .overlay
+            .draw(
+                monitor,
+                drawing.shape.name(),
+                drawing.color.name(),
+                drawing.is_filled,
+                &drawing.points,
+                &drawing.label,
+            )
+            .await?)
     }
 }

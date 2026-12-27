@@ -142,7 +142,7 @@ Each milestone ends in something that can be run and has a clear pass condition.
    - *Passes when* the M1 test passes on each of those five desktops and on Xfce.
 5. **M4, public release.** NixOS modules, `.deb`, `.rpm`, AUR, Flatpak, and tests on every change.
    - *Passes when* each package installs on a clean machine and completes one conversation.
-6. **Later.** An optional local model for the answers, drawing on screen, then agents and computer control. These copy the current HeyClicky, so they need their own design.
+6. **Later.** An optional local model for the answers, then agents and computer control. These copy the current HeyClicky, so they need their own design.
 
 ### M0 results so far
 

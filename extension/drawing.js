@@ -1,0 +1,467 @@
+// Draws hand-drawn looking shapes: marks on the screen, and diagrams on the picture board.
+import Clutter from 'gi://Clutter';
+import Pango from 'gi://Pango';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+// All of them have a contrast of at least 4.5 to 1 on white and on the paper of the board.
+const COLORS = {
+    black: [36, 31, 49],
+    gray: [94, 92, 100],
+    red: [192, 28, 40],
+    orange: [163, 77, 0],
+    green: [26, 107, 52],
+    blue: [26, 95, 214],
+    purple: [125, 60, 152],
+};
+const SHAPES = ['circle', 'box', 'arrow', 'line', 'curve', 'area', 'flow', 'text'];
+const FILLED_OPACITY = 0.16;
+const MAX_DRAWINGS = 200;
+
+const HEADER_HEIGHT = 44;
+const BOARD_RATIO = 0.7;
+const MAX_BOARD_WIDTH = 900;
+const PAPER = 'background-color: #fffdf7;';
+const DASH = [14, 10];
+
+const animationsEnabled = () => St.Settings.get().enable_animations;
+
+// --- Paths. Each one is a list of [x, y] that is close enough together to look round. ---
+
+function bend(points, isClosed) {
+    if (points.length < 3)
+        return points;
+    const at = i => isClosed
+        ? points[(i + points.length) % points.length]
+        : points[Math.max(0, Math.min(i, points.length - 1))];
+    const path = [];
+    const count = isClosed ? points.length : points.length - 1;
+    for (let i = 0; i < count; i++) {
+        // Catmull-Rom: a smooth line that passes through every point.
+        const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+        for (let step = 0; step < 16; step++) {
+            const t = step / 16;
+            path.push([0, 1].map(k => 0.5 * (2 * b[k] + (c[k] - a[k]) * t +
+                (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t +
+                (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t * t * t)));
+        }
+    }
+    path.push(isClosed ? path[0] : points.at(-1));
+    return path;
+}
+
+function ellipse([[x0, y0], [x1, y1]]) {
+    const path = [];
+    const [cx, cy, rx, ry] = [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2];
+    // A pen does not meet its own start exactly, so the line ends a little further out.
+    for (let i = 0; i <= 76; i++) {
+        const angle = -2.2 + i / 72 * 2 * Math.PI;
+        const wobble = 1 + 0.012 * Math.sin(angle * 2 + 1) + 0.0005 * i;
+        path.push([cx + rx * wobble * Math.cos(angle), cy + ry * wobble * Math.sin(angle)]);
+    }
+    return path;
+}
+
+function box([[x0, y0], [x1, y1]]) {
+    const radius = Math.min(10, (x1 - x0) / 4, (y1 - y0) / 4);
+    const path = [];
+    const corners = [[x1 - radius, y0 + radius, -0.5], [x1 - radius, y1 - radius, 0],
+        [x0 + radius, y1 - radius, 0.5], [x0 + radius, y0 + radius, 1]];
+    for (const [cx, cy, turn] of corners) {
+        for (let i = 0; i <= 6; i++) {
+            const angle = (turn + i / 12) * Math.PI;
+            path.push([cx + radius * Math.cos(angle), cy + radius * Math.sin(angle)]);
+        }
+    }
+    path.push(path[0]);
+    return path;
+}
+
+function pathOf(shape, points) {
+    switch (shape) {
+    case 'circle': return ellipse(points);
+    case 'box': return box(points);
+    case 'line': return points;
+    case 'area': return points.length > 4 ? bend(points, true) : [...points, points[0]];
+    default: return bend(points, false);
+    }
+}
+
+function lengths(path) {
+    const sums = [0];
+    for (let i = 1; i < path.length; i++)
+        sums.push(sums[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+    return sums;
+}
+
+function middleOf(path) {
+    if (path.length < 2)
+        return path[0];
+    const sums = lengths(path);
+    const half = sums.at(-1) / 2;
+    const i = Math.max(1, sums.findIndex(sum => sum >= half));
+    const share = (half - sums[i - 1]) / (sums[i] - sums[i - 1] || 1);
+    return [0, 1].map(k => path[i - 1][k] + (path[i][k] - path[i - 1][k]) * share);
+}
+
+function traceUntil(cr, path, sums, end) {
+    cr.newPath();
+    cr.moveTo(...path[0]);
+    for (let i = 1; i < path.length; i++) {
+        if (sums[i] <= end) {
+            cr.lineTo(...path[i]);
+            continue;
+        }
+        const share = (end - sums[i - 1]) / (sums[i] - sums[i - 1]);
+        cr.lineTo(...[0, 1].map(k => path[i - 1][k] + (path[i][k] - path[i - 1][k]) * share));
+        break;
+    }
+}
+
+function traceHead(cr, path, size) {
+    const [x, y] = path.at(-1);
+    // Looks back far enough that a bend right at the tip does not turn the head.
+    const from = path.findLast(([px, py]) => Math.hypot(px - x, py - y) > size * 0.7) ?? path[0];
+    const angle = Math.atan2(y - from[1], x - from[0]);
+    cr.newPath();
+    cr.moveTo(x - size * Math.cos(angle - 0.5), y - size * Math.sin(angle - 0.5));
+    cr.lineTo(x, y);
+    cr.lineTo(x - size * Math.cos(angle + 0.5), y - size * Math.sin(angle + 0.5));
+}
+
+/** One line or outline that is drawn as if by hand. The actor is only as large as the shape. */
+function sketch({shape, color, isFilled, points, isOnPaper, scale}) {
+    const path = pathOf(shape, points);
+    const sums = lengths(path);
+    const total = sums.at(-1);
+    const width = (isOnPaper ? 3 : 4) * scale;
+    const headSize = Math.min(16 * scale, Math.max(8 * scale, total / 3));
+    const margin = headSize + width * 2;
+    const [xs, ys] = [path.map(p => p[0]), path.map(p => p[1])];
+    const [left, top] = [Math.floor(Math.min(...xs) - margin), Math.floor(Math.min(...ys) - margin)];
+    const area = new St.DrawingArea({
+        reactive: false,
+        x: left,
+        y: top,
+        width: Math.ceil(Math.max(...xs) + margin) - left,
+        height: Math.ceil(Math.max(...ys) + margin) - top,
+    });
+    const rgb = COLORS[color].map(value => value / 255);
+    const hasHead = shape === 'arrow' || shape === 'flow';
+    const isFlow = shape === 'flow';
+    let progress = 1;
+    let shift = 0;
+
+    area.connect('repaint', () => {
+        const cr = area.get_context();
+        cr.translate(-left, -top);
+        cr.setLineCap(1);
+        cr.setLineJoin(1);
+        if (isFilled) {
+            traceUntil(cr, path, sums, total);
+            cr.setSourceRGBA(...rgb, FILLED_OPACITY * progress);
+            cr.fill();
+        }
+        // On the screen, a white edge keeps the line visible on any background.
+        const strokes = isOnPaper ? [[width, rgb, 1]] : [[width * 2, [1, 1, 1], 0.9], [width, rgb, 1]];
+        for (const [size, tint, opacity] of strokes) {
+            cr.setSourceRGBA(...tint, opacity);
+            cr.setLineWidth(size);
+            if (isFlow)
+                cr.setDash(DASH.map(part => part * scale), -shift);
+            traceUntil(cr, path, sums, total * progress);
+            cr.stroke();
+            cr.setDash([], 0);
+            if (hasHead && progress === 1) {
+                traceHead(cr, path, headSize);
+                cr.stroke();
+            }
+        }
+        cr.$dispose();
+    });
+
+    if (!animationsEnabled())
+        return area;
+    progress = 0;
+    const pen = new Clutter.Timeline({
+        actor: area,
+        duration: Math.min(Math.max(total / scale * 1.2, 300), 900),
+        progress_mode: Clutter.AnimationMode.EASE_IN_OUT_QUAD,
+    });
+    pen.connect('new-frame', () => {
+        progress = pen.get_progress();
+        area.queue_repaint();
+    });
+    pen.connect('completed', () => {
+        progress = 1;
+        area.queue_repaint();
+        moving?.start();
+    });
+    let moving = null;
+    if (isFlow) {
+        const pattern = (DASH[0] + DASH[1]) * scale;
+        moving = new Clutter.Timeline({actor: area, duration: 700, repeat_count: -1});
+        moving.connect('new-frame', () => {
+            shift = moving.get_progress() * pattern;
+            area.queue_repaint();
+        });
+    }
+    area.connect('destroy', () => {
+        pen.stop();
+        moving?.stop();
+    });
+    pen.start();
+    return area;
+}
+
+function css(color) {
+    return `rgb(${COLORS[color].join(',')})`;
+}
+
+function textLabel(text, style, maxWidth) {
+    const label = new St.Label({text, reactive: false, style: `${style} text-align: center;`});
+    label.clutter_text.line_wrap = true;
+    label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+    label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+    // The natural size is only known once the label knows its style.
+    return {label, measure(parent) {
+        parent.add_child(label);
+        label.ensure_style();
+        const natural = label.get_preferred_width(-1)[1];
+        const width = Math.ceil(Math.min(natural, maxWidth));
+        label.width = width;
+        return [width, label.get_preferred_height(width)[1]];
+    }};
+}
+
+function fadeIn(actor, delay) {
+    if (!animationsEnabled())
+        return;
+    actor.opacity = 0;
+    actor.ease({opacity: 255, duration: 250, delay, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+}
+
+/** Checks everything that arrives over D-Bus, even though only the app may call. */
+function check({shape, color, points}) {
+    if (!SHAPES.includes(shape))
+        throw new Error('unknown shape');
+    if (!Object.hasOwn(COLORS, color))
+        throw new Error('unknown color');
+    const least = {text: 1, area: 3}[shape] ?? 2;
+    if (points.length < least || points.length > 100 ||
+        !points.flat().every(value => value >= 0 && value <= 1))
+        throw new Error('the shape has invalid points');
+}
+
+function boundsOf(points) {
+    const [xs, ys] = [points.map(p => p[0]), points.map(p => p[1])];
+    return {
+        left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys),
+    };
+}
+
+/** Marks that lie over the apps. They never take a click. */
+export class ScreenMarks {
+    constructor(scale) {
+        this._scale = scale;
+        this._layer = new St.Widget({reactive: false});
+        Main.uiGroup.add_child(this._layer);
+    }
+
+    get isEmpty() {
+        return this._layer.get_n_children() === 0;
+    }
+
+    draw(monitor, mark) {
+        check(mark);
+        if (this._layer.get_n_children() >= MAX_DRAWINGS)
+            throw new Error('too many drawings');
+        this._layer.remove_all_transitions();
+        this._layer.opacity = 255;
+        Main.uiGroup.set_child_above_sibling(this._layer, null);
+        const points = mark.points.map(([x, y]) =>
+            [monitor.x + x * (monitor.width - 1), monitor.y + y * (monitor.height - 1)]);
+        if (mark.shape !== 'text')
+            this._layer.add_child(sketch({...mark, points, isOnPaper: false, scale: this._scale}));
+        if (mark.label)
+            this._addLabel(monitor, mark, points);
+    }
+
+    _addLabel(monitor, {shape, color, label: text}, points) {
+        const {label, measure} = textLabel(text,
+            `background-color: ${css(color)}; color: white; border-radius: 8px; padding: 4px 8px; font-weight: bold;`,
+            monitor.width / 3);
+        const [width, height] = measure(this._layer);
+        const isOutline = ['circle', 'box', 'area'].includes(shape);
+        // A label belongs below an outline, but beside the middle of a line.
+        const {left, right, top, bottom} = boundsOf(isOutline ? points : [middleOf(pathOf(shape, points))]);
+        const gap = 12 * this._scale;
+        let [x, y] = [(left + right - width) / 2, bottom + gap];
+        if (shape === 'text')
+            y = top - height / 2;
+        else if (y + height > monitor.y + monitor.height)
+            y = top - gap - height;
+        label.set_position(
+            Math.round(Math.max(monitor.x, Math.min(x, monitor.x + monitor.width - width))),
+            Math.round(Math.max(monitor.y, Math.min(y, monitor.y + monitor.height - height))));
+        fadeIn(label, 300);
+    }
+
+    fadeOut() {
+        if (!animationsEnabled()) {
+            this.clear();
+            return;
+        }
+        this._layer.ease({
+            opacity: 0, duration: 400, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onComplete: () => this.clear(),
+        });
+    }
+
+    clear() {
+        this._layer.remove_all_transitions();
+        this._layer.destroy_all_children();
+        this._layer.opacity = 255;
+    }
+
+    destroy() {
+        this._layer.destroy();
+    }
+}
+
+/** A sheet of paper on which a picture is built up. It can be moved and closed. */
+export class PictureBoard {
+    constructor(title, monitor, pointerX, scale, onClosed) {
+        this._scale = scale;
+        this._width = Math.round(Math.min(monitor.width * 0.46, MAX_BOARD_WIDTH * scale));
+        this._height = Math.round(this._width * BOARD_RATIO);
+        const header = HEADER_HEIGHT * scale;
+        const gap = 24 * scale;
+
+        // On the other half of the screen, so that it does not cover what the user works on.
+        const isPointerLeft = pointerX < monitor.x + monitor.width / 2;
+        this._actor = new St.Widget({
+            reactive: true,
+            accessible_name: title,
+            style: `${PAPER} border-radius: 14px; border: 1px solid #c0bfbc; box-shadow: 0 4px 18px rgba(0,0,0,0.35);`,
+            width: this._width,
+            height: this._height + header,
+            x: isPointerLeft ? monitor.x + monitor.width - this._width - gap : monitor.x + gap,
+            y: Math.round(monitor.y + (monitor.height - this._height - header) / 2),
+        });
+        this._addHeader(title, header, onClosed);
+        this._sheet = new St.Widget({y: header, width: this._width, height: this._height, clip_to_allocation: true});
+        this._actor.add_child(this._sheet);
+        // Top chrome receives clicks, unlike everything else that Linux Buddy draws.
+        Main.layoutManager.addTopChrome(this._actor);
+        fadeIn(this._actor, 0);
+    }
+
+    _addHeader(title, height, onClosed) {
+        const bar = new St.Widget({reactive: true, width: this._width, height});
+        const {label, measure} = textLabel(title, 'color: #241f31; font-weight: bold; font-size: 15px;',
+            this._width - 3 * height);
+        label.clutter_text.line_wrap = false;
+        label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        const [width, textHeight] = measure(bar);
+        label.set_position(Math.round((this._width - width) / 2), Math.round((height - textHeight) / 2));
+        const close = new St.Button({
+            accessible_name: 'Close',
+            style: 'color: #241f31; border-radius: 99px; background-color: rgba(36,31,49,0.08);',
+            width: height * 0.7,
+            height: height * 0.7,
+            x: this._width - height * 0.85,
+            y: height * 0.15,
+            child: new St.Icon({icon_name: 'window-close-symbolic', icon_size: 16}),
+        });
+        close.connect('clicked', onClosed);
+        this._actor.add_child(bar);
+        // Not inside the bar, which would take the click to be moved.
+        this._actor.add_child(close);
+        this._makeMovable(bar);
+    }
+
+    _makeMovable(bar) {
+        let start = null;
+        const stop = () => {
+            start?.grab.dismiss();
+            start = null;
+            return Clutter.EVENT_STOP;
+        };
+        bar.connect('button-press-event', (_bar, event) => {
+            stop();
+            const [x, y] = event.get_coords();
+            start = {dx: this._actor.x - x, dy: this._actor.y - y, grab: global.stage.grab(bar)};
+            return Clutter.EVENT_STOP;
+        });
+        bar.connect('motion-event', (_bar, event) => {
+            if (!start)
+                return Clutter.EVENT_PROPAGATE;
+            const [x, y] = event.get_coords();
+            // The bar stays reachable at every edge.
+            const limit = HEADER_HEIGHT * this._scale;
+            this._actor.set_position(
+                Math.round(Math.max(limit - this._width, Math.min(x + start.dx, global.stage.width - limit))),
+                Math.round(Math.max(Main.layoutManager.panelBox.height, Math.min(y + start.dy, global.stage.height - limit))));
+            return Clutter.EVENT_STOP;
+        });
+        bar.connect('button-release-event', stop);
+        bar.connect('destroy', stop);
+    }
+
+    draw(mark) {
+        check(mark);
+        if (this._sheet.get_n_children() >= MAX_DRAWINGS)
+            throw new Error('too many drawings');
+        const points = mark.points.map(([x, y]) => [x * this._width, y * this._height]);
+        if (mark.shape !== 'text')
+            this._sheet.add_child(sketch({...mark, points, isOnPaper: true, scale: this._scale}));
+        if (mark.label)
+            this._addLabel(mark, points);
+    }
+
+    _addLabel({shape, color, label: text}, points) {
+        const isOutline = ['circle', 'box', 'area'].includes(shape);
+        const {left, right, top, bottom} = boundsOf(points);
+        const gap = 8 * this._scale;
+        // A circle has less room for words than the box around it.
+        const room = (right - left) * (shape === 'box' ? 1 : 0.8) - 2 * gap;
+        // The style is in units that grow with the scale by themselves.
+        const size = Math.round(this._width / this._scale * 0.024);
+        // Keeps words readable where they cross a line.
+        const backing = 'background-color: rgba(255,253,247,0.85); border-radius: 4px; padding: 0 3px;';
+        const make = maxWidth => textLabel(text,
+            `color: ${css(color)}; font-weight: bold; font-size: ${size}px;${isOutline ? '' : backing}`, maxWidth);
+
+        let {label, measure} = make(isOutline ? Math.max(room, 1) : this._width * 0.35);
+        let [width, height] = measure(this._sheet);
+        const longestWord = Math.max(...text.split(/\s+/).map(word => word.length));
+        const isInside = isOutline && height <= (bottom - top) - gap && room >= longestWord * size * 0.6 * this._scale;
+        let [x, y] = [(left + right - width) / 2, (top + bottom - height) / 2];
+        if (isOutline && !isInside) {
+            label.destroy();
+            ({label, measure} = make(this._width * 0.35));
+            [width, height] = measure(this._sheet);
+            x = (left + right - width) / 2;
+            y = bottom + gap;
+            if (y + height > this._height)
+                y = top - gap - height;
+        } else if (!isOutline && shape !== 'text') {
+            // Beside the middle of the line: above a flat one, to the right of a steep one.
+            const middle = middleOf(pathOf(shape, points));
+            const isSteep = bottom - top > right - left;
+            [x, y] = isSteep
+                ? [middle[0] + gap * 1.5, middle[1] - height / 2]
+                : [middle[0] - width / 2, middle[1] - height - gap];
+        }
+        label.set_position(
+            Math.round(Math.max(gap, Math.min(x, this._width - width - gap))),
+            Math.round(Math.max(gap, Math.min(y, this._height - height - gap))));
+        fadeIn(label, 300);
+    }
+
+    destroy() {
+        this._actor.destroy();
+    }
+}

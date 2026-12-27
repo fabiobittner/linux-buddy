@@ -1,6 +1,6 @@
 //! Microphone and loudspeaker, through PipeWire's own `pw-cat` program.
 
-use std::process::Stdio;
+use std::{process::Stdio, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use async_trait::async_trait;
@@ -19,6 +19,12 @@ pub const RECORDING_RATE: u32 = 16_000;
 pub struct Sound {
     pub rate: u32,
     pub samples: Vec<i16>,
+}
+
+impl Sound {
+    pub fn length(&self) -> Duration {
+        Duration::from_secs_f64(self.samples.len() as f64 / f64::from(self.rate.max(1)))
+    }
 }
 
 #[async_trait]

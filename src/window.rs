@@ -1,6 +1,6 @@
 //! The window: setup on the first start, the text of the conversation, and the speech setting.
 
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use gtk::{gio, glib, prelude::*};
 use tokio::sync::mpsc;
@@ -30,6 +30,7 @@ pub struct Window {
     question: gtk::Label,
     answer: gtk::Label,
     problem: gtk::Label,
+    is_ready: Cell<bool>,
 }
 
 /// One line of the setup: what it is, how it stands, and what to press.
@@ -112,6 +113,7 @@ impl Window {
             question: text_label(""),
             answer: text_label(""),
             problem: alert_label(),
+            is_ready: Cell::new(false),
         });
         this.build();
         this
@@ -238,11 +240,12 @@ impl Window {
         if status.has_claude_key {
             self.claude.state.set_text("Saved in your keyring. Enter a new key to replace it.");
         }
-        self.phase.set_text(if status.is_ready {
-            "Ready"
-        } else {
-            "Please finish the setup below"
-        });
+        self.is_ready.set(status.is_ready);
+        self.phase.set_text(self.resting_text());
+    }
+
+    fn resting_text(&self) -> &'static str {
+        if self.is_ready.get() { "Ready" } else { "Please finish the setup below" }
     }
 
     fn show_event(&self, event: Event) {
@@ -254,7 +257,7 @@ impl Window {
                     }
                 }
                 self.phase.set_text(match phase {
-                    Phase::Idle => "Ready",
+                    Phase::Idle => self.resting_text(),
                     Phase::Listening => "Listening…",
                     Phase::Thinking => "Thinking…",
                     Phase::Speaking => "Speaking…",

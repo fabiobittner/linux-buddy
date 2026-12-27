@@ -9,6 +9,7 @@ pub mod audio;
 pub mod backend;
 pub mod config;
 pub mod desktop;
+pub mod drawing;
 pub mod reply;
 pub mod screen;
 pub mod secrets;

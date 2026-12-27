@@ -4,7 +4,7 @@ An on-screen helper for Linux: hold a key, ask out loud, hear the answer, and wa
 
 ## Status
 
-First version for GNOME on Wayland. It was tested in a simulated GNOME 51 session with a stand-in for Claude. Other desktops follow, see the [plan](docs/plan.md).
+For GNOME 48 to 51 on Wayland. Other desktops follow, see the [plan](docs/plan.md).
 
 ## Install on NixOS
 
@@ -31,6 +31,17 @@ Open "Linux Buddy" from the app overview and go through the window from top to b
 
 Then hold the key in any app, ask your question, and let go. You can close the window. The app keeps running until you run `linux-buddy quit` or log out.
 
+## Drawings
+
+Linux Buddy draws while it speaks:
+
+- **On your screen,** when you ask about something you see: "Which of these buttons do I need?" The marks disappear a few seconds after the answer.
+- **On a picture board,** when you ask how something works: "How does a heat pump work?" The picture builds up step by step and stays open. Drag it by its title, and close it with the ×, or with a short tap on the key you hold to ask. You can ask follow-up questions about it.
+
+## Update
+
+Get the new version, run `nix-env -f . -i` again, then log out and log in.
+
 ## Speech
 
 By default, listening and speaking happen on your computer and cost nothing. German and English were tested. The voice knows 31 languages, but Norwegian is not one of them.
@@ -48,7 +59,7 @@ With each question, the text of the question, the last six questions and answers
 | `linux-buddy --background` | Starts without a window, for example at login |
 | `linux-buddy ask "Where are the settings?"` | Asks in writing |
 | `linux-buddy listen toggle` | Starts or stops listening, for keys that your desktop manages itself |
-| `linux-buddy cancel` | Stops the current answer |
+| `linux-buddy cancel` | Stops the current answer and closes the picture board |
 | `linux-buddy quit` | Closes the app |
 
 `~/.config/linux-buddy/config.toml` also accepts `claude_model` (default `claude-sonnet-5-6`), `offline_voice` (0 to 9) and `shortcut`.

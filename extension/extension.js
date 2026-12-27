@@ -1,4 +1,5 @@
-// Draws the arrow of Linux Buddy. It is shown only while the app runs, and only the app may move it.
+// Draws the arrow of Linux Buddy, its marks on the screen and its picture board. They are shown only
+// while the app runs, and only the app may control them.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -6,6 +7,8 @@ import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+import {PictureBoard, ScreenMarks} from './drawing.js';
 
 const CLIENT_NAME = 'org.linuxbuddy.Core';
 const OBJECT_PATH = '/org/linuxbuddy/Overlay';
@@ -20,6 +23,16 @@ const INTERFACE = `
       <arg type="d" direction="in" name="y"/>
       <arg type="s" direction="in" name="label"/>
     </method>
+    <method name="OpenBoard"><arg type="s" direction="in" name="title"/></method>
+    <method name="CloseBoard"/>
+    <method name="Draw">
+      <arg type="i" direction="in" name="monitor"/>
+      <arg type="s" direction="in" name="shape"/>
+      <arg type="s" direction="in" name="color"/>
+      <arg type="b" direction="in" name="isFilled"/>
+      <arg type="a(dd)" direction="in" name="points"/>
+      <arg type="s" direction="in" name="label"/>
+    </method>
   </interface>
 </node>`;
 
@@ -27,7 +40,7 @@ const BUDDY_SIZE = 28;
 // Resting place, below and right of the pointer.
 const FOLLOW_OFFSET = 18;
 const MAX_LABEL_LENGTH = 60;
-// How long the arrow stays on its target after the answer has been read.
+// How long the arrow and the marks stay after the answer has been read.
 const LINGER_SECONDS = 4;
 
 // Each phase differs in colour and in shape, so it can be told apart without seeing colours.
@@ -37,6 +50,13 @@ const PHASES = {
     thinking: {color: [0.10, 0.37, 0.84], ring: true, pulse: true},
     speaking: {color: [0.10, 0.37, 0.84], ring: true, pulse: false},
 };
+
+// Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
+const VERSION = 2;
+// Stands for the picture board where a monitor is expected.
+const BOARD = -1;
+
+const shorten = text => [...text].slice(0, MAX_LABEL_LENGTH).join('');
 
 export default class LinuxBuddyExtension extends Extension {
     enable() {
@@ -64,6 +84,12 @@ export default class LinuxBuddyExtension extends Extension {
         for (const actor of [this._bubble, this._buddy])
             Main.uiGroup.add_child(actor);
 
+        this._marks = new ScreenMarks(this._scale);
+        this._board = null;
+        // Whether the current answer uses the board, and whether the user closed it meanwhile.
+        this._isBoardInUse = false;
+        this._isBoardUnwanted = false;
+
         // Fires only when the pointer moves, so an idle desktop costs nothing.
         this._cursorTracker = global.backend.get_cursor_tracker();
         // Versions that stop tracking an unwatched pointer have these methods.
@@ -85,6 +111,9 @@ export default class LinuxBuddyExtension extends Extension {
         this._cursorTracker.disconnect(this._cursorSignal);
         this._cursorTracker.untrack_position?.();
         this._cursorTracker = null;
+        this._closeBoard();
+        this._marks.destroy();
+        this._marks = null;
         this._buddy.destroy();
         this._bubble.destroy();
         this._buddy = null;
@@ -101,6 +130,8 @@ export default class LinuxBuddyExtension extends Extension {
 
     _clientVanished() {
         this._client = null;
+        this._closeBoard();
+        this._marks?.clear();
         this._returnToPointer();
         this._buddy?.hide();
     }
@@ -109,6 +140,7 @@ export default class LinuxBuddyExtension extends Extension {
 
     GetStateAsync(_params, invocation) {
         this._answer(invocation, () => new GLib.Variant('(s)', [JSON.stringify({
+            version: VERSION,
             pointerMonitor: global.display.get_current_monitor(),
             monitors: Main.layoutManager.monitors.map(m => ({
                 index: m.index, x: m.x, y: m.y, width: m.width, height: m.height,
@@ -121,10 +153,14 @@ export default class LinuxBuddyExtension extends Extension {
             if (!Object.hasOwn(PHASES, phase))
                 throw new Error('unknown phase');
             this._setPhase(phase);
-            if (phase === 'listening')
+            if (phase === 'listening' || phase === 'thinking') {
+                this._isBoardInUse = false;
+                this._isBoardUnwanted = false;
+                this._marks.clear();
                 this._returnToPointer();
-            else if (phase === 'idle' && this._isPointing)
+            } else if (phase === 'idle' && (this._isPointing || !this._marks.isEmpty)) {
                 this._returnLater();
+            }
         });
     }
 
@@ -140,8 +176,62 @@ export default class LinuxBuddyExtension extends Extension {
                 x: monitor.x + x * (monitor.width - 1),
                 y: monitor.y + y * (monitor.height - 1),
             };
-            this._fly(target, () => this._showBubble([...label].slice(0, MAX_LABEL_LENGTH).join(''), monitor));
+            this._closeOldBoard();
+            this._fly(target, () => this._showBubble(shorten(label), monitor));
         });
+    }
+
+    OpenBoardAsync([title], invocation) {
+        this._answer(invocation, () => {
+            if (!this._isBoardUnwanted)
+                this._openBoard(shorten(title));
+        });
+    }
+
+    CloseBoardAsync(_params, invocation) {
+        this._answer(invocation, () => this._closeBoard());
+    }
+
+    // x and y of each point run from 0 to 1 across the monitor, or across the board.
+    DrawAsync([index, shape, color, isFilled, points, label], invocation) {
+        this._answer(invocation, () => {
+            const mark = {shape, color, isFilled, points, label: shorten(label)};
+            if (index !== BOARD) {
+                const monitor = Main.layoutManager.monitors[index];
+                if (!monitor)
+                    throw new Error('unknown monitor');
+                this._closeOldBoard();
+                this._marks.draw(monitor, mark);
+            } else if (!this._isBoardUnwanted) {
+                if (!this._board)
+                    this._openBoard('');
+                this._isBoardInUse = true;
+                this._board.draw(mark);
+            }
+        });
+    }
+
+    _openBoard(title) {
+        this._closeBoard();
+        this._isBoardInUse = true;
+        const monitor = Main.layoutManager.currentMonitor;
+        const [pointerX] = global.get_pointer();
+        this._board = new PictureBoard(title, monitor, pointerX, this._scale, () => {
+            // Closed by hand, so the rest of this answer must not open it again.
+            this._isBoardUnwanted = true;
+            this._closeBoard();
+        });
+    }
+
+    // The picture of an earlier answer must not cover what this answer shows.
+    _closeOldBoard() {
+        if (!this._isBoardInUse)
+            this._closeBoard();
+    }
+
+    _closeBoard() {
+        this._board?.destroy();
+        this._board = null;
     }
 
     _answer(invocation, action) {
@@ -241,6 +331,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._cancelReturn();
         this._returnTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, LINGER_SECONDS, () => {
             this._returnTimer = 0;
+            this._marks.fadeOut();
             this._returnToPointer();
             return GLib.SOURCE_REMOVE;
         });
