@@ -20,6 +20,7 @@ use tokio::sync::mpsc;
 use zbus::{Connection, OwnedVariant, proxy};
 
 use super::{Desktop, Phase};
+use crate::look::Look;
 use crate::{
     APP_ID,
     drawing::{Drawing, Surface},
@@ -30,7 +31,7 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 3;
+const OVERLAY_VERSION: u32 = 4;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
@@ -47,6 +48,7 @@ const CHANGE_KEYS_BY_HAND: &str =
 trait Overlay {
     fn get_state(&self) -> zbus::Result<String>;
     fn set_phase(&self, phase: &str) -> zbus::Result<()>;
+    fn set_look(&self, color: &str, size: f64, shape: &str) -> zbus::Result<()>;
     fn open_board(&self, title: &str) -> zbus::Result<()>;
     fn close_board(&self) -> zbus::Result<()>;
     fn caption(&self, text: &str) -> zbus::Result<()>;
@@ -195,6 +197,13 @@ impl Gnome {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         anyhow::bail!("The Linux Buddy extension did not start. Please log out and log in again.")
+    }
+
+    pub async fn set_look(&self, look: &Look) -> Result<()> {
+        self.overlay
+            .set_look(&look.color, look.size, look.shape.name())
+            .await
+            .context("could not change the look of the arrow")
     }
 
     /// Whether the user has already allowed screenshots. Never asks.

@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::look::Look;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +33,13 @@ pub struct Config {
     pub dictation_shortcut: String,
     /// Shows each sentence on the screen while it is read out.
     pub captions: bool,
+    /// Two-letter code. Without it, answers come in the language of the question.
+    pub answer_language: Option<String>,
+    /// Dollars. Linux Buddy stops asking Claude once the estimated cost of a month reaches this.
+    pub monthly_limit: Option<f64>,
+    /// Keeps past questions and answers on this computer.
+    pub history: bool,
+    pub look: Look,
 }
 
 impl Default for Config {
@@ -45,6 +53,10 @@ impl Default for Config {
             shortcut: "CTRL+ALT+space".into(),
             dictation_shortcut: "CTRL+ALT+v".into(),
             captions: true,
+            answer_language: None,
+            monthly_limit: None,
+            history: true,
+            look: Look::default(),
         }
     }
 }

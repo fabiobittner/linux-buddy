@@ -1,5 +1,7 @@
 //! Answers a question about the screen. [`AnswerEngine`] keeps the provider replaceable.
 
+use std::sync::Arc;
+
 use anthropic::{
     ApiErrorKind, CallError, Client,
     types::messages::{
@@ -13,11 +15,12 @@ use tokio::sync::mpsc;
 
 use crate::{
     screen::Screen,
-    usage::{Meter, Spent},
+    usage::{Budget, Meter, Spent, today},
 };
 
 /// Room for thinking and a spoken answer. Billing counts only what is used.
 const MAX_TOKENS: i64 = 16_000;
+const MAX_PROBLEM_CHARS: usize = 200;
 
 const SYSTEM_PROMPT: &str = "\
 You help someone use their Linux computer. They hold a key, ask a question out loud, and you see \
@@ -95,6 +98,11 @@ pub enum AnswerError {
          You can add credit at platform.claude.com."
     )]
     OutOfCredit,
+    #[error(
+        "Your monthly limit is used up, so I did not ask Claude. You can raise the limit on the \
+         Usage page of the Linux Buddy window."
+    )]
+    OverLimit,
     #[error("Claude has too many requests right now. Please try again in a moment.")]
     Busy,
     #[error("I could not reach Claude. Please check your internet connection.")]
@@ -124,11 +132,42 @@ pub struct Claude {
     model: String,
     /// Gets what each answer used.
     reports: Option<mpsc::UnboundedSender<Spent>>,
+    budget: Arc<Budget>,
+    system: String,
 }
 
 impl Claude {
     pub fn new(client: Client, model: impl Into<String>) -> Self {
-        Self { client, model: model.into(), reports: None }
+        Self {
+            client,
+            model: model.into(),
+            reports: None,
+            budget: Arc::default(),
+            system: SYSTEM_PROMPT.to_owned(),
+        }
+    }
+
+    /// Refuses to ask once this budget is used up.
+    pub fn within(mut self, budget: Arc<Budget>) -> Self {
+        self.budget = budget;
+        self
+    }
+
+    /// Answers in one language, given as an English name, instead of the language of the question.
+    pub fn always_in(mut self, language: &str) -> Self {
+        self.system = format!(
+            "{SYSTEM_PROMPT}\n\nThe user has set the language of the answers: always answer in \
+             {language}, even if the question is in another language."
+        );
+        self
+    }
+
+    /// Finds out whether the key and the model work. This is free.
+    pub async fn check(&self) -> Result<(), AnswerError> {
+        match self.client.models().retrieve(self.model.as_str()).await {
+            Ok(_) => Ok(()),
+            Err(error) => Err(explain(&error)),
+        }
     }
 
     pub fn reporting_to(mut self, reports: mpsc::UnboundedSender<Spent>) -> Self {
@@ -170,7 +209,7 @@ impl Claude {
 
         // Low effort: a spoken answer should start quickly.
         MessageCreateParams::new(self.model.as_str(), messages, MAX_TOKENS)
-            .system(SYSTEM_PROMPT)
+            .system(self.system.as_str())
             .output_config(OutputConfig::new().effort(EffortLevel::Low))
     }
 }
@@ -189,6 +228,9 @@ impl AnswerEngine for Claude {
         history: &[Exchange],
         text: mpsc::Sender<String>,
     ) -> Result<(), AnswerError> {
+        if self.budget.is_used_up(&today()) {
+            return Err(AnswerError::OverLimit);
+        }
         let request = self.request(question, screens, history);
         let mut stream = self
             .client
@@ -244,7 +286,11 @@ fn explain_api(kind: ApiErrorKind, message: &str) -> AnswerError {
             AnswerError::OutOfCredit
         }
         ApiErrorKind::RateLimit => AnswerError::Busy,
-        _ => AnswerError::Other(message.to_owned()),
+        _ => {
+            // Some servers in between answer with a whole web page.
+            let line = message.lines().next().unwrap_or_default();
+            AnswerError::Other(line.chars().take(MAX_PROBLEM_CHARS).collect())
+        }
     }
 }
 
@@ -341,6 +387,26 @@ mod tests {
         claude.answer("Where?", &[screen()], &[], sender).await.unwrap();
         let expected = Spent { model: "claude-sonnet-5-6".into(), input: 1, output: 5 };
         assert_eq!(spent.recv().await, Some(expected));
+    }
+
+    #[tokio::test]
+    async fn asks_nothing_once_the_limit_is_reached() {
+        let mock = MockHttpClient::new();
+        let budget = Arc::new(Budget::default());
+        budget.update(&today(), 2.0, Some(1.0));
+        let (sender, _receiver) = mpsc::channel(64);
+        let result = claude(&mock).within(budget).answer("Where?", &[], &[], sender).await;
+        assert!(matches!(result, Err(AnswerError::OverLimit)));
+    }
+
+    #[tokio::test]
+    async fn can_be_told_a_language() {
+        let mock = MockHttpClient::new();
+        reply(&mock, &["ok"], "end_turn");
+        let (sender, _receiver) = mpsc::channel(64);
+        claude(&mock).always_in("German").answer("Where?", &[], &[], sender).await.unwrap();
+        let body = mock.last_request().json();
+        assert!(body["system"].to_string().contains("always answer in German"));
     }
 
     #[tokio::test]

@@ -34,7 +34,7 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(300);
 const SETTLE_TIME: Duration = Duration::from_millis(1_200);
 const MAX_SUGGESTIONS: usize = 3;
 /// Tells Claude why it is asked again.
-const STEP_DONE: &str = "[The user clicked where the arrow pointed. This is the screen now.]";
+pub const STEP_DONE: &str = "[The user clicked where the arrow pointed. This is the screen now.]";
 /// While a key is held, GNOME reports it as pressed again every few milliseconds.
 const KEY_REPEAT: Duration = Duration::from_millis(200);
 /// Older questions are forgotten, which keeps the cost of each question flat.
@@ -77,6 +77,8 @@ pub enum Event {
     /// One more sentence of the answer.
     Said(String),
     Suggestions(Vec<String>),
+    /// A finished answer with its tags, for the history.
+    Answered(Exchange),
     Problem(String),
 }
 
@@ -314,6 +316,7 @@ impl Session {
 
     async fn finish_answer(&mut self, answer: Answer) -> Result<()> {
         let Answer { exchange, has_next_step, suggestions } = answer;
+        send(&self.events, Event::Answered(exchange.clone())).await;
         self.history.push_back(exchange);
         // A guide keeps its beginning, where the user said what they want.
         while self.history.len() > REMEMBERED_EXCHANGES + self.steps {
@@ -949,7 +952,10 @@ mod tests {
         let mut rig = Rig::start(world).await;
         rig.send(Command::Ask("What is that?".into())).await;
         rig.until_idle().await;
-        let offered = rig.events.recv().await.unwrap();
+        let mut offered = rig.events.recv().await.unwrap();
+        while !matches!(offered, Event::Suggestions(_)) {
+            offered = rig.events.recv().await.unwrap();
+        }
         assert_eq!(offered, Event::Suggestions(["A", "B", "C"].map(String::from).to_vec()));
         let log = rig.world.log();
         assert!(log.contains(&"caption That is the file manager.".to_owned()));

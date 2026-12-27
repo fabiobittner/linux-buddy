@@ -2,29 +2,44 @@
 
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use tokio::sync::mpsc;
 
 use crate::{
-    answer::Claude,
+    answer::{Claude, Exchange},
     audio::{AudioDevice, PipeWire},
     autostart::{self, autostart_file},
+    checks::{Check, check_microphone},
     config::{Config, SpeechMode, config_file, data_dir},
     desktop::{
         Desktop,
         gnome::{Gnome, Keys, Shortcuts},
     },
+    drawing::Cue,
+    history::{Entry, History, history_file, now},
+    look::Look,
     secrets::{self, Service},
-    session::{Command, Event, Parts, Session},
+    session::{Command, Event, Parts, STEP_DONE, Session},
     speech::{
         SpeechToText, TextToSpeech,
         cloud::{AssemblyAi, ElevenLabs},
         models,
         offline::{Parakeet, Supertonic},
     },
-    usage::{Spent, Summary, UsageLog, today, usage_file},
+    usage::{Budget, Spent, Summary, UsageLog, is_getting_close, today, usage_file},
 };
 
+/// Languages to choose from for the answers. The code is stored in the settings.
+pub const LANGUAGES: [(&str, &str); 8] = [
+    ("en", "English"),
+    ("de", "German"),
+    ("fr", "French"),
+    ("it", "Italian"),
+    ("es", "Spanish"),
+    ("pt", "Portuguese"),
+    ("nl", "Dutch"),
+    ("pl", "Polish"),
+];
 const VOICE_SAMPLE: &str = "Hello, this is how I sound now.";
 
 /// What the window asks for.
@@ -37,6 +52,11 @@ pub enum Request {
     Change(Change),
     StartAtLogin(bool),
     ShowUsage,
+    ShowPicture(u64),
+    DeleteEntry(u64),
+    ClearHistory,
+    RunChecks,
+    OpenSoundSettings,
     Conversation(Command),
 }
 
@@ -48,6 +68,10 @@ pub enum Change {
     Model(String),
     Voice(u8),
     Speed(f32),
+    AnswerLanguage(Option<String>),
+    MonthlyLimit(Option<f64>),
+    History(bool),
+    Look(Look),
 }
 
 impl Change {
@@ -58,12 +82,11 @@ impl Change {
             Self::Model(model) => config.claude_model = model,
             Self::Voice(voice) => config.offline_voice = voice,
             Self::Speed(speed) => config.speaking_speed = speed,
+            Self::AnswerLanguage(language) => config.answer_language = language,
+            Self::MonthlyLimit(limit) => config.monthly_limit = limit,
+            Self::History(is_on) => config.history = is_on,
+            Self::Look(look) => config.look = look,
         }
-    }
-
-    /// Whether the user wants to hear what they picked.
-    fn is_audible(&self) -> bool {
-        matches!(self, Self::Voice(_) | Self::Speed(_))
     }
 }
 
@@ -76,6 +99,12 @@ pub enum Update {
     ScreenshotsAllowed,
     Shortcuts(Keys),
     Usage(Summary),
+    /// The oldest entry comes first.
+    History(Vec<Entry>),
+    /// `None` means that it works.
+    Checked(Check, Option<String>),
+    /// Something to know that is not a problem yet.
+    Notice(String),
     Conversation(Event),
     Problem(String),
 }
@@ -106,12 +135,15 @@ struct Backend {
     engines: Option<Engines>,
     usage: UsageLog,
     reports: mpsc::UnboundedSender<Spent>,
+    budget: Arc<Budget>,
+    history: History,
 }
 
 /// Runs until the window drops its end of `requests`.
 pub async fn run(mut requests: mpsc::Receiver<Request>, updates: async_channel::Sender<Update>) {
     let (reports, mut spent) = mpsc::unbounded_channel();
-    let mut backend = match Backend::start(updates.clone(), reports).await {
+    let (answers, mut answered) = mpsc::unbounded_channel();
+    let mut backend = match Backend::start(updates.clone(), reports, answers).await {
         Ok(backend) => backend,
         Err(error) => {
             tracing::error!("{error:#}");
@@ -126,6 +158,7 @@ pub async fn run(mut requests: mpsc::Receiver<Request>, updates: async_channel::
                 None => break,
             },
             Some(spent) = spent.recv() => backend.count(&spent).await,
+            Some(exchange) = answered.recv() => backend.remember(exchange).await,
         };
         if let Err(error) = result {
             tracing::warn!("{error:#}");
@@ -144,6 +177,7 @@ impl Backend {
     async fn start(
         updates: async_channel::Sender<Update>,
         reports: mpsc::UnboundedSender<Spent>,
+        answers: mpsc::UnboundedSender<Exchange>,
     ) -> Result<Self> {
         let config = Config::load(&config_file())?;
         let gnome = Arc::new(
@@ -155,6 +189,12 @@ impl Backend {
         let forward = updates.clone();
         tokio::spawn(async move {
             while let Some(event) = events_out.recv().await {
+                if let Event::Answered(exchange) = event {
+                    if answers.send(exchange).is_err() {
+                        break;
+                    }
+                    continue;
+                }
                 report(&forward, Update::Conversation(event)).await;
             }
         });
@@ -168,10 +208,16 @@ impl Backend {
             engines: None,
             usage: UsageLog::load(&usage_file()),
             reports,
+            budget: Arc::default(),
+            history: History::load(history_file()),
         };
         backend.show_usage().await;
+        backend.show_history().await;
         if let Err(error) = backend.gnome.start_overlay().await {
             report(&backend.updates, Update::Problem(format!("{error:#}"))).await;
+        }
+        if let Err(error) = backend.gnome.set_look(&backend.config.look).await {
+            tracing::warn!("{error:#}");
         }
         if let Err(error) = backend.gnome.listen_for_suggestions(backend.session.clone()).await {
             tracing::warn!("suggestions can't be clicked: {error:#}");
@@ -215,15 +261,25 @@ impl Backend {
             },
             Request::Change(change) => {
                 let mut config = self.config.clone();
-                let is_audible = change.is_audible();
-                change.apply(&mut config);
+                change.clone().apply(&mut config);
                 if config == self.config {
                     return Ok(());
                 }
                 config.save(&config_file())?;
                 self.config = config;
-                self.refresh().await?;
-                if is_audible { self.play_sample().await } else { Ok(()) }
+                match change {
+                    Change::Look(look) => self.gnome.set_look(&look).await,
+                    Change::MonthlyLimit(_) => {
+                        self.show_usage().await;
+                        Ok(())
+                    }
+                    Change::History(_) => Ok(()),
+                    Change::Voice(_) | Change::Speed(_) => {
+                        self.refresh().await?;
+                        self.play_sample().await
+                    }
+                    _ => self.refresh().await,
+                }
             }
             Request::StartAtLogin(is_on) => {
                 autostart::set(&autostart_file(), is_on)?;
@@ -233,6 +289,28 @@ impl Backend {
                 self.show_usage().await;
                 Ok(())
             }
+            Request::ShowPicture(id) => self.show_picture(id).await,
+            Request::DeleteEntry(id) => {
+                self.history.delete(id)?;
+                self.show_history().await;
+                Ok(())
+            }
+            Request::ClearHistory => {
+                self.history.clear()?;
+                self.show_history().await;
+                Ok(())
+            }
+            Request::RunChecks => {
+                self.run_checks().await;
+                Ok(())
+            }
+            Request::OpenSoundSettings => {
+                tokio::process::Command::new("gnome-control-center")
+                    .arg("sound")
+                    .spawn()
+                    .context("Please open the sound page in the GNOME settings.")?;
+                Ok(())
+            }
             Request::Conversation(command) => {
                 self.session.send(command).await.ok().context("the conversation stopped")
             }
@@ -240,13 +318,84 @@ impl Backend {
     }
 
     async fn count(&mut self, spent: &Spent) -> Result<()> {
-        self.usage.add(&today(), spent);
+        let day = today();
+        let before = self.usage.summary(&day).month.dollars;
+        self.usage.add(&day, spent);
         self.show_usage().await;
+        let after = self.usage.summary(&day).month.dollars;
+        let limit = self.config.monthly_limit;
+        if is_getting_close(before, after, limit) {
+            let limit = limit.unwrap_or_default();
+            let notice = format!("You have used about ${after:.2} of your ${limit:.2} this month.");
+            report(&self.updates, Update::Notice(notice)).await;
+        }
         self.usage.save(&usage_file())
     }
 
     async fn show_usage(&self) {
-        report(&self.updates, Update::Usage(self.usage.summary(&today()))).await;
+        let day = today();
+        let summary = self.usage.summary(&day);
+        self.budget.update(&day, summary.month.dollars, self.config.monthly_limit);
+        report(&self.updates, Update::Usage(summary)).await;
+    }
+
+    async fn remember(&mut self, mut exchange: Exchange) -> Result<()> {
+        if !self.config.history {
+            return Ok(());
+        }
+        if exchange.question == STEP_DONE {
+            "Next step".clone_into(&mut exchange.question);
+        }
+        self.history.add(exchange, now())?;
+        self.show_history().await;
+        Ok(())
+    }
+
+    async fn show_history(&self) {
+        report(&self.updates, Update::History(self.history.entries().to_vec())).await;
+    }
+
+    async fn show_picture(&self, id: u64) -> Result<()> {
+        let entry = self.history.find(id).context("this answer was deleted")?;
+        for cue in entry.picture() {
+            match cue {
+                Cue::Board(title) => self.gnome.open_board(&title).await?,
+                Cue::Draw(drawing) => self.gnome.draw(&drawing).await?,
+                Cue::Point(_) => (),
+            }
+        }
+        Ok(())
+    }
+
+    async fn run_checks(&self) {
+        for check in Check::ALL {
+            let result = match check {
+                Check::Extension => self.gnome.start_overlay().await,
+                Check::Microphone => check_microphone().await,
+                Check::Screenshots => self.check_screenshots().await,
+                Check::Speech => self.check_speech(),
+                Check::Claude => self.check_claude().await,
+            };
+            let problem = result.err().map(|error| format!("{error:#}"));
+            report(&self.updates, Update::Checked(check, problem)).await;
+        }
+    }
+
+    async fn check_screenshots(&self) -> Result<()> {
+        ensure!(self.gnome.may_take_screenshots().await, "GNOME does not allow them yet.");
+        Ok(())
+    }
+
+    fn check_speech(&self) -> Result<()> {
+        ensure!(self.engines.is_some(), "The speech models or keys are missing.");
+        Ok(())
+    }
+
+    async fn check_claude(&self) -> Result<()> {
+        let key = secrets::load(Service::Claude).await?.context("There is no API key yet.")?;
+        ensure!(!self.budget.is_used_up(&today()), "Your monthly limit is used up.");
+        Claude::with_key(&key, self.config.claude_model.as_str())?.check().await?;
+        Ok(())
     }
 
     /// Lets the user hear the voice that they picked.
@@ -300,14 +449,18 @@ impl Backend {
             return Ok(());
         }
         let (ears, voice) = self.engines().await?;
+        let mut brain = Claude::with_key(&key, self.config.claude_model.as_str())?
+            .reporting_to(self.reports.clone())
+            .within(Arc::clone(&self.budget));
+        let language = self.config.answer_language.as_deref();
+        if let Some((_, name)) = LANGUAGES.iter().find(|(code, _)| Some(*code) == language) {
+            brain = brain.always_in(name);
+        }
         let parts = Parts {
             desktop: Arc::clone(&self.gnome) as Arc<dyn Desktop>,
             audio: Arc::new(PipeWire),
             ears,
-            brain: Arc::new(
-                Claude::with_key(&key, self.config.claude_model.as_str())?
-                    .reporting_to(self.reports.clone()),
-            ),
+            brain: Arc::new(brain),
             voice,
             has_captions: self.config.captions,
         };

@@ -10,6 +10,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {PictureBoard, ScreenMarks} from './drawing.js';
 import {insertText, stop as stopInserting} from './insert.js';
+import {drawRing, drawShape, getLook, setLook} from './look.js';
 import {Subtitles} from './subtitles.js';
 
 const CLIENT_NAME = 'org.linuxbuddy.Core';
@@ -24,6 +25,11 @@ const INTERFACE = `
       <arg type="d" direction="in" name="x"/>
       <arg type="d" direction="in" name="y"/>
       <arg type="s" direction="in" name="label"/>
+    </method>
+    <method name="SetLook">
+      <arg type="s" direction="in" name="color"/>
+      <arg type="d" direction="in" name="size"/>
+      <arg type="s" direction="in" name="shape"/>
     </method>
     <method name="OpenBoard"><arg type="s" direction="in" name="title"/></method>
     <method name="CloseBoard"/>
@@ -56,18 +62,19 @@ const SUGGESTIONS_SECONDS = 15;
 const TARGET_RADIUS = 160;
 const CLICK_CHECK_MS = 30;
 
-// Each phase differs in colour and in shape, so it can be told apart without seeing colours.
+// Each phase differs in more than its colour, so it can be told apart without seeing colours. Phases
+// without a colour use the one that the user picked.
 const PHASES = {
-    idle: {color: [0.10, 0.37, 0.84], ring: false, pulse: false},
+    idle: {color: null, ring: false, pulse: false},
     listening: {color: [0.75, 0.11, 0.16], ring: true, pulse: false},
-    thinking: {color: [0.10, 0.37, 0.84], ring: true, pulse: true},
-    speaking: {color: [0.10, 0.37, 0.84], ring: true, pulse: false},
-    waiting: {color: [0.10, 0.37, 0.84], ring: false, pulse: true},
+    thinking: {color: null, ring: true, pulse: true},
+    speaking: {color: null, ring: true, pulse: false},
+    waiting: {color: null, ring: false, pulse: true},
     dictating: {color: [0.10, 0.42, 0.20], ring: true, pulse: false},
 };
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 3;
+const VERSION = 4;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -82,19 +89,10 @@ export default class LinuxBuddyExtension extends Extension {
         this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
 
         // reactive: false lets clicks fall through to the app below.
-        this._buddy = new St.DrawingArea({
-            reactive: false,
-            visible: false,
-            width: BUDDY_SIZE * this._scale,
-            height: BUDDY_SIZE * this._scale,
-        });
+        this._buddy = new St.DrawingArea({reactive: false, visible: false});
         this._buddy.connect('repaint', area => this._draw(area));
-        // White on this blue has a contrast of 5.8 to 1.
-        this._bubble = new St.Label({
-            reactive: false,
-            visible: false,
-            style: 'background-color: #1a5fd6; color: white; border-radius: 10px; padding: 6px 10px; font-weight: bold;',
-        });
+        this._bubble = new St.Label({reactive: false, visible: false});
+        this._applyLook();
         // Added straight to uiGroup: it stays above windows and full-screen apps.
         for (const actor of [this._bubble, this._buddy])
             Main.uiGroup.add_child(actor);
@@ -182,9 +180,19 @@ export default class LinuxBuddyExtension extends Extension {
                 this._marks.clear();
                 this._subtitles.clear();
                 this._returnToPointer();
-            } else if (phase === 'idle' && (this._isPointing || !this._marks.isEmpty || !this._subtitles.isEmpty)) {
-                this._returnLater();
+            } else if (phase === 'idle') {
+                // The answer is over, so a picture from the history may open again.
+                this._isBoardUnwanted = false;
+                if ( this._isPointing || !this._marks.isEmpty || !this._subtitles.isEmpty)
+                    this._returnLater();
             }
+        });
+    }
+
+    SetLookAsync([color, size, shape], invocation) {
+        this._answer(invocation, () => {
+            setLook(color, size, shape);
+            this._applyLook();
         });
     }
 
@@ -340,27 +348,21 @@ export default class LinuxBuddyExtension extends Extension {
 
     _draw(area) {
         const cr = area.get_context();
-        const [w, h] = area.get_surface_size();
+        const [width] = area.get_surface_size();
         const {color, ring} = PHASES[this._phase];
-        // The tip sits exactly at the top left corner of the actor.
-        cr.moveTo(0, 0);
-        cr.lineTo(w * 0.80, h * 0.36);
-        cr.lineTo(w * 0.36, h * 0.80);
-        cr.closePath();
-        cr.setSourceRGBA(...color, 1);
-        cr.fillPreserve();
-        // A white edge keeps the arrow visible on a background of the same colour.
-        cr.setSourceRGBA(1, 1, 1, 0.9);
-        cr.setLineWidth(w * 0.05);
-        cr.stroke();
-        if (ring) {
-            cr.arc(w * 0.76, h * 0.76, w * 0.17, 0, 2 * Math.PI);
-            cr.setSourceRGBA(...color, 1);
-            cr.fillPreserve();
-            cr.setSourceRGBA(1, 1, 1, 0.9);
-            cr.stroke();
-        }
+        const rgb = color ?? getLook().rgb;
+        drawShape(cr, width, rgb);
+        if (ring)
+            drawRing(cr, width, rgb);
         cr.$dispose();
+    }
+
+    _applyLook() {
+        const {color, size, textColor} = getLook();
+        const pixels = Math.round(BUDDY_SIZE * size * this._scale);
+        this._buddy.set_size(pixels, pixels);
+        this._buddy.queue_repaint();
+        this._bubble.style = `background-color: ${color}; color: ${textColor}; border-radius: 10px; padding: 6px 10px; font-weight: bold;`;
     }
 
     _showBubble(label, monitor) {
@@ -370,7 +372,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._bubble.show();
         const [, width] = this._bubble.get_preferred_width(-1);
         const [, height] = this._bubble.get_preferred_height(-1);
-        const gap = BUDDY_SIZE * this._scale;
+        const gap = BUDDY_SIZE * getLook().size * this._scale;
         // Keep the bubble on the same monitor as the target.
         const maxX = monitor.x + monitor.width - width;
         const maxY = monitor.y + monitor.height - height;

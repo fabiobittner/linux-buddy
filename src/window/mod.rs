@@ -1,14 +1,19 @@
-//! The window: the conversation with the remaining setup, the usage, and the settings.
+//! The window: the conversation with the remaining setup, the history, the usage, and the settings.
+
+mod checks;
+mod history;
 
 use std::{cell::Cell, rc::Rc};
 
-use gtk::{gio, glib, prelude::*};
+use gtk::{gdk, gio, glib, prelude::*};
 use tokio::sync::mpsc;
 
+use self::{checks::ChecksPart, history::HistoryPage};
 use crate::{
-    backend::{Change, Request, Status, Update},
+    backend::{Change, LANGUAGES, Request, Status, Update},
     config::SpeechMode,
     desktop::{Phase, gnome::Keys},
+    look::{CursorShape, Look},
     secrets::Service,
     session::{Command, Event},
     usage::{Period, Summary},
@@ -25,6 +30,10 @@ const MODELS: [(&str, &str); 3] = [
 const VOICES: u8 = 10;
 const SPEEDS: [(f32, &str); 4] =
     [(0.85, "Slower"), (1.0, "Normal"), (1.15, "Faster"), (1.3, "Much faster")];
+const SIZES: [(f64, &str); 5] =
+    [(0.75, "Small"), (1.0, "Normal"), (1.5, "Large"), (2.0, "Very large"), (3.0, "Huge")];
+/// The highest monthly limit in dollars that can be set in the window.
+const MAX_LIMIT: f64 = 1_000.0;
 const BILLING: &str = "https://platform.claude.com/spending/billing";
 
 pub struct Window {
@@ -33,8 +42,11 @@ pub struct Window {
     conversation: Conversation,
     setup: Setup,
     keys: [gtk::Label; 4],
+    history: HistoryPage,
     usage: UsagePage,
     settings: Rc<Settings>,
+    checks: ChecksPart,
+    claude_key: gtk::Box,
     is_ready: Cell<bool>,
 }
 
@@ -64,6 +76,9 @@ struct UsagePage {
     month: gtk::Label,
     total: gtk::Label,
     is_incomplete: gtk::Label,
+    limit_state: gtk::Label,
+    limit: Cell<Option<f64>>,
+    month_dollars: Cell<f64>,
 }
 
 struct Settings {
@@ -72,6 +87,12 @@ struct Settings {
     model_names: gtk::StringList,
     captions: gtk::Switch,
     login: gtk::Switch,
+    history: gtk::Switch,
+    language: gtk::DropDown,
+    limit: gtk::SpinButton,
+    color: gtk::ColorDialogButton,
+    size: gtk::DropDown,
+    shape: gtk::DropDown,
     speech: gtk::DropDown,
     voice: gtk::DropDown,
     speed: gtk::DropDown,
@@ -333,16 +354,28 @@ impl UsagePage {
         );
         is_incomplete.set_visible(false);
         let value = || text_label("Nothing yet");
-        Self { today: value(), month: value(), total: value(), is_incomplete }
+        Self {
+            today: value(),
+            month: value(),
+            total: value(),
+            is_incomplete,
+            limit_state: text_label(""),
+            limit: Cell::new(None),
+            month_dollars: Cell::new(0.0),
+        }
     }
 
-    fn widget(&self) -> gtk::ScrolledWindow {
+    fn widget(&self, limit: &gtk::SpinButton) -> gtk::ScrolledWindow {
         let facts = vertical(SPACING);
         facts.append(&heading("Answers from Claude"));
         facts.append(&fact("Today", &self.today));
         facts.append(&fact("This month", &self.month));
-        facts.append(&fact("Since version 0.3", &self.total));
+        facts.append(&fact("In total", &self.total));
         facts.append(&self.is_incomplete);
+        let budget = vertical(SPACING);
+        budget.append(&heading("Monthly limit"));
+        budget.append(&setting("_Stop asking Claude after (dollars, 0 means no limit)", limit));
+        budget.append(&self.limit_state);
         let note = text_label(
             "The cost is an estimate from Anthropic's list prices of December 2026, before taxes. \
              Dictation and offline speech cost nothing. AssemblyAI and ElevenLabs bill you \
@@ -350,7 +383,7 @@ impl UsagePage {
         );
         let link = gtk::LinkButton::with_label(BILLING, "See your exact bill and credit");
         link.set_halign(gtk::Align::Start);
-        scrolled(&[facts.upcast_ref(), note.upcast_ref(), link.upcast_ref()])
+        scrolled(&[facts.upcast_ref(), budget.upcast_ref(), note.upcast_ref(), link.upcast_ref()])
     }
 
     fn show(&self, summary: &Summary) {
@@ -358,6 +391,23 @@ impl UsagePage {
         self.month.set_text(&describe(summary.month));
         self.total.set_text(&describe(summary.total));
         self.is_incomplete.set_visible(summary.total.is_incomplete);
+        self.month_dollars.set(summary.month.dollars);
+        self.show_limit();
+    }
+
+    fn set_limit(&self, limit: Option<f64>) {
+        self.limit.set(limit);
+        self.show_limit();
+    }
+
+    fn show_limit(&self) {
+        self.limit_state.set_text(&match self.limit.get() {
+            None => "No limit is set.".to_owned(),
+            Some(limit) => {
+                let left = (limit - self.month_dollars.get()).max(0.0);
+                format!("About ${left:.2} of ${limit:.2} left this month.")
+            }
+        });
     }
 }
 
@@ -379,12 +429,26 @@ impl Settings {
         let model_names = gtk::StringList::new(&MODELS.map(|(_, name)| name));
         let voices: Vec<_> = (1..=VOICES).map(|number| format!("Voice {number}")).collect();
         let voices: Vec<_> = voices.iter().map(String::as_str).collect();
+        let languages: Vec<_> = ["The language I ask in"]
+            .into_iter()
+            .chain(LANGUAGES.iter().map(|(_, name)| *name))
+            .collect();
+        let limit = gtk::SpinButton::with_range(0.0, MAX_LIMIT, 1.0);
+        limit.set_digits(2);
         let this = Rc::new(Self {
             requests,
             model: gtk::DropDown::builder().model(&model_names).build(),
             model_names,
             captions: gtk::Switch::new(),
             login: gtk::Switch::new(),
+            history: gtk::Switch::new(),
+            language: gtk::DropDown::from_strings(&languages),
+            limit,
+            color: gtk::ColorDialogButton::new(Some(
+                gtk::ColorDialog::builder().title("Color of the arrow").with_alpha(false).build(),
+            )),
+            size: gtk::DropDown::from_strings(&SIZES.map(|(_, name)| name)),
+            shape: gtk::DropDown::from_strings(&CursorShape::ALL.map(CursorShape::title)),
             speech: gtk::DropDown::from_strings(&[
                 "On this computer (free)",
                 "AssemblyAI and ElevenLabs (paid)",
@@ -413,16 +477,62 @@ impl Settings {
         });
         self.on_switch(&self.captions, |is_on| Request::Change(Change::Captions(is_on)));
         self.on_switch(&self.login, Request::StartAtLogin);
+        self.on_switch(&self.history, |is_on| Request::Change(Change::History(is_on)));
+        self.on_select(&self.language, |index| {
+            let code = index.checked_sub(1).and_then(|index| LANGUAGES.get(index));
+            Some(Change::AnswerLanguage(code.map(|(code, _)| (*code).to_owned())))
+        });
+        let this = Rc::downgrade(self);
+        self.limit.connect_value_changed(move |_| {
+            if let Some(this) = this.upgrade() {
+                this.change(Change::MonthlyLimit(this.limit()));
+            }
+        });
+        for list in [&self.size, &self.shape] {
+            let this = Rc::downgrade(self);
+            list.connect_selected_notify(move |_| {
+                if let Some(this) = this.upgrade() {
+                    this.change(Change::Look(this.look()));
+                }
+            });
+        }
+        let this = Rc::downgrade(self);
+        self.color.connect_rgba_notify(move |_| {
+            if let Some(this) = this.upgrade() {
+                this.change(Change::Look(this.look()));
+            }
+        });
+    }
+
+    /// Passes on what the user picked.
+    fn change(&self, change: Change) {
+        if !self.is_updating.get() {
+            submit(&self.requests, Request::Change(change));
+        }
+    }
+
+    fn limit(&self) -> Option<f64> {
+        let dollars = self.limit.value();
+        (dollars > 0.0).then_some(dollars)
+    }
+
+    /// The look that the controls show.
+    fn look(&self) -> Look {
+        let (size, shape) = (self.size.selected() as usize, self.shape.selected() as usize);
+        Look {
+            color: hex(&self.color.rgba()),
+            size: SIZES.get(size).map_or(1.0, |(size, _)| *size),
+            shape: CursorShape::ALL.get(shape).copied().unwrap_or_default(),
+        }
     }
 
     fn on_select(self: &Rc<Self>, list: &gtk::DropDown, change: fn(usize) -> Option<Change>) {
         let this = Rc::downgrade(self);
         list.connect_selected_notify(move |list| {
             if let Some(this) = this.upgrade()
-                && !this.is_updating.get()
                 && let Some(change) = change(list.selected() as usize)
             {
-                submit(&this.requests, Request::Change(change));
+                this.change(change);
             }
         });
     }
@@ -438,10 +548,17 @@ impl Settings {
         });
     }
 
-    fn widget(&self, talk: &gtk::Label, dictate: &gtk::Label) -> gtk::ScrolledWindow {
+    fn widget(
+        &self,
+        talk: &gtk::Label,
+        dictate: &gtk::Label,
+        key: &gtk::Box,
+        checks: &gtk::Box,
+    ) -> gtk::ScrolledWindow {
         let answers = vertical(SPACING);
         answers.append(&heading("Answers"));
         answers.append(&setting("Claude _model", &self.model));
+        answers.append(&setting("Answer _in", &self.language));
         answers.append(&setting("Show the answer as _text on the screen", &self.captions));
 
         self.offline.append(&setting("_Voice", &self.voice));
@@ -466,16 +583,29 @@ impl Settings {
         general.append(&change);
         general.append(&setting("Start when I _log in", &self.login));
 
-        let key = key_entry(
-            &self.requests,
-            Service::Claude,
-            "Saved in your keyring. Enter a new key to replace it.",
-        );
+        let look = vertical(SPACING);
+        look.append(&heading("Look of the arrow"));
+        look.append(&setting("_Color", &self.color));
+        look.append(&setting("Si_ze", &self.size));
+        look.append(&setting("S_hape", &self.shape));
+
+        let privacy = vertical(SPACING);
+        privacy.append(&heading("Privacy"));
+        privacy.append(&text_label(
+            "With each question, Claude gets your question, a picture of each screen, and the last \
+             few questions and answers. Your voice stays on this computer, unless you choose \
+             AssemblyAI. The pictures are deleted here right away.",
+        ));
+        privacy.append(&setting("_Keep past questions on this computer", &self.history));
+
         scrolled(&[
             answers.upcast_ref(),
             speech.upcast_ref(),
+            look.upcast_ref(),
             general.upcast_ref(),
+            privacy.upcast_ref(),
             key.upcast_ref(),
+            checks.upcast_ref(),
         ])
     }
 
@@ -490,21 +620,49 @@ impl Settings {
         self.model.set_selected(known.unwrap_or(MODELS.len()) as u32);
         self.captions.set_active(config.captions);
         self.login.set_active(status.starts_at_login);
+        self.history.set_active(config.history);
+        let language = LANGUAGES
+            .iter()
+            .position(|(code, _)| config.answer_language.as_deref() == Some(*code))
+            .map_or(0, |index| index + 1);
+        self.language.set_selected(language as u32);
+        self.limit.set_value(config.monthly_limit.unwrap_or(0.0));
+        let look = &config.look;
+        if let Ok(color) = gdk::RGBA::parse(&look.color) {
+            self.color.set_rgba(&color);
+        }
+        self.size.set_selected(nearest(&SIZES.map(|(size, _)| size), look.size));
+        let shape = CursorShape::ALL.iter().position(|shape| *shape == look.shape);
+        self.shape.set_selected(shape.unwrap_or(0) as u32);
         self.speech.set_selected(u32::from(config.speech == SpeechMode::Cloud));
         self.voice.set_selected(u32::from(config.offline_voice));
-        let distance = |speed: f32| (speed - config.speaking_speed).abs();
-        let nearest = (0..SPEEDS.len())
-            .min_by(|a, b| distance(SPEEDS[*a].0).total_cmp(&distance(SPEEDS[*b].0)));
-        self.speed.set_selected(nearest.unwrap_or(1) as u32);
+        let speeds = SPEEDS.map(|(speed, _)| f64::from(speed));
+        self.speed.set_selected(nearest(&speeds, f64::from(config.speaking_speed)));
         self.offline.set_visible(config.speech == SpeechMode::Offline);
         self.cloud.set_visible(config.speech == SpeechMode::Cloud);
         self.is_updating.set(false);
     }
 }
 
+/// The position of the choice that is closest to a value from the settings file.
+fn nearest(choices: &[f64], value: f64) -> u32 {
+    let distance = |index: &usize| (choices[*index] - value).abs();
+    (0..choices.len()).min_by(|a, b| distance(a).total_cmp(&distance(b))).unwrap_or(0) as u32
+}
+
+fn hex(color: &gdk::RGBA) -> String {
+    let byte = |share: f32| (share.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", byte(color.red()), byte(color.green()), byte(color.blue()))
+}
+
 impl Window {
     pub fn new(app: &gtk::Application, requests: mpsc::Sender<Request>) -> Rc<Self> {
         let keys = [(); 4].map(|()| text_label("Not set up yet"));
+        let claude_key = key_entry(
+            &requests,
+            Service::Claude,
+            "Saved in your keyring. Enter a new key to replace it.",
+        );
         let this = Rc::new(Self {
             window: gtk::ApplicationWindow::builder()
                 .application(app)
@@ -515,8 +673,11 @@ impl Window {
                 .build(),
             conversation: Conversation::new(&requests),
             setup: Setup::new(&requests, &keys[0], &keys[1]),
+            history: HistoryPage::new(requests.clone()),
             usage: UsagePage::new(),
             settings: Settings::new(requests.clone()),
+            checks: ChecksPart::new(&requests, &claude_key),
+            claude_key,
             keys,
             requests,
             is_ready: Cell::new(false),
@@ -540,8 +701,14 @@ impl Window {
         ]);
         let pages = gtk::Stack::new();
         pages.add_titled(&home, Some("home"), "Home");
-        pages.add_titled(&self.usage.widget(), Some("usage"), "Usage");
-        let settings = self.settings.widget(&self.keys[2], &self.keys[3]);
+        pages.add_titled(&self.history.widget(), Some("history"), "History");
+        pages.add_titled(&self.usage.widget(&self.settings.limit), Some("usage"), "Usage");
+        let settings = self.settings.widget(
+            &self.keys[2],
+            &self.keys[3],
+            &self.claude_key,
+            &self.checks.widget(),
+        );
         pages.add_titled(&settings, Some("settings"), "Settings");
         let switcher = gtk::StackSwitcher::builder().stack(&pages).build();
         let bar = gtk::HeaderBar::builder().title_widget(&switcher).build();
@@ -562,7 +729,13 @@ impl Window {
                 self.refresh_setup();
             }
             Update::Shortcuts(keys) => self.show_keys(&keys),
-            Update::Usage(summary) => self.usage.show(&summary),
+            Update::Usage(summary) => {
+                self.usage.set_limit(self.settings.limit());
+                self.usage.show(&summary);
+            }
+            Update::History(entries) => self.history.show(&entries),
+            Update::Checked(check, problem) => self.checks.show(check, problem.as_deref()),
+            Update::Notice(notice) => self.notify("Your monthly limit", &notice),
             Update::Conversation(event) => self.show_event(event),
             Update::Problem(problem) => {
                 self.setup.models.button.set_sensitive(true);
@@ -582,6 +755,7 @@ impl Window {
 
     fn show_status(&self, status: &Status) {
         self.settings.show(status);
+        self.usage.set_limit(status.config.monthly_limit);
         self.conversation.problem.set_visible(false);
         let needs_models = status.config.speech == SpeechMode::Offline && !status.has_models;
         self.setup.models.row.set_visible(needs_models);
@@ -616,6 +790,8 @@ impl Window {
             Event::Said(sentence) => self.conversation.say(&sentence),
             Event::Suggestions(questions) => self.conversation.suggest(&self.requests, questions),
             Event::Problem(problem) => self.show_problem(&problem),
+            // The backend keeps these.
+            Event::Answered(_) => (),
         }
     }
 
@@ -641,12 +817,16 @@ impl Window {
         self.conversation.problem.set_text(problem);
         self.conversation.problem.set_visible(true);
         // Most questions are asked from another app, where this window can't be seen.
-        if !self.window.is_active()
-            && let Some(app) = self.window.application()
-        {
-            let notification = gio::Notification::new("There is a problem");
-            notification.set_body(Some(problem));
-            app.send_notification(Some("problem"), &notification);
+        if !self.window.is_active() {
+            self.notify("There is a problem", problem);
+        }
+    }
+
+    fn notify(&self, title: &str, text: &str) {
+        if let Some(app) = self.window.application() {
+            let notification = gio::Notification::new(title);
+            notification.set_body(Some(text));
+            app.send_notification(Some(title), &notification);
         }
     }
 }
@@ -669,6 +849,20 @@ pub fn send_command(requests: &mpsc::Sender<Request>, command: Command) {
 mod tests {
     use super::*;
     use rstest::rstest;
+
+    #[test]
+    fn writes_colors_like_the_settings_file() {
+        let color = gdk::RGBA::parse("#1a5fd6").unwrap();
+        assert_eq!(hex(&color), "#1a5fd6");
+    }
+
+    #[rstest]
+    #[case(0.1, 0)]
+    #[case(1.4, 2)]
+    #[case(9.0, 4)]
+    fn finds_the_closest_choice(#[case] value: f64, #[case] index: u32) {
+        assert_eq!(nearest(&SIZES.map(|(size, _)| size), value), index);
+    }
 
     #[rstest]
     #[case(0, 0.0, "Nothing yet")]

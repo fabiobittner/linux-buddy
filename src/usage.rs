@@ -5,6 +5,7 @@ use std::{
     collections::BTreeMap,
     ops::AddAssign,
     path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard, PoisonError},
 };
 
 use anyhow::{Context, Result};
@@ -21,6 +22,8 @@ const PRICES: [(&str, f64, f64); 4] = [
     ("claude-opus-5-6", 4.0, 20.0),
     ("claude-opus-5-5", 4.0, 20.0),
 ];
+/// The user hears about the limit once this share of it is used.
+const WARNING_SHARE: f64 = 0.8;
 const MILLION: f64 = 1_000_000.0;
 
 /// What one request to Claude used.
@@ -29,6 +32,46 @@ pub struct Spent {
     pub model: String,
     pub input: u64,
     pub output: u64,
+}
+
+/// Stops new questions once the estimated cost of a month reaches the user's limit.
+#[derive(Debug, Default)]
+pub struct Budget(Mutex<Funds>);
+
+#[derive(Debug, Clone, Default)]
+struct Funds {
+    /// Looks like `2026-12`. A new month starts from zero.
+    month: String,
+    dollars: f64,
+    limit: Option<f64>,
+}
+
+impl Budget {
+    fn funds(&self) -> MutexGuard<'_, Funds> {
+        // Every write replaces the whole value, so it is complete even after a panic elsewhere.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn update(&self, day: &str, dollars: f64, limit: Option<f64>) {
+        *self.funds() = Funds { month: month(day).to_owned(), dollars, limit };
+    }
+
+    pub fn is_used_up(&self, day: &str) -> bool {
+        let funds = self.funds();
+        funds.month == month(day) && funds.limit.is_some_and(|limit| funds.dollars >= limit)
+    }
+}
+
+/// Whether the cost has just passed the point where the user should know about the limit.
+pub fn is_getting_close(before: f64, after: f64, limit: Option<f64>) -> bool {
+    limit.is_some_and(|limit| {
+        let warning = limit * WARNING_SHARE;
+        before < warning && after >= warning && after < limit
+    })
+}
+
+fn month(day: &str) -> &str {
+    day.get(..7).unwrap_or(day)
 }
 
 /// Reports what a request used as soon as it is dropped. That way an answer that the user stops
@@ -136,7 +179,7 @@ impl UsageLog {
     }
 
     pub fn summary(&self, today: &str) -> Summary {
-        let month = today.get(..7).unwrap_or(today);
+        let month = month(today);
         let mut summary = Summary::default();
         for (day, models) in &self.0 {
             for (model, tally) in models {
@@ -195,6 +238,31 @@ mod tests {
         log.add("2026-12-27", &spent("claude-future-9"));
         let today = log.summary("2026-12-27").today;
         assert_eq!((today.answers, today.is_incomplete), (1, true));
+    }
+
+    #[test]
+    fn stops_at_the_limit_until_the_next_month() {
+        let budget = Budget::default();
+        assert!(!budget.is_used_up("2026-12-27"));
+        budget.update("2026-12-27", 5.0, Some(5.0));
+        assert!(budget.is_used_up("2026-12-31"));
+        assert!(!budget.is_used_up("2027-01-01"));
+        budget.update("2026-12-27", 5.0, None);
+        assert!(!budget.is_used_up("2026-12-27"));
+    }
+
+    #[rstest]
+    #[case(3.9, 4.1, Some(5.0), true)]
+    #[case(4.1, 4.2, Some(5.0), false)]
+    #[case(3.9, 5.1, Some(5.0), false)]
+    #[case(3.9, 4.1, None, false)]
+    fn warns_once(
+        #[case] before: f64,
+        #[case] after: f64,
+        #[case] limit: Option<f64>,
+        #[case] warns: bool,
+    ) {
+        assert_eq!(is_getting_close(before, after, limit), warns);
     }
 
     #[test]

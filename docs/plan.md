@@ -163,6 +163,10 @@ On the real machine, the second screenshot took 0.5 seconds and reopening the sc
 - **First-run setup needs a real window.** GNOME refuses the screenshot permission dialog unless the app asking has the focus, so a background program cannot request it.
 - **GNOME describes the shortcut in the system language.** The app must show that text as it is and never try to read the keys out of it.
 
+### State of version 0.4
+
+Version 0.1 works on the real machine with a real Claude key: a spoken question gets a spoken answer, and the arrow points to the right spot. Version 0.4 adds drawings, a picture board, guided steps, captions with next questions, dictation, and a main window with history, usage, a monthly limit and settings. It was tested in a simulated GNOME 51 session with a stand-in for Claude, and the extension also on GNOME 48, 49 and 50. How well the real Claude draws and guides is still open. [FEATURES.md](../FEATURES.md) lists what is done and what is left.
+
 ### M1 results so far
 
 The first version runs in a simulated GNOME 51 session with a stand-in for Claude. A question spoken into a virtual microphone was understood, answered aloud, and the arrow landed on the named spot. A real Claude answer and a real machine are still open, so M1 is not closed yet.

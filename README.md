@@ -4,7 +4,7 @@ An on-screen helper for Linux: hold a key, ask out loud, hear the answer, and wa
 
 ## Status
 
-Version 0.3, for GNOME 48 to 51 on Wayland. [What it can do](FEATURES.md). Other desktops follow, see the [plan](docs/plan.md).
+Version 0.4, for GNOME 48 to 51 on Wayland. [What it can do](FEATURES.md). Other desktops follow, see the [plan](docs/plan.md).
 
 ## Install on NixOS
 
@@ -29,7 +29,12 @@ Open "Linux Buddy" from the app overview and go through the window from top to b
 3. **Screenshots:** allow them.
 4. **Keys to hold:** accept Ctrl+Alt+Space to ask and Ctrl+Alt+V to dictate, or choose other keys.
 
-The steps disappear once they are done. After that, the window shows your last answer, the usage with an estimate of the cost, and the settings.
+The steps disappear once they are done. After that, the window has four pages:
+
+- **Home:** the last answer, and the keys to hold.
+- **History:** past questions with their answers and pictures. Delete one or all, or switch the history off in the settings.
+- **Usage:** answers and estimated cost, and a monthly limit in dollars. You get a notice at 80%, and at 100% Linux Buddy stops asking Claude until the next month or until you raise the limit.
+- **Settings:** Claude model, language, captions, voice, speed, look of the arrow, keys, start at login, and a check of everything that has to work.
 
 Then hold the key in any app, ask your question, and let go. You can close the window. The app keeps running until you run `linux-buddy quit` or log out.
 
@@ -79,9 +84,9 @@ With each question, the text of the question, the last six questions and answers
 | `linux-buddy cancel` | Stops the current answer and closes the picture board |
 | `linux-buddy quit` | Closes the app |
 
-`~/.config/linux-buddy/config.toml` also accepts `claude_model` (default `claude-sonnet-5-6`), `offline_voice` (0 to 9), `speaking_speed`, `captions`, `shortcut` and `dictation_shortcut`. Most of them are in the settings of the window.
+`~/.config/linux-buddy/config.toml` also accepts `claude_model` (default `claude-sonnet-5-6`), `offline_voice` (0 to 9), `speaking_speed`, `captions`, `answer_language`, `monthly_limit`, `history`, `[look]`, `shortcut` and `dictation_shortcut`. Most of them are in the settings of the window.
 
-The usage is counted in `~/.local/share/linux-buddy/usage.toml` and stays on your computer.
+The usage is counted in `~/.local/share/linux-buddy/usage.toml`, and the last 300 questions and answers are in `history.json` beside it. Both stay on your computer. Dictated text is never stored.
 
 ## Develop
 

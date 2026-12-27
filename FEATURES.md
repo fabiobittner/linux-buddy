@@ -11,13 +11,13 @@ HeyClicky's list comes from its [website](https://www.heyclicky.com) and [change
 | # | HeyClicky | Linux Buddy | State |
 | --- | --- | --- | --- |
 | | Ask by voice about your screen, hear the answer, see an arrow | The same, with free offline speech by default | Done in 0.1 |
-| 1 | **Drawings** on the screen and graphics, in 2D and 3D | Circles, boxes, arrows, labels, and animated 2D diagrams on a picture board. No 3D. | Done in 0.2 |
-| 2 | **Guided walkthroughs** until a task is done | One step at a time. The arrow waits for your click. | Done in 0.3 |
-| 3 | **Typed chat** with past chats in a window | `linux-buddy ask "…"` in a terminal only | Open |
-| 4 | **Captions and next steps** | Captions, and up to three questions to click on | Done in 0.3 |
+| 1 | **Drawings** on the screen and graphics, in 2D and 3D | Circles, boxes, arrows, labels, and animated 2D diagrams on a picture board. No 3D. | Done in 0.4 |
+| 2 | **Guided walkthroughs** until a task is done | One step at a time. The arrow waits for your click. | Done in 0.4 |
+| 3 | **Typed chat** with past chats in a window | The window shows past questions. Typing works in a terminal only: `linux-buddy ask "…"` | Open |
+| 4 | **Captions and next steps** | Captions, and up to three questions to click on | Done in 0.4 |
 | 5 | **Whole documents:** full PDFs, files and web pages | Sees only what is on the screen | Open |
-| 6 | **Memory** about you and how you like your answers | Remembers the last six questions until it is closed | Open |
-| 7 | **Dictation** into any app | The same, offline. No personal dictionary yet. | Done in 0.3 |
+| 6 | **Memory** about you and how you like your answers | Uses the last six questions until it is closed. The history is only for you. | Open |
+| 7 | **Dictation** into any app | The same, offline. No personal dictionary yet. | Done in 0.4 |
 | 8 | **Drafted replies** based on the screen | | Open |
 | 9 | **Agents** that work in the background | | Open |
 | 10 | **Computer control:** clicks and types for you | | Open |
@@ -26,8 +26,8 @@ HeyClicky's list comes from its [website](https://www.heyclicky.com) and [change
 | 13 | **Routines** on a schedule | | Open |
 | 14 | **Named assistants** with their own memory and files | | Open |
 | 15 | **Proactive suggestions** | | Open |
-| 16 | **Voices and languages** | 10 voices, 4 speeds, 31 spoken languages | Done in 0.3 |
-| 17 | **Look and shortcuts** | Both keys can be changed. The look is next. | Next |
+| 16 | **Voices and languages** | 10 voices, 4 speeds, 31 spoken languages, and a fixed answer language if you want | Done in 0.4 |
+| 17 | **Look and shortcuts** | Both keys, and the color, size and shape of the arrow | Done in 0.4 |
 
 Numbers 9 to 15 are bigger. They use more Claude credit, and some need access to accounts or control of the computer.
 
@@ -35,17 +35,18 @@ Numbers 9 to 15 are bigger. They use more Claude credit, and some need access to
 
 | | HeyClicky | Linux Buddy | State |
 | --- | --- | --- | --- |
-| **Usage** | Usage, and a warning near the limit of the plan | Answers and estimated cost per day and month | Done in 0.3 |
-| **Monthly limit** | Part of the plan | An amount that you set | Next |
-| **History** | Sidebar with chats and agents | Past questions, answers and drawings, with a delete button | Next |
-| **Voice** | Many voices, speed 0.5x to 1.5x | 10 voices, 4 speeds | Done in 0.3 |
-| **Keys** | Key combinations or double taps | Key combinations | Done in 0.3 |
-| **Captions** | On or off | On or off | Done in 0.3 |
-| **Look** | Customizable cursor | Color, size and shape of the arrow | Next |
-| **Status check** | Not mentioned | Microphone, screenshots, speech and Claude key, each with a way to fix it | Next |
-| **Privacy** | Not mentioned | Shows what is sent, and lets you turn off the history | Next |
-| **Start at login** | Not mentioned | On or off | Done in 0.3 |
-| **Claude model** | Not mentioned | Haiku, Sonnet or Opus | Done in 0.3 |
+| **Usage** | Usage, and a warning near the limit of the plan | Answers and estimated cost per day and month | Done in 0.4 |
+| **Monthly limit** | Part of the plan | An amount that you set, with a notice at 80% | Done in 0.4 |
+| **History** | Sidebar with chats and agents | Past questions, answers and drawings, with delete buttons and an off switch | Done in 0.4 |
+| **Voice** | Many voices, speed 0.5x to 1.5x | 10 voices, 4 speeds | Done in 0.4 |
+| **Keys** | Key combinations or double taps | Key combinations | Done in 0.4 |
+| **Captions** | On or off | On or off | Done in 0.4 |
+| **Look** | Customizable cursor | Any color, five sizes, six shapes | Done in 0.4 |
+| **Status check** | Not mentioned | Microphone, screenshots, speech and Claude key, each with a way to fix it | Done in 0.4 |
+| **Privacy** | Not mentioned | Shows what is sent, and lets you turn off the history | Done in 0.4 |
+| **Answer language** | Not mentioned | The language of the question, or a fixed one | Done in 0.4 |
+| **Start at login** | Not mentioned | On or off | Done in 0.4 |
+| **Claude model** | Not mentioned | Haiku, Sonnet or Opus | Done in 0.4 |
 | **Dictionary** | Personal words for dictation | | Open |
 | **Answer style** | Remembers it | A short text about how you like your answers | Open |
 | **Account** | Billing, plans, referrals | Not needed. You use your own Claude API key. | |
