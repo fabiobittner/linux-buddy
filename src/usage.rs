@@ -15,23 +15,44 @@ use tokio::sync::mpsc;
 
 use crate::config::data_dir;
 
-/// Dollars per million input and output tokens, from platform.claude.com in December 2026.
-const PRICES: [(&str, f64, f64); 4] = [
-    ("claude-haiku-5-5", 0.10, 0.50),
-    ("claude-sonnet-5", 2.0, 10.0),
-    ("claude-opus-5-6", 4.0, 20.0),
-    ("claude-opus-5-5", 4.0, 20.0),
+/// Dollars per million tokens of input, of input that Claude still remembered, and of output, from
+/// platform.claude.com in December 2026.
+const PRICES: [(&str, f64, f64, f64); 5] = [
+    ("claude-haiku-5-5", 0.10, 0.01, 0.50),
+    ("claude-sonnet-5-", 2.0, 0.10, 10.0),
+    ("claude-sonnet-5", 2.0, 0.20, 10.0),
+    ("claude-opus-5-6", 4.0, 0.20, 20.0),
+    ("claude-opus-5-5", 4.0, 0.20, 20.0),
 ];
+/// Input that Claude is asked to remember for five minutes costs this much more.
+const REMEMBER_FACTOR: f64 = 1.25;
 /// The user hears about the limit once this share of it is used.
 const WARNING_SHARE: f64 = 0.8;
 const MILLION: f64 = 1_000_000.0;
 
 /// What one request to Claude used.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Spent {
     pub model: String,
     pub input: u64,
+    /// Input that Claude was asked to remember.
+    pub stored: u64,
+    /// Input that Claude still remembered.
+    pub recalled: u64,
     pub output: u64,
+}
+
+impl Spent {
+    /// `None` if this version does not know the price.
+    pub fn dollars(&self) -> Option<f64> {
+        let (_, input, recalled, output) =
+            PRICES.iter().find(|(name, ..)| self.model.starts_with(name))?;
+        let sum = self.input as f64 * input
+            + self.stored as f64 * input * REMEMBER_FACTOR
+            + self.recalled as f64 * recalled
+            + self.output as f64 * output;
+        Some(sum / MILLION)
+    }
 }
 
 /// Stops new questions once the estimated cost of a month reaches the user's limit.
@@ -83,11 +104,13 @@ pub struct Meter {
 
 impl Meter {
     pub fn new(model: &str, reports: Option<mpsc::UnboundedSender<Spent>>) -> Self {
-        Self { spent: Spent { model: model.to_owned(), input: 0, output: 0 }, reports }
+        Self { spent: Spent { model: model.to_owned(), ..Spent::default() }, reports }
     }
 
-    pub fn set_input(&mut self, tokens: i64) {
+    pub fn set_input(&mut self, tokens: i64, stored: i64, recalled: i64) {
         self.spent.input = u64::try_from(tokens).unwrap_or(0);
+        self.spent.stored = u64::try_from(stored).unwrap_or(0);
+        self.spent.recalled = u64::try_from(recalled).unwrap_or(0);
     }
 
     pub fn set_output(&mut self, tokens: i64) {
@@ -98,7 +121,7 @@ impl Meter {
 impl Drop for Meter {
     fn drop(&mut self) {
         // A request that Claude rejected costs nothing.
-        if self.spent.input > 0
+        if self.spent.input + self.spent.stored + self.spent.recalled > 0
             && let Some(reports) = &self.reports
             && reports.send(self.spent.clone()).is_err()
         {
@@ -111,6 +134,11 @@ impl Drop for Meter {
 struct Tally {
     answers: u64,
     input: u64,
+    /// Versions before 0.6 did not count these two.
+    #[serde(default)]
+    stored: u64,
+    #[serde(default)]
+    recalled: u64,
     output: u64,
 }
 
@@ -126,11 +154,9 @@ pub struct Period {
 impl AddAssign<(&str, Tally)> for Period {
     fn add_assign(&mut self, (model, tally): (&str, Tally)) {
         self.answers += tally.answers;
-        match PRICES.iter().find(|(name, ..)| model.starts_with(name)) {
-            Some((_, input, output)) => {
-                self.dollars +=
-                    (tally.input as f64 * input + tally.output as f64 * output) / MILLION;
-            }
+        let Tally { input, stored, recalled, output, .. } = tally;
+        match (Spent { model: model.to_owned(), input, stored, recalled, output }).dollars() {
+            Some(dollars) => self.dollars += dollars,
             None => self.is_incomplete = true,
         }
     }
@@ -175,6 +201,8 @@ impl UsageLog {
             self.0.entry(day.to_owned()).or_default().entry(spent.model.clone()).or_default();
         tally.answers += 1;
         tally.input += spent.input;
+        tally.stored += spent.stored;
+        tally.recalled += spent.recalled;
         tally.output += spent.output;
     }
 
@@ -214,7 +242,7 @@ mod tests {
     use rstest::rstest;
 
     fn spent(model: &str) -> Spent {
-        Spent { model: model.into(), input: 1_000_000, output: 100_000 }
+        Spent { model: model.into(), input: 1_000_000, output: 100_000, ..Spent::default() }
     }
 
     #[test]
@@ -230,6 +258,24 @@ mod tests {
             .map(|period| (period.dollars * 100.0).round());
         assert_eq!(cents, [30.0, 630.0, 930.0]);
         assert!(!summary.total.is_incomplete);
+    }
+
+    #[test]
+    fn knows_that_remembered_input_is_cheaper() {
+        let million = 1_000_000;
+        let model = "claude-sonnet-5-6".to_owned();
+        let stored = Spent { model: model.clone(), stored: million, ..Spent::default() };
+        let recalled = Spent { model, recalled: million, ..Spent::default() };
+        assert_eq!([stored, recalled].map(|spent| spent.dollars()), [Some(2.5), Some(0.1)]);
+    }
+
+    #[test]
+    fn reads_the_counts_of_earlier_versions() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("usage.toml");
+        let text = "[2026-12-27.claude-sonnet-5-6]\nanswers = 1\ninput = 1000000\noutput = 0\n";
+        std::fs::write(&path, text).unwrap();
+        assert_eq!(UsageLog::load(&path).summary("2026-12-27").today.dollars, 2.0);
     }
 
     #[test]
@@ -285,7 +331,7 @@ mod tests {
     fn a_meter_reports_when_it_is_dropped(#[case] input: i64, #[case] is_reported: bool) {
         let (sender, mut receiver) = mpsc::unbounded_channel();
         let mut meter = Meter::new("claude-sonnet-5-6", Some(sender));
-        meter.set_input(input);
+        meter.set_input(input, 0, 0);
         meter.set_output(7);
         drop(meter);
         assert_eq!(receiver.try_recv().is_ok(), is_reported);

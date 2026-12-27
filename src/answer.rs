@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use anthropic::{
     ApiErrorKind, CallError, Client,
     types::messages::{
-        Base64ImageSourceMediaType, ContentBlockParam, EffortLevel, ImageBlockParam,
+        Base64ImageSourceMediaType, CacheControl, ContentBlockParam, EffortLevel, ImageBlockParam,
         MessageCreateParams, MessageParam, MessageStreamEvent, OutputConfig, StopReason,
-        ThinkingConfigParam,
+        TextBlockParam, ThinkingConfigParam,
     },
 };
 use async_trait::async_trait;
@@ -276,7 +276,9 @@ impl Claude {
 
         // Low effort: a spoken answer should start quickly.
         let params = MessageCreateParams::new(self.model.as_str(), messages, MAX_TOKENS)
-            .system(self.system())
+            // The instructions are the same each time, so Claude remembers them for a while. That is
+            // faster and cheaper from the second question on.
+            .system([TextBlockParam::new(self.system()).cache_control(CacheControl::ephemeral())])
             .output_config(OutputConfig::new().effort(EffortLevel::Low));
         if self.can_think { params } else { params.thinking(ThinkingConfigParam::disabled()) }
     }
@@ -315,7 +317,12 @@ impl AnswerEngine for Claude {
         while let Some(event) = stream.try_next().await.map_err(explain_stream)? {
             match &event {
                 MessageStreamEvent::MessageStart(start) => {
-                    meter.set_input(start.message.usage.input_tokens);
+                    let usage = &start.message.usage;
+                    meter.set_input(
+                        usage.input_tokens,
+                        usage.cache_creation_input_tokens.unwrap_or(0),
+                        usage.cache_read_input_tokens.unwrap_or(0),
+                    );
                     meter.set_output(start.message.usage.output_tokens);
                 }
                 MessageStreamEvent::MessageDelta(delta) => {
@@ -465,7 +472,8 @@ mod tests {
         let (sender, _receiver) = mpsc::channel(64);
         let claude = claude(&mock).reporting_to(reports);
         claude.answer("Where?", &[screen()], &[], sender).await.unwrap();
-        let expected = Spent { model: "claude-sonnet-5-6".into(), input: 1, output: 5 };
+        let expected =
+            Spent { model: "claude-sonnet-5-6".into(), input: 1, output: 5, ..Spent::default() };
         assert_eq!(spent.recv().await, Some(expected));
     }
 
@@ -487,6 +495,8 @@ mod tests {
         claude(&mock).always_in("German").answer("Where?", &[], &[], sender).await.unwrap();
         let body = mock.last_request().json();
         assert!(body["system"].to_string().contains("always answer in German"));
+        // Without this mark, Claude would read the instructions at the full price each time.
+        assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
     }
 
     #[tokio::test]
