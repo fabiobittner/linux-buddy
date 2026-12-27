@@ -34,6 +34,8 @@ const QUIET_CHECK: Duration = Duration::from_millis(500);
 const MAX_STEPS: usize = 15;
 /// A guide ends if nothing is clicked for this long.
 const STEP_TIMEOUT: Duration = Duration::from_secs(300);
+/// Shorter pieces would sound chopped.
+const MIN_PART_CHARS: usize = 12;
 /// Used to guess how long a sentence takes before its sound exists.
 const CHARS_PER_SECOND: f64 = 15.0;
 const MAX_SUGGESTIONS: usize = 3;
@@ -689,7 +691,10 @@ impl Turn {
                 }
                 continue;
             }
-            let sound = self.parts.voice.speak(&text, &language).await?;
+            // The user hears the beginning while the voice still prepares the rest.
+            let (beginning, rest) =
+                if is_first { split_for_quick_start(&text) } else { (text.as_str(), "") };
+            let sound = self.parts.voice.speak(beginning, &language).await?;
             starts = ends.max(Instant::now());
             ends = starts + sound.length();
             if is_first {
@@ -698,6 +703,11 @@ impl Turn {
                 self.show(&scenes, starts, ends - starts, &text, cues).await?;
             }
             sounds.send(sound).await.context("the loudspeaker stopped")?;
+            if !rest.is_empty() {
+                let sound = self.parts.voice.speak(rest, &language).await?;
+                ends = ends.max(Instant::now()) + sound.length();
+                sounds.send(sound).await.context("the loudspeaker stopped")?;
+            }
         }
         Ok(())
     }
@@ -750,6 +760,21 @@ impl Turn {
         }
         Ok(())
     }
+}
+
+/// Cuts a long sentence behind its first comma, where a speaker pauses anyway.
+fn split_for_quick_start(sentence: &str) -> (&str, &str) {
+    let marks = [',', ';', ':', '–', '—', '，', '、'];
+    sentence
+        .match_indices(marks)
+        .map(|(index, mark)| sentence.split_at(index + mark.len()))
+        // A comma inside a number has no space behind it.
+        .filter(|(_, rest)| rest.starts_with(' '))
+        .map(|(beginning, rest)| (beginning, rest.trim_start()))
+        .find(|(beginning, rest)| {
+            [beginning, rest].iter().all(|part| part.chars().count() >= MIN_PART_CHARS)
+        })
+        .unwrap_or((sentence, ""))
 }
 
 #[cfg(test)]
@@ -1116,6 +1141,23 @@ mod tests {
         let log = rig.world.log();
         assert!(log.contains(&"caption That is the file manager.".to_owned()));
         assert_eq!(&log[log.len() - 2..], ["idle", "suggest A|B|C"]);
+    }
+
+    #[rstest]
+    #[case("Click on Sound.", "Click on Sound.", "")]
+    #[case(
+        "Click on Sound on the left, because the volume is there.",
+        "Click on Sound on the left,",
+        "because the volume is there."
+    )]
+    #[case("Yes, that is the right one to click.", "Yes, that is the right one to click.", "")]
+    #[case("It costs about 1,000,000 dollars.", "It costs about 1,000,000 dollars.", "")]
+    fn starts_long_sentences_early(
+        #[case] text: &str,
+        #[case] beginning: &str,
+        #[case] rest: &str,
+    ) {
+        assert_eq!(split_for_quick_start(text), (beginning, rest));
     }
 
     #[tokio::test(start_paused = true)]

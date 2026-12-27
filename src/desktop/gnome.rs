@@ -16,7 +16,7 @@ use ashpd::{
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use serde::Deserialize;
-use tokio::sync::mpsc;
+use tokio::{sync::mpsc, time::Instant};
 use zbus::{Connection, OwnedVariant, proxy};
 
 use super::{Desktop, Phase};
@@ -404,7 +404,9 @@ impl Desktop for Gnome {
     async fn capture(&self) -> Result<Vec<Screen>> {
         let state = self.state().await?;
         // A task of its own, so that the file is deleted even if the question is cancelled.
+        let start = Instant::now();
         let bytes = tokio::spawn(take_screenshot(self.connection.clone())).await??;
+        tracing::debug!("GNOME took {:.2} s for the picture", start.elapsed().as_secs_f64());
         tokio::task::spawn_blocking(move || {
             let picture = image::load_from_memory(&bytes).context("the screenshot is damaged")?;
             split_by_monitor(&picture, &state.monitors, state.pointer_monitor)
