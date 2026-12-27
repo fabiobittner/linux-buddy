@@ -10,3 +10,6 @@ in
   pkgs ? import nixpkgs { },
 }:
 pkgs.callPackage ./nix/package.nix { }
+// {
+  automatic-test = pkgs.callPackage ./nix/automatic-test.nix { };
+}

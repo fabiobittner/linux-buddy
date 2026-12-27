@@ -11,3 +11,6 @@ target/
 
 # direnv
 .direnv/
+
+# Python
+__pycache__/

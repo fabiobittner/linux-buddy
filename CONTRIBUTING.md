@@ -28,7 +28,7 @@ GitLab runs the same checks for each merge request, scans the whole history for 
 
 Whenever the interface between the app and the GNOME extension changes, count up `VERSION` in `extension/extension.js` and `OVERLAY_VERSION` in `src/desktop/gnome.rs`. They must be the same.
 
-The test with the real speech models is described in [`tests/offline_speech.rs`](tests/offline_speech.rs). The earlier desktop test app is in [`prototypes/gnome-probe`](prototypes/gnome-probe).
+`nix run .#automatic-test` tests every feature in a desktop that nobody sees, see [`docs/automatic-test.md`](docs/automatic-test.md). The test with the real speech models is described in [`tests/offline_speech.rs`](tests/offline_speech.rs). The earlier desktop test app is in [`prototypes/gnome-probe`](prototypes/gnome-probe).
 
 ## Releases
 

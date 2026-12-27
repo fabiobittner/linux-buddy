@@ -81,6 +81,10 @@ Linux Buddy draws while it speaks:
 
 At the end of the settings, "Test every feature…" goes through speech, pictures of the screen, arrow, marks, captions, picture board, guided steps and dictation in about three minutes. It gives you a text with results and times to copy. If you agree, it also asks Claude a few questions about a made-up picture, for about $0.10. That compares the chosen model with Haiku, which is faster and cheaper. The test keeps no recordings or pictures, and its text contains nothing from your screen.
 
+## Automatic test
+
+`nix run .#automatic-test` tests every feature without you, in a second desktop that nobody sees. See [docs/automatic-test.md](docs/automatic-test.md).
+
 ## Update
 
 Get the new version, run `nix-env -f . -i` again, then log out and log in.

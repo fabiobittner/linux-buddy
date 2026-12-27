@@ -1,0 +1,101 @@
+// Moves the mouse and presses keys inside the test's own desktop. Runs in its GNOME Shell.
+const {Clutter, GLib, St} = imports.gi;
+const seat = global.stage.context.get_backend().get_default_seat();
+const keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+const mouse = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+const now = () => GLib.get_monotonic_time();
+
+globalThis.test = {
+    buddy: () => Main.extensionManager.lookup('linux-buddy@linuxbuddy.org')?.stateObj,
+
+    later(milliseconds, action) {
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, milliseconds, () => {
+            action();
+            return GLib.SOURCE_REMOVE;
+        });
+    },
+
+    move(x, y) {
+        mouse.notify_absolute_motion(now(), x, y);
+    },
+
+    click(x, y) {
+        this.move(x, y);
+        this.later(80, () => mouse.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED));
+        this.later(160, () => mouse.notify_button(now(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED));
+    },
+
+    /** Goes there first and then once around, like a person with a mouse. */
+    circle(x, y, halfWidth, halfHeight, milliseconds) {
+        const steps = 60;
+        for (let i = 0; i <= steps; i++) {
+            const angle = i / steps * 2 * Math.PI;
+            this.later(i / steps * milliseconds, () =>
+                this.move(x + halfWidth * Math.cos(angle), y + halfHeight * Math.sin(angle)));
+        }
+    },
+
+    keys(values, isDown) {
+        for (const value of values)
+            keyboard.notify_keyval(now(), value, isDown ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
+    },
+
+    /** Scrolls down. */
+    scroll(x, y, steps) {
+        this.move(x, y);
+        for (let i = 1; i <= steps; i++)
+            this.later(i * 15, () => mouse.notify_discrete_scroll(now(), Clutter.ScrollDirection.DOWN, Clutter.ScrollSource.WHEEL));
+    },
+
+    /** Lets go of one key after the other. */
+    release(values, gap) {
+        values.forEach((value, i) => this.later(i * gap, () => this.keys([value], false)));
+    },
+
+    /** Covers the screen with the made-up settings window. Clicks go through it. */
+    showPicture(path) {
+        this.hidePicture();
+        this.picture = new St.Widget({
+            reactive: false,
+            width: Main.layoutManager.primaryMonitor.width,
+            height: Main.layoutManager.primaryMonitor.height,
+            style: `background-image: url("file://${path}"); background-size: 100% 100%;`,
+        });
+        // Below everything that Linux Buddy draws, and above the windows.
+        Main.uiGroup.insert_child_above(this.picture, Main.layoutManager.panelBox);
+    },
+
+    hidePicture() {
+        this.picture?.destroy();
+        this.picture = null;
+    },
+
+    /** Everything that the checks need to know. */
+    state() {
+        const buddy = this.buddy();
+        if (!buddy)
+            return null;
+        const suggestions = buddy._subtitles?._offers?.get_children().map(button => {
+            const [x, y] = button.get_transformed_position();
+            return {text: button.label, x: x + button.width / 2, y: y + button.height / 2};
+        }) ?? [];
+        return {
+            phase: buddy._phase,
+            isPointing: buddy._isPointing,
+            isVisible: buddy._buddy.visible,
+            target: buddy._target ?? null,
+            label: buddy._bubble.visible ? buddy._bubble.text : null,
+            caption: buddy._subtitles?._caption?.text ?? null,
+            suggestions,
+            hasBoard: buddy._board !== null,
+            drawings: buddy._board?._sheet.get_n_children() ?? 0,
+            hasTrail: (buddy._trail?._colors.get_n_children() ?? 0) > 0,
+            hasIcon: buddy._indicator?.visible ?? false,
+        };
+    },
+};
+Main.overview.hide();
+// The hot corner holds a mouse that starts there. It lets go once the mouse has left along the edge.
+test.move(960, 0);
+test.later(200, () => test.move(960, 1000));
+true;

@@ -14,6 +14,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use image::imageops::FilterType;
 use tokio::{
     sync::{Notify, mpsc, oneshot},
     time::{Instant, timeout},
@@ -43,6 +44,8 @@ const SUGGESTION: &str = "Show me the picture";
 const WIFI_ROW: [u32; 4] = [372, 250, 688, 300];
 const BLUETOOTH_ROW: [u32; 4] = [372, 312, 688, 362];
 const SOUND_ROW: [u32; 4] = [372, 436, 688, 486];
+const DIM_ROW: [u32; 4] = [760, 430, 1501, 495];
+const TEST_SCREEN_WIDTH: u32 = 1920;
 const HAIKU: &str = "claude-haiku-5-5";
 
 /// What the test window shows, and what it asks for.
@@ -410,7 +413,7 @@ impl Bench {
             "Asking Claude about a made-up picture. This takes about a minute.".to_owned(),
         ))
         .await;
-        let screen = match test_screen() {
+        let screen = match test_screen(TEST_SCREEN_WIDTH) {
             Ok(screen) => screen,
             Err(error) => {
                 line(report, "Claude", &format!("{error:#}"));
@@ -499,7 +502,7 @@ struct Case {
     is_guide: bool,
 }
 
-const CASES: [Case; 3] = [
+const CASES: [Case; 4] = [
     Case {
         name: "pointing",
         question: "Where do I change the sound volume?",
@@ -521,11 +524,30 @@ const CASES: [Case; 3] = [
         row: WIFI_ROW,
         is_guide: false,
     },
+    Case {
+        name: "described",
+        question: "My screen gets darker when I am reading. Where can I stop that?",
+        language: "en",
+        row: DIM_ROW,
+        is_guide: false,
+    },
 ];
 
-fn test_screen() -> Result<Screen> {
+fn test_screen(width: u32) -> Result<Screen> {
     let picture = image::load_from_memory(TEST_SCREEN).context("the test picture is damaged")?;
-    crate::screen::whole_picture(&picture)
+    let height = width * picture.height() / picture.width();
+    crate::screen::whole_picture(&picture.resize_exact(width, height, FilterType::Triangle))
+}
+
+/// Asks about the made-up picture, shrunk to a width, and returns one line for each question.
+pub async fn ask_about_test_screen(engine: &Claude, width: u32) -> Result<Vec<String>> {
+    let screen = test_screen(width)?;
+    let mut lines = Vec::new();
+    for case in &CASES {
+        let result = examine(engine, case, &screen).await;
+        lines.push(format!("{}: {}", case.name, outcome(result)));
+    }
+    Ok(lines)
 }
 
 /// Collects a whole answer and the time to its first word, its first sentence and its end.
@@ -568,22 +590,24 @@ fn parts(answer: &str) -> Vec<ReplyPart> {
 
 async fn examine(engine: &Claude, case: &Case, screen: &Screen) -> Result<String> {
     let (answer, times) = listen(engine, case.question, screen).await?;
-    Ok(format!("{times}; {}", judge(case, &answer)))
+    Ok(format!("{times}; {}", judge(case, &answer, screen.width)))
 }
 
-fn judge(case: &Case, answer: &str) -> String {
+fn judge(case: &Case, answer: &str, width: u32) -> String {
     let parts = parts(answer);
     let spot = parts.iter().find_map(|part| match part {
-        ReplyPart::Point(tag) => Some((tag.x, tag.y)),
+        ReplyPart::Point(tag) => {
+            Some([tag.x, tag.y].map(|value| value * TEST_SCREEN_WIDTH / width.max(1)))
+        }
         _ => None,
     });
     let [left, top, right, bottom] = case.row;
     let mut notes = vec![match spot {
         None => "no arrow".to_owned(),
-        Some((x, y)) if (left..=right).contains(&x) && (top..=bottom).contains(&y) => {
+        Some([x, y]) if (left..=right).contains(&x) && (top..=bottom).contains(&y) => {
             "arrow right".to_owned()
         }
-        Some((x, y)) => format!("arrow WRONG at {x},{y}"),
+        Some([x, y]) => format!("arrow WRONG at {x},{y}"),
     }];
     let has_language =
         parts.iter().any(|part| matches!(part, ReplyPart::Language(code) if code == case.language));
@@ -680,7 +704,7 @@ mod tests {
         "arrow WRONG at 5,5, WRONG language, did NOT wait for a click, 1 sentences, 0 suggestions"
     )]
     fn judges_an_answer(#[case] answer: &str, #[case] expected: &str) {
-        assert_eq!(judge(&CASES[1], answer), expected);
+        assert_eq!(judge(&CASES[1], answer, 1920), expected);
     }
 
     #[rstest]
@@ -696,8 +720,14 @@ mod tests {
 
     #[test]
     fn sends_the_made_up_picture_at_its_own_size() {
-        let screen = test_screen().unwrap();
+        let screen = test_screen(1920).unwrap();
         assert_eq!((screen.width, screen.height), (1920, 1200));
+    }
+
+    #[test]
+    fn judges_an_answer_about_a_smaller_picture() {
+        let answer = "[LANG:en][POINT:250,170:Bluetooth:screen1]Click on Bluetooth. [NEXT]";
+        assert!(judge(&CASES[1], answer, 960).starts_with("arrow right"));
     }
 
     #[test]

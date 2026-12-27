@@ -15,6 +15,7 @@
     {
       packages = forAllSystems (pkgs: {
         default = pkgs.callPackage ./nix/package.nix { };
+        automatic-test = pkgs.callPackage ./nix/automatic-test.nix { };
       });
 
       # Installs the app and its GNOME extension for every user.

@@ -1,6 +1,6 @@
 //! API keys, kept in the desktop's keyring (GNOME Keyring, KWallet or KeePassXC).
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use oo7::Keyring;
 
 use crate::APP_ID;
@@ -26,8 +26,19 @@ impl Service {
     }
 }
 
+/// The automatic test runs in a desktop of its own, which has no keyring. This names the message bus
+/// of the desktop that has one.
+const OTHER_BUS: &str = "LINUX_BUDDY_KEYRING_BUS";
+
 async fn open() -> Result<Keyring> {
-    let keyring = Keyring::new().await.context("could not open the keyring")?;
+    let keyring = match std::env::var(OTHER_BUS) {
+        Ok(address) => {
+            let bus = zbus::connection::Builder::address(address.as_str()).build().await?;
+            Keyring::host_with_connection(bus).await
+        }
+        Err(_) => Keyring::new().await,
+    };
+    let keyring = keyring.context("could not open the keyring")?;
     keyring.unlock().await.context("the keyring is locked")?;
     Ok(keyring)
 }
@@ -43,6 +54,7 @@ pub async fn load(service: Service) -> Result<Option<String>> {
 }
 
 pub async fn save(service: Service, key: &str) -> Result<()> {
+    ensure!(std::env::var_os(OTHER_BUS).is_none(), "a test must not change your keys");
     let label = format!("Linux Buddy: {} API key", service.name());
     open()
         .await?

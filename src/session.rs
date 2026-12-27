@@ -18,7 +18,7 @@ use crate::{
     reply::{ReplyParser, ReplyPart},
     screen::{Screen, add_trail, locate},
     speech::{SpeechToText, TextToSpeech},
-    timing::{Moment, Stopwatch, Times},
+    timing::{Moment, Stopwatch, Times, describe},
 };
 
 /// A shorter press asks nothing. It stops the answer and closes the picture board.
@@ -599,6 +599,7 @@ impl Turn {
             // Leaving here stops the voice.
             Ok(()) = clicking => true,
         };
+        tracing::debug!("answered: {}", describe(&watch.times()));
         send(&self.events, Event::Timed(watch.times())).await;
         let reply = reply.into_inner().context("the answer got lost")?;
         Ok(Outcome::Answered(Answer {

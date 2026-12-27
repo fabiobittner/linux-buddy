@@ -1,0 +1,468 @@
+"""Tests every feature of Linux Buddy without a person, in a desktop that nobody sees.
+
+Recorded speech is the microphone, and the mouse and the keyboard are simulated. Writes a report and
+pictures of the invisible desktop. See docs/automatic-test.md.
+"""
+
+import argparse
+import array
+import itertools
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+from desktop import APP_ID, HERE, Desktop, Problem, wait_until
+from PIL import Image
+
+CTRL, ALT, SPACE, LETTER_V = 0xFFE3, 0xFFE9, 0x20, 0x76
+KEY_NAMES = {CTRL: "Ctrl", ALT: "Alt", SPACE: "Space", LETTER_V: "V"}
+TALK, DICTATE = (CTRL, ALT, SPACE), (CTRL, ALT, LETTER_V)
+# Dollars for everything that goes through the app.
+LIMIT = 1.0
+SPEECH = {
+    "volume": ("en", "Where do I change the sound volume?"),
+    "guide": ("en", "Run me through it. How do I connect my Bluetooth headphones?"),
+    "german": ("de", "Wo kann ich einen Drucker einrichten?"),
+    "short": ("de", "Und Bluetooth?"),
+    "circle": ("en", "What is this for?"),
+    "board": ("en", "Show me how a heat pump works."),
+    "style": ("en", "From now on, please give me shorter answers."),
+    "dictation": ("en", "This is a test of the dictation."),
+}
+# Rows of the made-up settings window: left, top, right, bottom.
+ROWS = {
+    "volume": (372, 436, 688, 486),
+    "guide": (372, 312, 688, 362),
+    "german": (372, 622, 688, 672),
+    "short": (372, 312, 688, 362),
+}
+SUSPEND_ROW = (760, 510, 1501, 575)
+GERMAN = re.compile(r"\b(der|die|das|du|dort|klick|klicke|hier|links|auf|und|kannst)\b", re.I)
+
+
+def words(text):
+    return re.findall(r"\w+", text.lower())
+
+
+def likeness(expected, heard):
+    found = sum(word in words(heard) for word in words(expected))
+    return round(100 * found / max(1, len(words(expected))))
+
+
+def spoken(answer):
+    """The answer without its tags."""
+    return " ".join(re.sub(r"\[[A-Z]+(:[^\]]*)?\]", " ", answer).split())
+
+
+def middle(row):
+    return (row[0] + row[2]) / 2, (row[1] + row[3]) / 2
+
+
+class Test:
+    def __init__(self, desktop, app, pretend):
+        self.desktop = desktop
+        self.app = app
+        self.pretend = pretend
+        self.lines = []
+        self.failures = 0
+        self.seen_answers = 0
+        self.speech = desktop.folder / "speech"
+
+    # Reporting
+
+    def say(self, text):
+        print(text, flush=True)
+        self.lines.append(text)
+
+    def check(self, name, is_right, detail=""):
+        self.failures += not is_right
+        self.say(f"{'OK  ' if is_right else 'FAIL'} {name}{': ' if detail else ''}{detail}")
+
+    def step(self, name, action):
+        """Runs one part. A problem in it does not stop the others."""
+        self.say(f"\n{name}")
+        try:
+            action()
+        except (Problem, OSError, subprocess.SubprocessError, KeyError, ValueError) as problem:
+            self.check(name, False, f"{type(problem).__name__}: {problem}")
+            self.desktop.picture(f"problem-{len(self.lines)}")
+            for reason in re.findall(r"WARN linux_buddy::session: (.*)", self.app_log())[-1:]:
+                self.say(f"     Linux Buddy says: {reason}")
+            for entry in self.history()[self.seen_answers:]:
+                self.say(f"     meanwhile “{entry['question']}”, “{entry['answer']}”")
+        self.calm_down()
+
+    # Using the app
+
+    def command(self, *arguments):
+        self.desktop.run([self.app, *arguments], self.app_environment())
+
+    def app_environment(self):
+        more = {"RUST_LOG": "warn,linux_buddy=debug"}
+        if self.pretend:
+            more["ANTHROPIC_BASE_URL"] = self.pretend
+        # Linux Buddy reads its key itself. The test never sees it.
+        more["LINUX_BUDDY_KEYRING_BUS"] = self.keyring_bus
+        return more
+
+    def phase(self):
+        return self.desktop.state().get("phase")
+
+    def calm_down(self):
+        self.command("cancel")
+        try:
+            wait_until(lambda: self.phase() == "idle", 10, "The end of the answer")
+        except Problem as problem:
+            self.say(f"     {problem}")
+        self.seen_answers = len(self.history())
+        self.desktop.evaluate("test.buddy()._closeBoard?.(); 1")
+
+    def history(self):
+        try:
+            return json.loads((self.desktop.data / "history.json").read_text())
+        except (OSError, ValueError):
+            return []
+
+    def hold(self, keys, speech, during=None):
+        """Holds the keys while the microphone hears the speech. Returns when they were let go."""
+        self.desktop.evaluate(f"test.keys({list(keys)}, true); 1")
+        time.sleep(0.4)
+        file = next(self.speech.glob(f"{speech}-*.raw"))
+        player = self.desktop.start("speech", [
+            "pw-cat", "--playback", "--raw", "--format", "s16", "--channels", "1",
+            "--rate", file.stem.rsplit("-", 1)[1], "--target", "0", "-P", "{ node.name=asker }", str(file)])
+        time.sleep(0.15)
+        self.desktop.run(["pw-link", "asker:output_MONO", "fake-mic:input_MONO"])
+        if during:
+            during()
+        player.wait(timeout=30)
+        time.sleep(0.2)
+        self.desktop.evaluate(f"test.keys({list(reversed(keys))}, false); 1")
+        return time.monotonic()
+
+    def next_answer(self, seconds=60):
+        """Waits until the next answer is in the history."""
+        def newest():
+            entries = self.history()
+            return entries if len(entries) > self.seen_answers else None
+        entries = wait_until(newest, seconds, "The answer")
+        self.seen_answers = len(entries)
+        entry = max(entries, key=lambda entry: entry["id"])
+        self.say(f"     heard “{entry['question']}”")
+        self.say(f"     answered “{spoken(entry['answer'])}”")
+        return entry
+
+    def app_log(self):
+        return re.sub(r"\x1b\[[0-9;]*m", "", (self.desktop.folder / "app.log").read_text())
+
+    def last_times(self):
+        times = re.findall(r"answered: (.*)", self.app_log())
+        return times[-1] if times else "no times"
+
+    def arrow_at(self, row, seconds=30):
+        """Waits for the arrow and says where it points."""
+        state = wait_until(lambda: (s := self.desktop.state()).get("isPointing") and s, seconds, "The arrow")
+        x, y = state["target"]["x"], state["target"]["y"]
+        left, top, right, bottom = row
+        is_right = left <= x <= right and top <= y <= bottom
+        return is_right, f"points at {x:.0f},{y:.0f}, “{state['label']}”"
+
+    def ask_and_point(self, name, language="en"):
+        self.hold(TALK, name)
+        is_right, place = self.arrow_at(ROWS[name])
+        self.check("Arrow", is_right, place)
+        time.sleep(0.8)
+        self.desktop.picture(name)
+        entry = self.next_answer()
+        question = SPEECH[name][1]
+        self.check("Speech recognition", likeness(question, entry["question"]) >= 60,
+                   f"{likeness(question, entry['question'])}% of the words")
+        self.check("Language", f"[LANG:{language}]" in entry["answer"].replace(" ", ""), language)
+        self.say(f"     {self.last_times()}")
+        return entry
+
+    # The parts
+
+    def test_start(self):
+        wait_until(lambda: self.desktop.state().get("hasIcon"), 40, "The start of Linux Buddy")
+        time.sleep(4)
+        self.check("App, extension and top bar icon", True)
+        self.command()
+        time.sleep(2)
+        self.desktop.picture("window-home")
+        # The window would lie on top of the made-up picture's place only by chance, so it goes.
+        self.desktop.evaluate("global.get_window_actors().forEach(a => a.meta_window.delete(global.get_current_time())); 1")
+        time.sleep(1)
+
+    def test_question(self):
+        recorder, recording = self.start_recording()
+        entry = self.ask_and_point("volume")
+        wait_until(lambda: self.phase() == "idle", 30, "The end")
+        recorder.terminate()
+        recorder.wait(timeout=5)
+        self.check_voice(recording, spoken(entry["answer"]))
+        time.sleep(0.5)
+        state = self.desktop.state()
+        if state["suggestions"]:
+            suggestion = state["suggestions"][0]
+            self.desktop.picture("suggestions")
+            self.desktop.evaluate(f"test.click({suggestion['x']}, {suggestion['y']}); 1")
+            followed = self.next_answer()
+            self.check("Suggested question", followed["question"] == suggestion["text"])
+        else:
+            self.say("     Claude suggested nothing this time")
+
+    def start_recording(self):
+        file = self.desktop.folder / "heard.raw"
+        return self.desktop.start("recorder", [
+            "pw-cat", "--record", "--raw", "--format", "s16", "--channels", "1", "--rate", "16000",
+            "--target", "fake-speaker", "-P", "{ stream.capture.sink=true }", str(file)]), file
+
+    def check_voice(self, file, answer):
+        sound = array.array("h", file.read_bytes()[: file.stat().st_size // 2 * 2])
+        piece = 1600
+        loud = [math.sqrt(sum(s * s for s in sound[i:i + piece]) / piece) > 200
+                for i in range(0, len(sound) - piece, piece)]
+        seconds = sum(loud) / 10
+        # People speak about 2.5 words a second.
+        expected = len(words(answer)) / 2.5
+        self.check("Voice", seconds > expected * 0.4, f"{seconds:.1f} s of sound for {len(words(answer))} words")
+
+    def test_guide(self):
+        self.hold(TALK, "guide")
+        is_right, place = self.arrow_at(ROWS["guide"])
+        self.check("Arrow of the first step", is_right, place)
+        wait_until(lambda: self.phase() == "speaking", 20, "The voice")
+        x, y = middle(ROWS["guide"])
+        self.desktop.evaluate(f"test.click({x}, {y}); 1")
+        clicked = time.monotonic()
+        self.next_answer(10)
+        self.check("Click during the voice counts", True)
+        self.next_answer()
+        self.say(f"     next step {time.monotonic() - clicked:.1f} s after the click, {self.last_times()}")
+
+    def test_german(self):
+        self.ask_and_point("german", "de")
+        wait_until(lambda: self.phase() in ("idle", "waiting"), 30, "The end")
+        self.hold(TALK, "short")
+        entry = self.next_answer()
+        self.check("Short question stays in German", bool(GERMAN.search(spoken(entry["answer"]))))
+
+    def test_circle(self):
+        x, y = middle(SUSPEND_ROW)
+        half_width, half_height = (SUSPEND_ROW[2] - SUSPEND_ROW[0]) / 2 + 15, 42
+        self.desktop.evaluate(f"test.move({x + half_width}, {y}); 1")
+
+        def circle():
+            self.desktop.evaluate(f"test.circle({x}, {y}, {half_width}, {half_height}, 900); 1")
+            time.sleep(1)
+            self.check("Line follows the mouse", self.desktop.state()["hasTrail"])
+            self.desktop.picture("circle")
+        self.hold(TALK, "circle", circle)
+        entry = self.next_answer()
+        self.check("Claude knows what was circled",
+                   any(word in entry["answer"].lower() for word in ("suspend", "sleep")))
+
+    def test_board(self):
+        self.hold(TALK, "board")
+        wait_until(lambda: self.desktop.state()["hasBoard"], 40, "The picture board")
+        entry = self.next_answer(120)
+        wait_until(lambda: self.phase() == "idle", 60, "The end")
+        written = entry["answer"].count("[DRAW:")
+        # The sheet also holds its dots and the labels.
+        drawn = self.desktop.state()["drawings"]
+        self.desktop.picture("board")
+        self.check("Picture board", written >= 5 and drawn > written, f"{written} drawings by Claude")
+        self.say(f"     {self.last_times()}")
+
+    def test_typed(self):
+        self.command("ask", "What is the battery level?")
+        self.check("Typed question", "84" in self.next_answer()["answer"])
+
+    def test_stop(self):
+        self.command("ask", "Tell me in detail what every setting on this page does.")
+        wait_until(lambda: self.phase() == "speaking", 40, "The voice")
+        time.sleep(1)
+        start = time.monotonic()
+        self.desktop.evaluate(f"test.keys({list(TALK)}, true); test.later(60, () => test.keys({list(reversed(TALK))}, false)); 1")
+        wait_until(lambda: self.phase() == "idle", 5, "Stopping with a tap")
+        self.check("A tap on the key stops the answer", True, f"after {time.monotonic() - start:.1f} s")
+
+    def test_release(self):
+        """People let go of the keys in any order. GNOME reports it only if the last key comes up first."""
+        for name, keys, phase in (("ask", TALK, "listening"), ("dictate", DICTATE, "dictating")):
+            missed = []
+            for order in itertools.permutations(keys):
+                self.desktop.evaluate(f"test.keys({list(keys)}, true); 1")
+                wait_until(lambda: self.phase() == phase, 5, "Listening")
+                time.sleep(0.6)
+                self.desktop.evaluate(f"test.release({list(order)}, 70); 1")
+                try:
+                    wait_until(lambda: self.phase() != phase, 1.5, "Stopping")
+                except Problem:
+                    missed.append(" ".join(KEY_NAMES[key] for key in order))
+                # The other keys come up a little later.
+                time.sleep(0.3)
+                self.calm_down()
+            self.check(f"Stops when you let go of the keys to {name}", not missed,
+                       f"but not in the order {', '.join(missed)}" if missed else "in every order")
+
+    def test_silence(self):
+        """A lost release must not record for minutes, but whoever holds the keys may think in peace."""
+        self.desktop.evaluate(f"test.keys({list(DICTATE)}, true); 1")
+        time.sleep(1)
+        self.desktop.picture("dictating")
+        time.sleep(12)
+        self.check("Keeps listening while you hold the keys", self.phase() == "dictating")
+        self.desktop.evaluate(f"test.release({list(DICTATE)}, 70); 1")
+        self.calm_down()
+        self.command("dictate", "toggle")
+        wait_until(lambda: self.phase() == "dictating", 5, "Listening")
+        start = time.monotonic()
+        wait_until(lambda: self.phase() != "dictating", 15, "Stopping after a silence")
+        self.check("Stops after a long silence", True, f"after {time.monotonic() - start:.0f} s")
+
+    def test_dictation(self):
+        self.dictate("Dictation into another app")
+
+    def test_menu(self):
+        """The keys of apps normally do nothing while a menu of the desktop is open."""
+        self.dictate("Dictation while the calendar is open", lambda: self.desktop.evaluate("test.click(960, 14); 1"))
+
+    def dictate(self, name, prepare=None):
+        log = f"dictation-{len(self.lines)}"
+        window = self.desktop.start(log, ["zenity", "--entry", "--title=Dictation", "--text=Text"])
+        time.sleep(2.5)
+        self.desktop.evaluate("test.hidePicture(); 1")
+        if prepare:
+            prepare()
+            time.sleep(1)
+        self.hold(DICTATE, "dictation")
+        wait_until(lambda: self.phase() == "idle", 20, "The dictation")
+        time.sleep(1)
+        self.desktop.picture(log)
+        self.desktop.evaluate("test.keys([0xff0d], true); test.keys([0xff0d], false); 1")
+        window.wait(timeout=5)
+        text = (self.desktop.folder / f"{log}.log").read_text().strip().splitlines()
+        share = likeness(SPEECH["dictation"][1], text[-1] if text else "")
+        self.check(name, share >= 80, f"{share}% of the words")
+
+    def test_style(self):
+        self.hold(TALK, "style")
+        self.next_answer()
+        style = wait_until(lambda: self.settings().get("answer_style"), 5, "Remembering the wish")
+        self.check("Remembers how you like the answers", True, f"“{style}”")
+
+    def settings(self):
+        return tomllib.loads(self.desktop.config.read_text())
+
+    def test_hiding(self):
+        self.calm_down()
+        time.sleep(20)
+        state = self.desktop.state()
+        self.check("Arrow hides when nobody uses it", not state["isVisible"])
+        self.check("Captions and suggestions go away", state["caption"] is None and not state["suggestions"])
+        self.desktop.picture("nothing-left")
+
+    def test_window(self):
+        self.command()
+        time.sleep(2)
+        frame = self.desktop.evaluate(
+            "const w = global.get_window_actors().map(a => a.meta_window).find(w => w.get_wm_class()?.includes('linuxbuddy')).get_frame_rect(); ({x: w.x, y: w.y, width: w.width})")
+        for page, place in (("history", 0.397), ("usage", 0.613), ("settings", 0.813)):
+            self.desktop.evaluate(f"test.click({frame['x'] + frame['width'] * place}, {frame['y'] + 23}); 1")
+            time.sleep(1.5)
+            self.desktop.picture(f"window-{page}")
+        self.check("History", len(self.history()) >= 8, f"{len(self.history())} answers")
+
+    def cost(self):
+        answers = {"input": 0, "stored": 0, "recalled": 0, "output": 0, "answers": 0}
+        try:
+            log = tomllib.loads((self.desktop.data / "usage.toml").read_text())
+        except OSError:
+            return
+        for models in log.values():
+            for tally in models.values():
+                for name in answers:
+                    answers[name] += tally.get(name, 0)
+        dollars = (answers["input"] * 2 + answers["stored"] * 2.5 + answers["recalled"] * 0.1
+                   + answers["output"] * 10) / 1e6
+        self.say(f"\nCost of these answers: ${dollars:.3f} for {answers['answers']}, {answers}")
+
+    def run_all(self, picture):
+        self.step("Start", self.test_start)
+        self.desktop.evaluate(f"test.showPicture({json.dumps(str(picture))}); 1")
+        self.step("Question by voice", self.test_question)
+        if not self.history():
+            self.say("     Without an answer from Claude, the rest makes no sense.")
+            return
+        self.step("Step by step", self.test_guide)
+        self.step("German", self.test_german)
+        self.step("Circling", self.test_circle)
+        self.step("Picture board", self.test_board)
+        self.step("Typed question", self.test_typed)
+        self.step("Stopping", self.test_stop)
+        self.step("Letting go", self.test_release)
+        self.step("Silence", self.test_silence)
+        self.step("Dictation", self.test_dictation)
+        self.step("Open menu", self.test_menu)
+        self.step("Answer style", self.test_style)
+        self.step("Hiding", self.test_hiding)
+        self.step("Window", self.test_window)
+        self.cost()
+
+
+def record_speech(desktop, speak, models):
+    folder = desktop.folder / "speech"
+    folder.mkdir()
+    text = "".join(f"{name}|{language}|{line}\n" for name, (language, line) in SPEECH.items())
+    subprocess.run([speak, str(models), str(folder)], input=text, text=True, check=True,
+                   env=desktop.environment, stderr=subprocess.DEVNULL, timeout=120)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=Path("linux-buddy-test"))
+    parser.add_argument("--data", type=Path,
+                        default=Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "linux-buddy",
+                        help="folder with the speech models, which is only read")
+    parser.add_argument("--pretend", metavar="URL", help="stand-in for Claude, for development builds")
+    parser.add_argument("--without-comparison", action="store_true", help="leave out the other models")
+    options = parser.parse_args()
+    tools = {name: os.environ[f"BUDDY_TEST_{name.upper()}"] for name in
+             ("app", "examples", "data_dirs", "portals", "portal", "portal_gnome", "bus_config")}
+    models = options.data / "models"
+    if not models.is_dir():
+        sys.exit(f"The speech models are missing in {models}.")
+    keyring = os.environ.get("DBUS_SESSION_BUS_ADDRESS", f"unix:path=/run/user/{os.getuid()}/bus")
+    output = options.output.resolve()
+
+    with Desktop(tools, output) as desktop:
+        (desktop.data / "models").symlink_to(models.resolve())
+        desktop.config.write_text(f"monthly_limit = {LIMIT}\n")
+        record_speech(desktop, f"{tools['examples']}/speak", desktop.data)
+        test = Test(desktop, tools["app"], options.pretend)
+        test.keyring_bus = keyring
+        desktop.start("app", [tools["app"], "--background"], test.app_environment())
+        picture = desktop.folder / "screen.png"
+        shutil.copy(HERE / "../../data/test-screen.png", picture)
+        test.run_all(picture)
+        if not options.without_comparison and test.history():
+            test.say("\nOther models and smaller pictures")
+            result = desktop.run([f"{tools['examples']}/compare"], test.app_environment(), 900)
+            test.say(result.stdout if result.returncode == 0 else f"FAIL {result.stderr[-500:]}")
+    test.say(f"\n{'Everything works' if not test.failures else f'{test.failures} checks failed'}")
+    (output / "report.txt").write_text("\n".join(test.lines) + "\n")
+    print(f"The report and the pictures are in {output}")
+    sys.exit(bool(test.failures))
+
+
+if __name__ == "__main__":
+    main()

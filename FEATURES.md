@@ -52,6 +52,8 @@ Numbers 9 to 15 are bigger. They use more Claude credit, and some need access to
 | **Start at login** | Not mentioned | On or off | Done in 0.4 |
 | **Claude model** | Not mentioned | Haiku, Sonnet or Opus | Done in 0.4 |
 | **Tidy dictation** | A language model cleans up the text | An option for later, off by default: it costs credit and sends the text to Claude | Later |
+| **Web search** | Not checked | For answers that need current information. Kept for later because every search costs extra. | Later |
+| **Save an answer as a note** | Not checked | Undecided | Open |
 | **Dictionary** | Personal words for dictation | | Open |
 | **Answer style** | Remembers it | Say "shorter answers" once, and it stays. A short text in the settings shows it. | Done in 0.6 |
 | **Account** | Billing, plans, referrals | Not needed. You use your own Claude API key. | |
