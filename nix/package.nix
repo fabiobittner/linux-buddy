@@ -15,8 +15,9 @@ let
   speechVersion = lib.removePrefix "=" dependencies.sherpa-onnx.version;
 in
 # The app would crash with any other version, because the library's data layout changes.
-assert lib.assertMsg (sherpa-onnx.version == speechVersion)
-  "Linux Buddy needs sherpa-onnx ${speechVersion}, but this nixpkgs has ${sherpa-onnx.version}.";
+assert lib.assertMsg (
+  sherpa-onnx.version == speechVersion
+) "Linux Buddy needs sherpa-onnx ${speechVersion}, but this nixpkgs has ${sherpa-onnx.version}.";
 rustPlatform.buildRustPackage {
   pname = "linux-buddy";
   version = (lib.importTOML ../Cargo.toml).package.version;

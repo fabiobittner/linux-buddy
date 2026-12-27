@@ -1,0 +1,7 @@
+---
+default: true
+line-length: false  # a paragraph is one line
+no-bare-urls: false
+no-duplicate-heading:
+  siblings_only: true
+no-inline-html: false

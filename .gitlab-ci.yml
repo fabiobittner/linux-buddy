@@ -1,0 +1,80 @@
+# GitLab CI, https://docs.gitlab.com/ci/yaml/
+---
+stages:
+- codestyle
+- safety
+- test
+- build
+
+.nix:
+  image: docker.io/nixos/nix:2.34.9
+  needs: []
+  variables:
+    NIX_CONFIG: experimental-features = nix-command flakes
+
+.rules:
+  only:
+  - merge_requests
+  - main
+
+# Compiling takes the most minutes, so it happens before a merge and only for a change of the app.
+.compile:
+  extends: .nix
+  only:
+    refs:
+    - merge_requests
+    changes:
+    - .gitlab-ci.yml
+    - Cargo.*
+    - clippy.toml
+    - data/**/*
+    - deny.toml
+    - examples/**/*
+    - extension/**/*
+    - flake.*
+    - nix/**/*
+    - src/**/*
+    - tests/**/*
+
+precommit:
+  stage: codestyle
+  extends: [.nix, .rules]
+  script:
+  - nix develop .#lint --command just lint
+
+messages:
+  stage: codestyle
+  extends: .nix
+  only:
+  - merge_requests
+  variables:
+    GIT_DEPTH: 0
+  script:
+  - nix develop .#lint --command gitlint --commits "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD"
+
+gitleaks:
+  stage: safety
+  extends: [.nix, .rules]
+  variables:
+    GIT_DEPTH: 0  # scan the whole history, not a shallow clone
+  script:
+  - nix develop .#lint --command gitleaks git --platform gitlab --redact --verbose .
+
+audit:
+  stage: safety
+  extends: [.nix, .rules]
+  allow_failure: true
+  script:
+  - nix develop .#lint --command just audit
+
+test:
+  stage: test
+  extends: .compile
+  script:
+  - nix develop --command just check test
+
+build:
+  stage: build
+  extends: .compile
+  script:
+  - nix develop .#lint --command just build

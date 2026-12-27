@@ -24,17 +24,33 @@
           environment.systemPackages = [ self.packages.${pkgs.stdenv.hostPlatform.system}.default ];
         };
 
-      devShells = forAllSystems (pkgs: {
-        default = pkgs.mkShell {
-          inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.default ];
-          packages = [
-            pkgs.clippy
-            pkgs.rustfmt
-            pkgs.cargo-audit
-            pkgs.cargo-deny
+      devShells = forAllSystems (
+        pkgs:
+        let
+          tools = with pkgs; [
+            biome
+            cargo
+            cargo-deny
+            check-jsonschema
+            gitleaks
+            gitlint
+            just
+            markdownlint-cli2
+            nixfmt
+            prek
+            rustfmt
+            yamllint
           ];
-          SHERPA_ONNX_LIB_DIR = "${pkgs.lib.getLib pkgs.sherpa-onnx}/lib";
-        };
-      });
+        in
+        {
+          default = pkgs.mkShell {
+            inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.default ];
+            packages = tools ++ [ pkgs.clippy ];
+            SHERPA_ONNX_LIB_DIR = "${pkgs.lib.getLib pkgs.sherpa-onnx}/lib";
+          };
+          # Without the libraries of the app, so that the pipeline downloads less.
+          lint = pkgs.mkShellNoCC { packages = tools; };
+        }
+      );
     };
 }

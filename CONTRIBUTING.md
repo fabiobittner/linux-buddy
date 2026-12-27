@@ -9,14 +9,22 @@
 
 ## Develop
 
-With [Nix](https://nixos.org), `nix develop` opens a shell with everything the project needs.
+With [Nix](https://nixos.org), `nix develop` opens a shell with everything the project needs. With [direnv](https://direnv.net), that happens by itself when you enter the folder.
 
 ```sh
 nix develop
-cargo test
-cargo clippy --all-targets -- -D warnings
-cargo deny check
+just setup    # once: install the Git hooks
+just check    # look for mistakes in the Rust code
+just test     # run the tests, or e.g. `just test history`
+just lint     # run all hooks on all files
+just build    # build the package, as it gets installed
 ```
+
+Run `just` to see all recipes.
+
+[prek](https://prek.j178.dev) runs the hooks in [`.pre-commit-config.yaml`](.pre-commit-config.yaml) before each commit. They check the format of the files and the commit message, and look for passwords and keys. When a hook changes a file, the commit stops: add the file and commit again. Never skip the hooks with `--no-verify`.
+
+GitLab runs the same checks for each merge request, scans the whole history for passwords and keys, and reports known vulnerabilities in the Rust packages. If the app changes, it also runs the tests and builds the package. A commit that changes only documents can be pushed without a pipeline: `git push -o ci.skip`.
 
 Whenever the interface between the app and the GNOME extension changes, count up `VERSION` in `extension/extension.js` and `OVERLAY_VERSION` in `src/desktop/gnome.rs`. They must be the same.
 

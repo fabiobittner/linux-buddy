@@ -1,0 +1,67 @@
+# Pre-commit configuration for prek, https://prek.j178.dev/
+# `nix develop` provides the tools, so that flake.lock alone names their versions
+# and they also run on NixOS, where downloaded programs don't.
+---
+default_install_hook_types: [commit-msg, pre-commit]
+default_stages: [pre-commit]
+repos:
+- repo: builtin
+  hooks:
+  - id: check-added-large-files
+  - id: check-json
+  - id: check-merge-conflict
+  - id: check-toml
+  - id: detect-private-key
+  - id: end-of-file-fixer
+  - id: trailing-whitespace
+- repo: local
+  hooks:
+  - id: check-gitlab-ci
+    name: Check .gitlab-ci.yml against the schema of GitLab
+    language: system
+    files: ^\.gitlab-ci\.yml$
+    entry: check-jsonschema --builtin-schema vendor.gitlab-ci --data-transform gitlab-ci
+  - id: gitleaks
+    name: Look for passwords and keys in the changes
+    language: system
+    pass_filenames: false
+    entry: gitleaks git --pre-commit --redact --staged --verbose
+  - id: markdownlint-cli2
+    name: Check Markdown
+    language: system
+    types: [markdown]
+    entry: markdownlint-cli2
+  - id: yamllint
+    name: Check YAML
+    language: system
+    types: [yaml]
+    entry: yamllint --strict
+  - id: nixfmt
+    name: Format Nix
+    language: system
+    types: [nix]
+    entry: nixfmt
+  - id: cargo-fmt
+    name: Format Rust
+    language: system
+    types: [rust]
+    pass_filenames: false
+    entry: cargo fmt
+  - id: biome-lint
+    name: Check JavaScript
+    language: system
+    files: \.js$
+    entry: biome lint --error-on-warnings
+  - id: gitlint
+    name: Check the commit message
+    language: system
+    stages: [commit-msg]
+    entry: gitlint --staged --msg-filename
+  - id: no-ai-coauthor
+    name: Refuse AI attribution in commit message
+    language: system
+    stages: [commit-msg]
+    entry: >-
+      sh -c 'ai=$(git interpret-trailers --parse "$1" | grep -iE
+      "^(co-authored-by:.*@(anthropic|openai|cursor)\.com|made-with: cursor|claude-session:)")
+      || exit 0; echo "No AI attribution in commits, remove: $ai"; exit 1' --
