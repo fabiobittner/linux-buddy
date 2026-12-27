@@ -1,4 +1,4 @@
-//! The window: setup on the first start, the text of the conversation, and the speech setting.
+//! The window: the conversation with the remaining setup, the usage, and the settings.
 
 use std::{cell::Cell, rc::Rc};
 
@@ -6,61 +6,108 @@ use gtk::{gio, glib, prelude::*};
 use tokio::sync::mpsc;
 
 use crate::{
-    backend::{Request, Status, Update},
+    backend::{Change, Request, Status, Update},
     config::SpeechMode,
-    desktop::Phase,
+    desktop::{Phase, gnome::Keys},
     secrets::Service,
     session::{Command, Event},
+    usage::{Period, Summary},
 };
 
 const SPACING: i32 = 12;
 const MARGIN: i32 = 24;
+/// The models to choose from. Another one can be named in the settings file.
+const MODELS: [(&str, &str); 3] = [
+    ("claude-haiku-5-5", "Haiku 5.5 (fast, about 1/20 of the price)"),
+    ("claude-sonnet-5-6", "Sonnet 5.6 (recommended)"),
+    ("claude-opus-5-6", "Opus 5.6 (most thorough, twice the price)"),
+];
+const VOICES: u8 = 10;
+const SPEEDS: [(f32, &str); 4] =
+    [(0.85, "Slower"), (1.0, "Normal"), (1.15, "Faster"), (1.3, "Much faster")];
+const BILLING: &str = "https://platform.claude.com/spending/billing";
 
 pub struct Window {
     window: gtk::ApplicationWindow,
     requests: mpsc::Sender<Request>,
-    models: Step,
-    download: gtk::ProgressBar,
-    claude: Step,
-    screenshots: Step,
-    shortcut: Step,
-    cloud_keys: gtk::Box,
-    speech: gtk::DropDown,
-    phase: gtk::Label,
-    question: gtk::Label,
-    answer: gtk::Label,
-    problem: gtk::Label,
+    conversation: Conversation,
+    setup: Setup,
+    keys: [gtk::Label; 4],
+    usage: UsagePage,
+    settings: Rc<Settings>,
     is_ready: Cell<bool>,
 }
 
-/// One line of the setup: what it is, how it stands, and what to press.
+struct Conversation {
+    phase: gtk::Label,
+    stop: gtk::Button,
+    question: gtk::Label,
+    answer: gtk::Label,
+    problem: gtk::Label,
+    suggestions: gtk::Box,
+}
+
+/// The steps before the first question. Each one disappears once it is done.
+struct Setup {
+    area: gtk::Box,
+    /// Shown instead, once everything is done.
+    keys: gtk::Box,
+    models: Step,
+    download: gtk::ProgressBar,
+    claude: gtk::Box,
+    screenshots: Step,
+    shortcut: Step,
+}
+
+struct UsagePage {
+    today: gtk::Label,
+    month: gtk::Label,
+    total: gtk::Label,
+    is_incomplete: gtk::Label,
+}
+
+struct Settings {
+    requests: mpsc::Sender<Request>,
+    model: gtk::DropDown,
+    model_names: gtk::StringList,
+    captions: gtk::Switch,
+    login: gtk::Switch,
+    speech: gtk::DropDown,
+    voice: gtk::DropDown,
+    speed: gtk::DropDown,
+    offline: gtk::Box,
+    cloud: gtk::Box,
+    /// While the window shows a stored value, that is no choice of the user.
+    is_updating: Cell<bool>,
+}
+
+/// One line of the setup: what to do, why, and what to press.
 struct Step {
     row: gtk::Box,
-    state: gtk::Label,
     button: gtk::Button,
 }
 
 impl Step {
-    fn new(title: &str, state: &str, button: &str) -> Self {
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
-        let texts = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        texts.set_hexpand(true);
-        let title = text_label(title);
-        title.add_css_class("heading");
-        let state = text_label(state);
-        texts.append(&title);
-        texts.append(&state);
+    fn new(title: &str, text: &str, button: &str) -> Self {
         let button = gtk::Button::with_mnemonic(button);
         button.set_valign(gtk::Align::Center);
+        let texts = vertical(2);
+        texts.set_hexpand(true);
+        texts.append(&heading(title));
+        texts.append(&text_label(text));
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
         row.append(&texts);
         row.append(&button);
-        Self { row, state, button }
+        Self { row, button }
     }
 
-    fn done(&self, state: &str) {
-        self.state.set_text(state);
-        self.button.set_visible(false);
+    fn on_click(&self, requests: &mpsc::Sender<Request>, request: fn() -> Request) {
+        on_click(&self.button, requests, request);
     }
+}
+
+fn vertical(spacing: i32) -> gtk::Box {
+    gtk::Box::new(gtk::Orientation::Vertical, spacing)
 }
 
 fn text_label(text: &str) -> gtk::Label {
@@ -70,49 +117,408 @@ fn text_label(text: &str) -> gtk::Label {
     label
 }
 
+fn heading(text: &str) -> gtk::Label {
+    let label = text_label(text);
+    label.add_css_class("heading");
+    label
+}
+
 /// A text that screen readers read out as soon as it appears.
 fn alert_label() -> gtk::Label {
     gtk::Label::builder().accessible_role(gtk::AccessibleRole::Alert).xalign(0.0).wrap(true).build()
 }
 
-impl Window {
-    pub fn new(app: &gtk::Application, requests: mpsc::Sender<Request>) -> Rc<Self> {
-        let this = Rc::new(Self {
-            window: gtk::ApplicationWindow::builder()
-                .application(app)
-                .title("Linux Buddy")
-                .default_width(560)
-                .default_height(640)
-                .hide_on_close(true)
-                .build(),
+/// A line with a name on the left and its control on the right.
+fn setting(name: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let label = gtk::Label::with_mnemonic(name);
+    label.set_mnemonic_widget(Some(control));
+    label.set_hexpand(true);
+    label.set_xalign(0.0);
+    label.set_wrap(true);
+    control.set_valign(gtk::Align::Center);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
+    row.append(&label);
+    row.append(control);
+    row
+}
+
+/// A line with a name on the left and a value on the right.
+fn fact(name: &str, value: &gtk::Label) -> gtk::Box {
+    let label = text_label(name);
+    label.set_hexpand(true);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
+    row.append(&label);
+    row.append(value);
+    row
+}
+
+fn on_click(button: &gtk::Button, requests: &mpsc::Sender<Request>, request: fn() -> Request) {
+    let requests = requests.clone();
+    button.connect_clicked(move |_| submit(&requests, request()));
+}
+
+/// A field for a key, which is stored in the keyring and never shown again.
+fn key_entry(requests: &mpsc::Sender<Request>, service: Service, text: &str) -> gtk::Box {
+    let name = format!("{} API key", service.name());
+    let entry = gtk::PasswordEntry::builder().show_peek_icon(true).hexpand(true).build();
+    entry.update_property(&[gtk::accessible::Property::Label(&name)]);
+    let button = gtk::Button::with_label("Save key");
+    let line = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
+    line.append(&entry);
+    line.append(&button);
+    let area = vertical(SPACING / 2);
+    area.append(&heading(&name));
+    area.append(&text_label(text));
+    area.append(&line);
+
+    let requests = requests.clone();
+    let pressed = button.clone();
+    entry.connect_activate(move |_| pressed.emit_clicked());
+    button.connect_clicked(move |_| {
+        let key = entry.text();
+        if !key.trim().is_empty() {
+            submit(&requests, Request::SaveKey(service, key.into()));
+            entry.set_text("");
+        }
+    });
+    area
+}
+
+fn scrolled(sections: &[&gtk::Widget]) -> gtk::ScrolledWindow {
+    let page = vertical(SPACING * 2);
+    page.set_margin_top(MARGIN);
+    page.set_margin_bottom(MARGIN);
+    page.set_margin_start(MARGIN);
+    page.set_margin_end(MARGIN);
+    for section in sections {
+        page.append(*section);
+    }
+    gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&page).build()
+}
+
+impl Conversation {
+    fn new(requests: &mpsc::Sender<Request>) -> Self {
+        let phase = text_label("Starting…");
+        phase.add_css_class("title-2");
+        phase.set_hexpand(true);
+        let question = text_label("");
+        question.add_css_class("heading");
+        let answer = text_label("");
+        answer.set_selectable(true);
+        let problem = alert_label();
+        problem.add_css_class("error");
+        for label in [&question, &answer, &problem] {
+            label.set_visible(false);
+        }
+        let stop = gtk::Button::with_mnemonic("_Stop");
+        stop.set_visible(false);
+        on_click(&stop, requests, || Request::Conversation(Command::Cancel));
+        let suggestions = vertical(SPACING / 2);
+        suggestions.set_visible(false);
+        Self { phase, stop, question, answer, problem, suggestions }
+    }
+
+    fn widget(&self) -> gtk::Box {
+        let top = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
+        top.append(&self.phase);
+        top.append(&self.stop);
+        let area = vertical(SPACING);
+        area.append(&top);
+        area.append(&self.problem);
+        area.append(&self.question);
+        area.append(&self.answer);
+        area.append(&self.suggestions);
+        area
+    }
+
+    fn clear(&self) {
+        for label in [&self.problem, &self.question, &self.answer] {
+            label.set_visible(false);
+        }
+    }
+
+    fn hear(&self, question: &str) {
+        self.problem.set_visible(false);
+        self.question.set_text(question);
+        self.question.set_visible(true);
+        self.answer.set_text("");
+    }
+
+    fn say(&self, sentence: &str) {
+        let text = format!("{} {sentence}", self.answer.text());
+        self.answer.set_text(text.trim());
+        self.answer.set_visible(true);
+    }
+
+    fn suggest(&self, requests: &mpsc::Sender<Request>, questions: Vec<String>) {
+        while let Some(old) = self.suggestions.first_child() {
+            self.suggestions.remove(&old);
+        }
+        self.suggestions.set_visible(!questions.is_empty());
+        for question in questions {
+            let button = gtk::Button::with_label(&question);
+            button.set_halign(gtk::Align::Start);
+            let requests = requests.clone();
+            button.connect_clicked(move |_| {
+                send_command(&requests, Command::Ask(question.clone()));
+            });
+            self.suggestions.append(&button);
+        }
+    }
+}
+
+impl Setup {
+    fn new(requests: &mpsc::Sender<Request>, talk: &gtk::Label, dictate: &gtk::Label) -> Self {
+        let models = Step::new(
+            "Offline speech",
+            "Needs a one-time download of 620 MB. After that, your voice stays on this computer.",
+            "_Download",
+        );
+        models.on_click(requests, || Request::InstallModels);
+        let screenshots = Step::new(
+            "Screenshots",
+            "A picture of your screens is sent to Claude with each question, then deleted here.",
+            "_Allow",
+        );
+        screenshots.on_click(requests, || Request::AllowScreenshots);
+        let shortcut =
+            Step::new("Keys to hold", "One to ask, and one to dictate into any app.", "S_et up");
+        shortcut.on_click(requests, || Request::SetUpShortcut);
+        let claude = key_entry(
             requests,
-            models: Step::new(
-                "Offline speech",
-                "Needs a one-time download of 620 MB. After that, your voice stays on this computer.",
-                "_Download",
-            ),
-            download: gtk::ProgressBar::new(),
-            claude: Step::new(
-                "Claude API key",
-                "Claude answers the questions. Create a key at platform.claude.com. It is kept in \
-                 your keyring.",
-                "_Save key",
-            ),
-            screenshots: Step::new(
-                "Screenshots",
-                "A picture of your screens is sent to Claude with each question, then deleted here.",
-                "_Allow",
-            ),
-            shortcut: Step::new("Key to hold while you speak", "Not set up yet", "S_et up"),
-            cloud_keys: gtk::Box::new(gtk::Orientation::Vertical, SPACING),
+            Service::Claude,
+            "Claude answers the questions. Create a key at platform.claude.com. It is kept in your \
+             keyring.",
+        );
+        let download = gtk::ProgressBar::new();
+        download.set_visible(false);
+
+        let area = vertical(SPACING * 2);
+        area.append(&models.row);
+        area.append(&download);
+        area.append(&claude);
+        area.append(&screenshots.row);
+        area.append(&shortcut.row);
+
+        let keys = vertical(SPACING);
+        keys.append(&heading("Hold a key, speak, and let go"));
+        keys.append(&fact("To ask about anything on your screen", talk));
+        keys.append(&fact("To write into the app you are using", dictate));
+        keys.set_visible(false);
+        Self { area, keys, models, download, claude, screenshots, shortcut }
+    }
+
+    fn refresh(&self) {
+        let steps: [&gtk::Widget; 4] = [
+            self.models.row.upcast_ref(),
+            self.claude.upcast_ref(),
+            self.screenshots.row.upcast_ref(),
+            self.shortcut.row.upcast_ref(),
+        ];
+        let has_open_step = steps.iter().any(|step| step.get_visible());
+        self.area.set_visible(has_open_step);
+        self.keys.set_visible(!has_open_step);
+    }
+
+    fn is_done(&self) -> bool {
+        !self.area.get_visible()
+    }
+}
+
+impl UsagePage {
+    fn new() -> Self {
+        let is_incomplete = text_label(
+            "Some answers came from a model whose price this version does not know. They are \
+             counted, but not included in the cost.",
+        );
+        is_incomplete.set_visible(false);
+        let value = || text_label("Nothing yet");
+        Self { today: value(), month: value(), total: value(), is_incomplete }
+    }
+
+    fn widget(&self) -> gtk::ScrolledWindow {
+        let facts = vertical(SPACING);
+        facts.append(&heading("Answers from Claude"));
+        facts.append(&fact("Today", &self.today));
+        facts.append(&fact("This month", &self.month));
+        facts.append(&fact("Since version 0.3", &self.total));
+        facts.append(&self.is_incomplete);
+        let note = text_label(
+            "The cost is an estimate from Anthropic's list prices of December 2026, before taxes. \
+             Dictation and offline speech cost nothing. AssemblyAI and ElevenLabs bill you \
+             separately. These numbers stay on this computer.",
+        );
+        let link = gtk::LinkButton::with_label(BILLING, "See your exact bill and credit");
+        link.set_halign(gtk::Align::Start);
+        scrolled(&[facts.upcast_ref(), note.upcast_ref(), link.upcast_ref()])
+    }
+
+    fn show(&self, summary: &Summary) {
+        self.today.set_text(&describe(summary.today));
+        self.month.set_text(&describe(summary.month));
+        self.total.set_text(&describe(summary.total));
+        self.is_incomplete.set_visible(summary.total.is_incomplete);
+    }
+}
+
+fn describe(period: Period) -> String {
+    let answers = match period.answers {
+        0 => return "Nothing yet".to_owned(),
+        1 => "1 answer".to_owned(),
+        count => format!("{count} answers"),
+    };
+    if period.dollars < 0.01 {
+        format!("{answers}, less than $0.01")
+    } else {
+        format!("{answers}, about ${:.2}", period.dollars)
+    }
+}
+
+impl Settings {
+    fn new(requests: mpsc::Sender<Request>) -> Rc<Self> {
+        let model_names = gtk::StringList::new(&MODELS.map(|(_, name)| name));
+        let voices: Vec<_> = (1..=VOICES).map(|number| format!("Voice {number}")).collect();
+        let voices: Vec<_> = voices.iter().map(String::as_str).collect();
+        let this = Rc::new(Self {
+            requests,
+            model: gtk::DropDown::builder().model(&model_names).build(),
+            model_names,
+            captions: gtk::Switch::new(),
+            login: gtk::Switch::new(),
             speech: gtk::DropDown::from_strings(&[
                 "On this computer (free)",
                 "AssemblyAI and ElevenLabs (paid)",
             ]),
-            phase: text_label("Starting…"),
-            question: text_label(""),
-            answer: text_label(""),
-            problem: alert_label(),
+            voice: gtk::DropDown::from_strings(&voices),
+            speed: gtk::DropDown::from_strings(&SPEEDS.map(|(_, name)| name)),
+            offline: vertical(SPACING),
+            cloud: vertical(SPACING),
+            is_updating: Cell::new(false),
+        });
+        this.connect();
+        this
+    }
+
+    fn connect(self: &Rc<Self>) {
+        self.on_select(&self.model, |index| {
+            MODELS.get(index).map(|(model, _)| Change::Model((*model).to_owned()))
+        });
+        self.on_select(&self.speech, |index| {
+            let mode = if index == 1 { SpeechMode::Cloud } else { SpeechMode::Offline };
+            Some(Change::Speech(mode))
+        });
+        self.on_select(&self.voice, |index| u8::try_from(index).ok().map(Change::Voice));
+        self.on_select(&self.speed, |index| {
+            SPEEDS.get(index).map(|(speed, _)| Change::Speed(*speed))
+        });
+        self.on_switch(&self.captions, |is_on| Request::Change(Change::Captions(is_on)));
+        self.on_switch(&self.login, Request::StartAtLogin);
+    }
+
+    fn on_select(self: &Rc<Self>, list: &gtk::DropDown, change: fn(usize) -> Option<Change>) {
+        let this = Rc::downgrade(self);
+        list.connect_selected_notify(move |list| {
+            if let Some(this) = this.upgrade()
+                && !this.is_updating.get()
+                && let Some(change) = change(list.selected() as usize)
+            {
+                submit(&this.requests, Request::Change(change));
+            }
+        });
+    }
+
+    fn on_switch(self: &Rc<Self>, switch: &gtk::Switch, request: fn(bool) -> Request) {
+        let this = Rc::downgrade(self);
+        switch.connect_active_notify(move |switch| {
+            if let Some(this) = this.upgrade()
+                && !this.is_updating.get()
+            {
+                submit(&this.requests, request(switch.is_active()));
+            }
+        });
+    }
+
+    fn widget(&self, talk: &gtk::Label, dictate: &gtk::Label) -> gtk::ScrolledWindow {
+        let answers = vertical(SPACING);
+        answers.append(&heading("Answers"));
+        answers.append(&setting("Claude _model", &self.model));
+        answers.append(&setting("Show the answer as _text on the screen", &self.captions));
+
+        self.offline.append(&setting("_Voice", &self.voice));
+        self.offline.append(&setting("S_peed", &self.speed));
+        self.cloud.set_visible(false);
+        for service in [Service::AssemblyAi, Service::ElevenLabs] {
+            self.cloud.append(&key_entry(&self.requests, service, "Kept in your keyring."));
+        }
+        let speech = vertical(SPACING);
+        speech.append(&heading("Speech"));
+        speech.append(&setting("Speech _runs", &self.speech));
+        speech.append(&self.offline);
+        speech.append(&self.cloud);
+
+        let change = gtk::Button::with_mnemonic("_Change keys");
+        change.set_halign(gtk::Align::Start);
+        on_click(&change, &self.requests, || Request::ChangeShortcuts);
+        let general = vertical(SPACING);
+        general.append(&heading("Keys and start"));
+        general.append(&fact("Hold to ask", talk));
+        general.append(&fact("Hold to dictate", dictate));
+        general.append(&change);
+        general.append(&setting("Start when I _log in", &self.login));
+
+        let key = key_entry(
+            &self.requests,
+            Service::Claude,
+            "Saved in your keyring. Enter a new key to replace it.",
+        );
+        scrolled(&[
+            answers.upcast_ref(),
+            speech.upcast_ref(),
+            general.upcast_ref(),
+            key.upcast_ref(),
+        ])
+    }
+
+    fn show(&self, status: &Status) {
+        let config = &status.config;
+        self.is_updating.set(true);
+        let known = MODELS.iter().position(|(model, _)| *model == config.claude_model);
+        // A model from the settings file gets a line of its own.
+        let extra = known.is_none().then_some(config.claude_model.as_str());
+        let additions = self.model_names.n_items() - MODELS.len() as u32;
+        self.model_names.splice(MODELS.len() as u32, additions, extra.as_slice());
+        self.model.set_selected(known.unwrap_or(MODELS.len()) as u32);
+        self.captions.set_active(config.captions);
+        self.login.set_active(status.starts_at_login);
+        self.speech.set_selected(u32::from(config.speech == SpeechMode::Cloud));
+        self.voice.set_selected(u32::from(config.offline_voice));
+        let distance = |speed: f32| (speed - config.speaking_speed).abs();
+        let nearest = (0..SPEEDS.len())
+            .min_by(|a, b| distance(SPEEDS[*a].0).total_cmp(&distance(SPEEDS[*b].0)));
+        self.speed.set_selected(nearest.unwrap_or(1) as u32);
+        self.offline.set_visible(config.speech == SpeechMode::Offline);
+        self.cloud.set_visible(config.speech == SpeechMode::Cloud);
+        self.is_updating.set(false);
+    }
+}
+
+impl Window {
+    pub fn new(app: &gtk::Application, requests: mpsc::Sender<Request>) -> Rc<Self> {
+        let keys = [(); 4].map(|()| text_label("Not set up yet"));
+        let this = Rc::new(Self {
+            window: gtk::ApplicationWindow::builder()
+                .application(app)
+                .title("Linux Buddy")
+                .default_width(580)
+                .default_height(660)
+                .hide_on_close(true)
+                .build(),
+            conversation: Conversation::new(&requests),
+            setup: Setup::new(&requests, &keys[0], &keys[1]),
+            usage: UsagePage::new(),
+            settings: Settings::new(requests.clone()),
+            keys,
+            requests,
             is_ready: Cell::new(false),
         });
         this.build();
@@ -120,167 +526,120 @@ impl Window {
     }
 
     pub fn present(&self) {
+        // The day may have changed since the last answer.
+        submit(&self.requests, Request::ShowUsage);
         self.window.present();
     }
 
-    fn build(self: &Rc<Self>) {
-        let page = gtk::Box::new(gtk::Orientation::Vertical, SPACING * 2);
-        page.set_margin_top(MARGIN);
-        page.set_margin_bottom(MARGIN);
-        page.set_margin_start(MARGIN);
-        page.set_margin_end(MARGIN);
-
-        self.phase.add_css_class("title-2");
-        self.question.add_css_class("dim-label");
-        self.answer.set_selectable(true);
-        self.problem.add_css_class("error");
-        for widget in [&self.problem, &self.question, &self.answer] {
-            widget.set_visible(false);
-        }
-        self.download.set_visible(false);
-        self.cloud_keys.set_visible(false);
-
-        for widget in [&self.phase, &self.problem, &self.question, &self.answer] {
-            page.append(widget);
-        }
-        page.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        page.append(&self.models.row);
-        page.append(&self.download);
-        page.append(&self.key_entry(&self.claude, Service::Claude));
-        page.append(&self.screenshots.row);
-        page.append(&self.shortcut.row);
-        page.append(&self.speech_row());
-        for service in [Service::AssemblyAi, Service::ElevenLabs] {
-            let step = Step::new(&format!("{} API key", service.name()), "", "Save");
-            self.cloud_keys.append(&self.key_entry(&step, service));
-        }
-        page.append(&self.cloud_keys);
-
-        self.on_click(&self.models.button, || Request::InstallModels);
-        self.on_click(&self.screenshots.button, || Request::AllowScreenshots);
-        self.on_click(&self.shortcut.button, || Request::SetUpShortcut);
-
-        let scroller = gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .child(&page)
-            .build();
-        self.window.set_child(Some(&scroller));
-    }
-
-    fn on_click(&self, button: &gtk::Button, request: impl Fn() -> Request + 'static) {
-        let requests = self.requests.clone();
-        button.connect_clicked(move |_| submit(&requests, request()));
-    }
-
-    fn key_entry(&self, step: &Step, service: Service) -> gtk::Box {
-        let entry = gtk::PasswordEntry::builder().show_peek_icon(true).hexpand(true).build();
-        let name = format!("{} API key", service.name());
-        entry.update_property(&[gtk::accessible::Property::Label(&name)]);
-        let area = gtk::Box::new(gtk::Orientation::Vertical, SPACING / 2);
-        area.append(&step.row);
-        area.append(&entry);
-
-        let requests = self.requests.clone();
-        let button = step.button.clone();
-        entry.connect_activate(move |_| button.emit_clicked());
-        step.button.connect_clicked(move |_| {
-            let key = entry.text();
-            if !key.trim().is_empty() {
-                submit(&requests, Request::SaveKey(service, key.into()));
-                entry.set_text("");
-            }
-        });
-        area
-    }
-
-    fn speech_row(&self) -> gtk::Box {
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
-        let label = gtk::Label::with_mnemonic("Speech _runs");
-        label.set_mnemonic_widget(Some(&self.speech));
-        label.set_hexpand(true);
-        label.set_xalign(0.0);
-        row.append(&label);
-        row.append(&self.speech);
-        let requests = self.requests.clone();
-        self.speech.connect_selected_notify(move |list| {
-            let mode = if list.selected() == 1 { SpeechMode::Cloud } else { SpeechMode::Offline };
-            submit(&requests, Request::SetSpeech(mode));
-        });
-        row
+    fn build(&self) {
+        let home = scrolled(&[
+            self.conversation.widget().upcast_ref(),
+            gtk::Separator::new(gtk::Orientation::Horizontal).upcast_ref(),
+            self.setup.area.upcast_ref(),
+            self.setup.keys.upcast_ref(),
+        ]);
+        let pages = gtk::Stack::new();
+        pages.add_titled(&home, Some("home"), "Home");
+        pages.add_titled(&self.usage.widget(), Some("usage"), "Usage");
+        let settings = self.settings.widget(&self.keys[2], &self.keys[3]);
+        pages.add_titled(&settings, Some("settings"), "Settings");
+        let switcher = gtk::StackSwitcher::builder().stack(&pages).build();
+        let bar = gtk::HeaderBar::builder().title_widget(&switcher).build();
+        self.window.set_titlebar(Some(&bar));
+        self.window.set_child(Some(&pages));
     }
 
     pub fn update(&self, update: Update) {
         match update {
             Update::Status(status) => self.show_status(&status),
             Update::Download(share) => {
-                self.models.button.set_sensitive(false);
-                self.download.set_visible(true);
-                self.download.set_fraction(share);
+                self.setup.models.button.set_sensitive(false);
+                self.setup.download.set_visible(true);
+                self.setup.download.set_fraction(share);
             }
-            Update::ScreenshotsAllowed => self.screenshots.done("Allowed"),
-            Update::Shortcut(key) => self.shortcut.done(&key),
+            Update::ScreenshotsAllowed => {
+                self.setup.screenshots.row.set_visible(false);
+                self.refresh_setup();
+            }
+            Update::Shortcuts(keys) => self.show_keys(&keys),
+            Update::Usage(summary) => self.usage.show(&summary),
             Update::Conversation(event) => self.show_event(event),
             Update::Problem(problem) => {
-                self.models.button.set_sensitive(true);
-                self.download.set_visible(false);
+                self.setup.models.button.set_sensitive(true);
+                self.setup.download.set_visible(false);
                 self.show_problem(&problem);
             }
         }
     }
 
+    fn show_keys(&self, keys: &Keys) {
+        for (label, key) in self.keys.iter().zip([&keys.talk, &keys.dictate].into_iter().cycle()) {
+            label.set_text(if key.is_empty() { "None" } else { key });
+        }
+        self.setup.shortcut.row.set_visible(false);
+        self.refresh_setup();
+    }
+
     fn show_status(&self, status: &Status) {
-        let is_cloud = status.speech == SpeechMode::Cloud;
-        self.speech.set_selected(u32::from(is_cloud));
-        self.cloud_keys.set_visible(is_cloud);
-        self.problem.set_visible(false);
+        self.settings.show(status);
+        self.conversation.problem.set_visible(false);
+        let needs_models = status.config.speech == SpeechMode::Offline && !status.has_models;
+        self.setup.models.row.set_visible(needs_models);
         if status.has_models {
-            self.download.set_visible(false);
-            self.models.done("Ready");
+            self.setup.download.set_visible(false);
         }
-        if status.has_claude_key {
-            self.claude.state.set_text("Saved in your keyring. Enter a new key to replace it.");
-        }
+        self.setup.claude.set_visible(!status.has_claude_key);
         self.is_ready.set(status.is_ready);
-        self.phase.set_text(self.resting_text());
+        self.refresh_setup();
+    }
+
+    fn refresh_setup(&self) {
+        self.setup.refresh();
+        // The stop button is there while Linux Buddy is busy.
+        if !self.conversation.stop.get_visible() {
+            self.conversation.phase.set_text(self.resting_text());
+        }
     }
 
     fn resting_text(&self) -> &'static str {
-        if self.is_ready.get() { "Ready" } else { "Please finish the setup below" }
+        if self.is_ready.get() && self.setup.is_done() {
+            "Ready"
+        } else {
+            "Please finish the setup below"
+        }
     }
 
     fn show_event(&self, event: Event) {
         match event {
-            Event::Phase(phase) => {
-                if phase == Phase::Listening {
-                    for widget in [&self.problem, &self.question, &self.answer] {
-                        widget.set_visible(false);
-                    }
-                }
-                self.phase.set_text(match phase {
-                    Phase::Idle => self.resting_text(),
-                    Phase::Listening => "Listening…",
-                    Phase::Thinking => "Thinking…",
-                    Phase::Speaking => "Speaking…",
-                });
-            }
-            Event::Heard(question) => {
-                self.problem.set_visible(false);
-                self.question.set_text(&question);
-                self.question.set_visible(true);
-                self.answer.set_text("");
-            }
-            Event::Said(sentence) => {
-                let text = format!("{} {sentence}", self.answer.text());
-                self.answer.set_text(text.trim());
-                self.answer.set_visible(true);
-            }
+            Event::Phase(phase) => self.show_phase(phase),
+            Event::Heard(question) => self.conversation.hear(&question),
+            Event::Said(sentence) => self.conversation.say(&sentence),
+            Event::Suggestions(questions) => self.conversation.suggest(&self.requests, questions),
             Event::Problem(problem) => self.show_problem(&problem),
         }
     }
 
+    fn show_phase(&self, phase: Phase) {
+        if matches!(phase, Phase::Listening | Phase::Thinking | Phase::Dictating) {
+            self.conversation.suggest(&self.requests, Vec::new());
+        }
+        if matches!(phase, Phase::Listening | Phase::Dictating) {
+            self.conversation.clear();
+        }
+        self.conversation.stop.set_visible(phase != Phase::Idle);
+        self.conversation.phase.set_text(match phase {
+            Phase::Idle => self.resting_text(),
+            Phase::Listening => "Listening…",
+            Phase::Thinking => "Thinking…",
+            Phase::Speaking => "Speaking…",
+            Phase::Waiting => "Click where the arrow points…",
+            Phase::Dictating => "Writing down what you say…",
+        });
+    }
+
     fn show_problem(&self, problem: &str) {
-        self.problem.set_text(problem);
-        self.problem.set_visible(true);
+        self.conversation.problem.set_text(problem);
+        self.conversation.problem.set_visible(true);
         // Most questions are asked from another app, where this window can't be seen.
         if !self.window.is_active()
             && let Some(app) = self.window.application()
@@ -304,4 +663,18 @@ fn submit(requests: &mpsc::Sender<Request>, request: Request) {
 /// Passes a command from the command line on to the conversation.
 pub fn send_command(requests: &mpsc::Sender<Request>, command: Command) {
     submit(requests, Request::Conversation(command));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case(0, 0.0, "Nothing yet")]
+    #[case(1, 0.004, "1 answer, less than $0.01")]
+    #[case(12, 0.256, "12 answers, about $0.26")]
+    fn describes_the_usage(#[case] answers: u64, #[case] dollars: f64, #[case] text: &str) {
+        assert_eq!(describe(Period { answers, dollars, is_incomplete: false }), text);
+    }
 }

@@ -17,6 +17,9 @@ pub enum Phase {
     Listening,
     Thinking,
     Speaking,
+    /// The arrow stays where it is until the user has clicked there.
+    Waiting,
+    Dictating,
 }
 
 impl Phase {
@@ -26,6 +29,8 @@ impl Phase {
             Self::Listening => "listening",
             Self::Thinking => "thinking",
             Self::Speaking => "speaking",
+            Self::Waiting => "waiting",
+            Self::Dictating => "dictating",
         }
     }
 }
@@ -39,4 +44,12 @@ pub trait Desktop: Send + Sync {
     async fn open_board(&self, title: &str) -> Result<()>;
     async fn close_board(&self) -> Result<()>;
     async fn draw(&self, drawing: &Drawing) -> Result<()>;
+    /// Shows the sentence that is being read out.
+    async fn caption(&self, text: &str) -> Result<()>;
+    /// Offers questions to click on. The choice comes back as a command.
+    async fn suggest(&self, questions: &[String]) -> Result<()>;
+    /// Returns once the user has clicked at the spot that the arrow points to.
+    async fn wait_for_click(&self) -> Result<()>;
+    /// Puts text into the app that the user is working in.
+    async fn insert(&self, text: &str) -> Result<()>;
 }

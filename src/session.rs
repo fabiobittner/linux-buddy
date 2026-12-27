@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use tokio::{
     sync::mpsc,
     task::JoinHandle,
-    time::{Instant, sleep_until},
+    time::{Instant, sleep_until, timeout},
 };
 
 use crate::{
@@ -24,6 +24,17 @@ use crate::{
 const MIN_RECORDING: Duration = Duration::from_millis(300);
 /// Stops a recording whose key release got lost.
 const MAX_RECORDING: Duration = Duration::from_secs(60);
+/// A dictation may be longer. When it reaches this length, it is written down as it is.
+const MAX_DICTATION: Duration = Duration::from_secs(180);
+/// Longest guide. It also limits how often Claude is asked without a new question.
+const MAX_STEPS: usize = 15;
+/// A guide ends if nothing is clicked for this long.
+const STEP_TIMEOUT: Duration = Duration::from_secs(300);
+/// Time for menus and windows to open after a click.
+const SETTLE_TIME: Duration = Duration::from_millis(1_200);
+const MAX_SUGGESTIONS: usize = 3;
+/// Tells Claude why it is asked again.
+const STEP_DONE: &str = "[The user clicked where the arrow pointed. This is the screen now.]";
 /// While a key is held, GNOME reports it as pressed again every few milliseconds.
 const KEY_REPEAT: Duration = Duration::from_millis(200);
 /// Older questions are forgotten, which keeps the cost of each question flat.
@@ -41,6 +52,7 @@ pub struct Parts {
     pub ears: Arc<dyn SpeechToText>,
     pub brain: Arc<dyn AnswerEngine>,
     pub voice: Arc<dyn TextToSpeech>,
+    pub has_captions: bool,
 }
 
 pub enum Command {
@@ -50,6 +62,9 @@ pub enum Command {
     StopListening,
     /// For desktops and keyboards that cannot report a key release.
     ToggleListening,
+    /// Writes down what is said. `StopListening` ends it as well.
+    StartDictation,
+    ToggleDictation,
     /// A typed question.
     Ask(String),
     Cancel,
@@ -61,6 +76,7 @@ pub enum Event {
     Heard(String),
     /// One more sentence of the answer.
     Said(String),
+    Suggestions(Vec<String>),
     Problem(String),
 }
 
@@ -75,18 +91,38 @@ impl<T> Drop for Task<T> {
 
 enum State {
     Idle,
-    Listening {
-        recording: Box<dyn Recording>,
-        screens: Task<Result<Vec<Screen>>>,
-        since: Instant,
-    },
-    /// Ends with `None` if there was no question.
-    Answering(Task<Result<Option<Exchange>>>),
+    Listening { recording: Box<dyn Recording>, purpose: Purpose, since: Instant },
+    Busy(Task<Result<Outcome>>),
+}
+
+enum Purpose {
+    Question(Task<Result<Vec<Screen>>>),
+    Dictation,
+}
+
+/// How a piece of work ended.
+enum Outcome {
+    Answered(Answer),
+    /// The user did what the last step of the guide asked for.
+    StepDone,
+    /// Nothing happened for a long time.
+    GaveUp,
+    Dictated(String),
+    DictationFull,
+}
+
+struct Answer {
+    exchange: Exchange,
+    /// The guide goes on after the user has clicked at the spot.
+    has_next_step: bool,
+    suggestions: Vec<String>,
 }
 
 enum Question {
     Spoken(Box<dyn Recording>),
     Typed(String),
+    /// Goes on with a guide.
+    StepDone,
 }
 
 pub struct Session {
@@ -94,13 +130,22 @@ pub struct Session {
     state: State,
     /// When the key was last reported as pressed. Empty once it is released.
     last_press: Option<Instant>,
+    /// Steps of the guide that is running.
+    steps: usize,
     history: VecDeque<Exchange>,
     events: mpsc::Sender<Event>,
 }
 
 impl Session {
     pub fn new(events: mpsc::Sender<Event>) -> Self {
-        Self { parts: None, state: State::Idle, last_press: None, history: VecDeque::new(), events }
+        Self {
+            parts: None,
+            state: State::Idle,
+            last_press: None,
+            steps: 0,
+            history: VecDeque::new(),
+            events,
+        }
     }
 
     /// Runs until every sender of commands is gone.
@@ -133,7 +178,13 @@ impl Session {
                 self.stop_listening().await
             }
             Command::ToggleListening => self.start_listening().await,
-            Command::Ask(question) => self.ask(question).await,
+            Command::StartDictation if self.is_key_repeat() => Ok(()),
+            Command::StartDictation => self.start_dictation().await,
+            Command::ToggleDictation if matches!(self.state, State::Listening { .. }) => {
+                self.stop_listening().await
+            }
+            Command::ToggleDictation => self.start_dictation().await,
+            Command::Ask(question) => self.ask(Question::Typed(question)).await,
             Command::Cancel => {
                 self.dismiss().await;
                 Ok(())
@@ -160,10 +211,19 @@ impl Session {
         self.state = State::Idle;
         let recording = parts.audio.record().await?;
         // The picture shows the moment the key went down, and is ready when the question ends.
-        let desktop = Arc::clone(&parts.desktop);
-        let screens = Task(tokio::spawn(async move { desktop.capture().await }));
-        self.state = State::Listening { recording, screens, since: Instant::now() };
+        let purpose = Purpose::Question(take_picture(&parts));
+        self.state = State::Listening { recording, purpose, since: Instant::now() };
         announce(&parts, &self.events, Phase::Listening).await;
+        Ok(())
+    }
+
+    async fn start_dictation(&mut self) -> Result<()> {
+        let parts = self.parts()?;
+        self.state = State::Idle;
+        let recording = parts.audio.record().await?;
+        let purpose = Purpose::Dictation;
+        self.state = State::Listening { recording, purpose, since: Instant::now() };
+        announce(&parts, &self.events, Phase::Dictating).await;
         Ok(())
     }
 
@@ -171,7 +231,7 @@ impl Session {
         if !matches!(self.state, State::Listening { .. }) {
             return Ok(());
         }
-        let State::Listening { recording, screens, since } =
+        let State::Listening { recording, purpose, since } =
             std::mem::replace(&mut self.state, State::Idle)
         else {
             return Ok(());
@@ -180,15 +240,25 @@ impl Session {
             self.dismiss().await;
             return Ok(());
         }
-        self.start_answer(Question::Spoken(recording), screens).await
+        match purpose {
+            Purpose::Question(screens) => {
+                self.start_answer(Question::Spoken(recording), screens).await
+            }
+            Purpose::Dictation => {
+                let ears = Arc::clone(&self.parts()?.ears);
+                self.state = State::Busy(Task(tokio::spawn(async move {
+                    Ok(Outcome::Dictated(ears.transcribe(recording.stop().await?).await?))
+                })));
+                Ok(())
+            }
+        }
     }
 
-    async fn ask(&mut self, question: String) -> Result<()> {
+    async fn ask(&mut self, question: Question) -> Result<()> {
         let parts = self.parts()?;
         self.state = State::Idle;
-        let desktop = Arc::clone(&parts.desktop);
-        let screens = Task(tokio::spawn(async move { desktop.capture().await }));
-        self.start_answer(Question::Typed(question), screens).await
+        let screens = take_picture(&parts);
+        self.start_answer(question, screens).await
     }
 
     async fn start_answer(
@@ -203,22 +273,76 @@ impl Session {
             history: self.history.iter().cloned().collect(),
             events: self.events.clone(),
         };
-        self.state = State::Answering(Task(tokio::spawn(turn.run(question, screens))));
+        self.state = State::Busy(Task(tokio::spawn(turn.run(question, screens))));
         Ok(())
     }
 
-    async fn finish(&mut self, result: Result<Option<Exchange>>) {
-        self.state = State::Idle;
-        match result {
-            Ok(exchange) => {
-                self.history.extend(exchange);
-                while self.history.len() > REMEMBERED_EXCHANGES {
-                    self.history.pop_front();
-                }
-                self.cancel().await;
+    async fn finish(&mut self, result: Result<Outcome>) {
+        let next = match result {
+            Ok(Outcome::DictationFull) => self.stop_listening().await,
+            Ok(outcome) => {
+                self.state = State::Idle;
+                self.go_on(outcome).await
             }
-            Err(error) => self.fail(&error).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = next {
+            self.fail(&error).await;
         }
+    }
+
+    async fn go_on(&mut self, outcome: Outcome) -> Result<()> {
+        match outcome {
+            Outcome::Answered(answer) => self.finish_answer(answer).await,
+            Outcome::StepDone => self.ask(Question::StepDone).await,
+            Outcome::Dictated(text) => {
+                anyhow::ensure!(!text.is_empty(), "I did not hear anything to write down.");
+                // The space lets the next dictation go on right behind this one.
+                // The window keeps the text, in case the app does not take it.
+                send(&self.events, Event::Heard(text.clone())).await;
+                self.parts()?.desktop.insert(&format!("{text} ")).await?;
+                self.cancel().await;
+                Ok(())
+            }
+            Outcome::GaveUp | Outcome::DictationFull => {
+                self.steps = 0;
+                self.cancel().await;
+                Ok(())
+            }
+        }
+    }
+
+    async fn finish_answer(&mut self, answer: Answer) -> Result<()> {
+        let Answer { exchange, has_next_step, suggestions } = answer;
+        self.history.push_back(exchange);
+        // A guide keeps its beginning, where the user said what they want.
+        while self.history.len() > REMEMBERED_EXCHANGES + self.steps {
+            self.history.pop_front();
+        }
+        let parts = self.parts()?;
+        if has_next_step && self.steps < MAX_STEPS {
+            self.steps += 1;
+            announce(&parts, &self.events, Phase::Waiting).await;
+            let desktop = Arc::clone(&parts.desktop);
+            self.state = State::Busy(Task(tokio::spawn(async move {
+                let Ok(clicked) = timeout(STEP_TIMEOUT, desktop.wait_for_click()).await else {
+                    return Ok(Outcome::GaveUp);
+                };
+                clicked?;
+                tokio::time::sleep(SETTLE_TIME).await;
+                Ok(Outcome::StepDone)
+            })));
+            return Ok(());
+        }
+        self.steps = 0;
+        self.cancel().await;
+        if !suggestions.is_empty() {
+            if let Err(error) = parts.desktop.suggest(&suggestions).await {
+                tracing::warn!("could not show the suggestions: {error:#}");
+            }
+            send(&self.events, Event::Suggestions(suggestions)).await;
+        }
+        Ok(())
     }
 
     async fn cancel(&mut self) {
@@ -231,6 +355,7 @@ impl Session {
 
     /// The user wants everything gone. A finished answer, in contrast, leaves its picture open.
     async fn dismiss(&mut self) {
+        self.steps = 0;
         self.cancel().await;
         if let Some(parts) = &self.parts
             && let Err(error) = parts.desktop.close_board().await
@@ -246,15 +371,24 @@ impl Session {
     }
 }
 
-/// Waits for the running answer. While listening, waits for the longest allowed recording.
-async fn next_result(state: &mut State) -> Result<Option<Exchange>> {
+fn take_picture(parts: &Parts) -> Task<Result<Vec<Screen>>> {
+    let desktop = Arc::clone(&parts.desktop);
+    Task(tokio::spawn(async move { desktop.capture().await }))
+}
+
+/// Waits for the running work. While listening, waits for the longest allowed recording.
+async fn next_result(state: &mut State) -> Result<Outcome> {
     match state {
         State::Idle => std::future::pending().await,
+        State::Listening { since, purpose: Purpose::Dictation, .. } => {
+            sleep_until(*since + MAX_DICTATION).await;
+            Ok(Outcome::DictationFull)
+        }
         State::Listening { since, .. } => {
             sleep_until(*since + MAX_RECORDING).await;
             anyhow::bail!("I stopped listening after one minute. Please ask a shorter question.")
         }
-        State::Answering(task) => (&mut task.0).await.context("the answer stopped unexpectedly")?,
+        State::Busy(task) => (&mut task.0).await.context("the answer stopped unexpectedly")?,
     }
 }
 
@@ -279,6 +413,16 @@ struct Turn {
     events: mpsc::Sender<Event>,
 }
 
+/// Everything an answer contained, apart from what is shown while it is read out.
+#[derive(Default)]
+struct Reply {
+    /// With its tags.
+    text: String,
+    has_next: bool,
+    has_pointed: bool,
+    suggestions: Vec<String>,
+}
+
 /// One sentence and what appears on the screen while it is read out.
 struct Sentence {
     /// Empty if something is left to show after the last sentence.
@@ -292,6 +436,7 @@ struct Scene {
     starts: Instant,
     /// Time between two cues of the scene.
     pause: Duration,
+    caption: String,
     cues: Vec<Cue>,
 }
 
@@ -300,8 +445,10 @@ impl Turn {
         self,
         question: Question,
         mut screens: Task<Result<Vec<Screen>>>,
-    ) -> Result<Option<Exchange>> {
+    ) -> Result<Outcome> {
+        let is_new = !matches!(question, Question::StepDone);
         let question = match question {
+            Question::StepDone => STEP_DONE.to_owned(),
             Question::Typed(text) => text.trim().to_owned(),
             Question::Spoken(recording) => {
                 self.parts.ears.transcribe(recording.stop().await?).await?
@@ -310,7 +457,9 @@ impl Turn {
         if question.is_empty() {
             anyhow::bail!("I did not hear a question. Hold the key while you speak.");
         }
-        send(&self.events, Event::Heard(question.clone())).await;
+        if is_new {
+            send(&self.events, Event::Heard(question.clone())).await;
+        }
         let screens = (&mut screens.0).await.context("the screenshot stopped unexpectedly")??;
 
         let (text_in, text_out) = mpsc::channel(64);
@@ -318,7 +467,7 @@ impl Turn {
         // Prepares at most two sentences ahead of the one being read.
         let (sound_in, sound_out) = mpsc::channel(2);
         let (scene_in, scene_out) = mpsc::channel(64);
-        let (answer, (), (), (), ()) = tokio::try_join!(
+        let (reply, (), (), (), ()) = tokio::try_join!(
             self.understand(text_out, &screens, sentence_in),
             async {
                 let brain = &self.parts.brain;
@@ -328,7 +477,11 @@ impl Turn {
             self.perform(scene_out),
             self.parts.audio.play(sound_out),
         )?;
-        Ok(Some(Exchange { question, answer }))
+        Ok(Outcome::Answered(Answer {
+            exchange: Exchange { question, answer: reply.text },
+            has_next_step: reply.has_next && reply.has_pointed,
+            suggestions: reply.suggestions,
+        }))
     }
 
     /// Splits the answer into sentences and what to show with them. Returns the whole answer.
@@ -340,10 +493,10 @@ impl Turn {
         mut text: mpsc::Receiver<String>,
         screens: &[Screen],
         sentences: mpsc::Sender<Sentence>,
-    ) -> Result<String> {
+    ) -> Result<Reply> {
         let mut parser = ReplyParser::default();
         let mut language = DEFAULT_LANGUAGE.to_owned();
-        let mut answer = String::new();
+        let mut reply = Reply::default();
         let mut cues = Vec::new();
         let mut has_spoken = false;
         loop {
@@ -351,7 +504,7 @@ impl Turn {
             let is_last = piece.is_none();
             let parts = match piece {
                 Some(piece) => {
-                    answer.push_str(&piece);
+                    reply.text.push_str(&piece);
                     parser.push(&piece)
                 }
                 None => parser.finish(),
@@ -370,10 +523,21 @@ impl Turn {
                         sentences.send(sentence).await.context("the voice stopped")?;
                         continue;
                     }
+                    ReplyPart::Next => {
+                        reply.has_next = true;
+                        continue;
+                    }
+                    ReplyPart::Suggestion(question) => {
+                        if reply.suggestions.len() < MAX_SUGGESTIONS {
+                            reply.suggestions.push(question);
+                        }
+                        continue;
+                    }
                     ReplyPart::Board(title) => Some(Cue::Board(title)),
                     ReplyPart::Draw(tag) => tag.place(screens).map(Cue::Draw),
                     ReplyPart::Point(tag) => locate(&tag, screens).map(Cue::Point),
                 };
+                reply.has_pointed |= matches!(cue, Some(Cue::Point(_)));
                 match cue {
                     Some(cue) if cues.len() < MAX_CUES => cues.push(cue),
                     Some(_) => tracing::info!("ignored a drawing, there are too many at once"),
@@ -386,7 +550,7 @@ impl Turn {
                     let sentence = Sentence { text: String::new(), language, cues };
                     sentences.send(sentence).await.context("the voice stopped")?;
                 }
-                return Ok(answer);
+                return Ok(reply);
             }
         }
     }
@@ -413,10 +577,14 @@ impl Turn {
                 announce(&self.parts, &self.events, Phase::Speaking).await;
                 has_started = true;
             }
-            if !cues.is_empty() {
-                let count = u32::try_from(cues.len()).unwrap_or(u32::MAX);
+            let caption = if self.parts.has_captions { text } else { String::new() };
+            if !cues.is_empty() || !caption.is_empty() {
+                let count = u32::try_from(cues.len()).unwrap_or(u32::MAX).max(1);
                 let pause = ((ends - starts) / count).min(MAX_CUE_PAUSE);
-                scenes.send(Scene { starts, pause, cues }).await.context("the drawing stopped")?;
+                scenes
+                    .send(Scene { starts, pause, caption, cues })
+                    .await
+                    .context("the drawing stopped")?;
             }
             if let Some(sound) = sound {
                 sounds.send(sound).await.context("the loudspeaker stopped")?;
@@ -428,8 +596,13 @@ impl Turn {
     /// Points and draws in step with the voice. If that fails, the spoken answer still goes on.
     async fn perform(&self, mut scenes: mpsc::Receiver<Scene>) -> Result<()> {
         let desktop = &self.parts.desktop;
-        while let Some(Scene { starts, pause, cues }) = scenes.recv().await {
+        while let Some(Scene { starts, pause, caption, cues }) = scenes.recv().await {
             sleep_until(starts).await;
+            if !caption.is_empty()
+                && let Err(error) = desktop.caption(&caption).await
+            {
+                tracing::warn!("could not show the caption: {error:#}");
+            }
             for (index, cue) in cues.iter().enumerate() {
                 if index > 0 {
                     tokio::time::sleep(pause).await;
@@ -463,6 +636,8 @@ mod tests {
         reply: Mutex<Vec<&'static str>>,
         fails: Mutex<Option<AnswerError>>,
         never_ends: bool,
+        never_clicks: bool,
+        questions: Mutex<Vec<String>>,
         capture_fails: bool,
         histories: Mutex<Vec<usize>>,
     }
@@ -476,6 +651,8 @@ mod tests {
                 reply: Mutex::default(),
                 fails: Mutex::default(),
                 never_ends: false,
+                never_clicks: false,
+                questions: Mutex::default(),
                 capture_fails: false,
                 histories: Mutex::default(),
             }
@@ -515,6 +692,26 @@ mod tests {
         }
         async fn open_board(&self, title: &str) -> Result<()> {
             self.0.note(format!("board {title}"));
+            Ok(())
+        }
+        async fn caption(&self, text: &str) -> Result<()> {
+            self.0.note(format!("caption {text}"));
+            Ok(())
+        }
+        async fn suggest(&self, questions: &[String]) -> Result<()> {
+            self.0.note(format!("suggest {}", questions.join("|")));
+            Ok(())
+        }
+        async fn wait_for_click(&self) -> Result<()> {
+            if self.0.never_clicks {
+                std::future::pending::<()>().await;
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            self.0.note("clicked");
+            Ok(())
+        }
+        async fn insert(&self, text: &str) -> Result<()> {
+            self.0.note(format!("insert {text}"));
             Ok(())
         }
         async fn close_board(&self) -> Result<()> {
@@ -579,11 +776,12 @@ mod tests {
     impl AnswerEngine for Handle {
         async fn answer(
             &self,
-            _: &str,
+            question: &str,
             _: &[Screen],
             history: &[Exchange],
             text: mpsc::Sender<String>,
         ) -> Result<(), AnswerError> {
+            self.0.questions.lock().unwrap().push(question.to_owned());
             self.0.histories.lock().unwrap().push(history.len());
             let pieces = self.0.reply.lock().unwrap().clone();
             for piece in pieces {
@@ -612,6 +810,7 @@ mod tests {
                 ears: handle(),
                 brain: handle(),
                 voice: handle(),
+                has_captions: true,
             };
             let (commands, receiver) = mpsc::channel(8);
             let (sender, events) = mpsc::channel(256);
@@ -706,6 +905,86 @@ mod tests {
             ["board Pump", "draw A at 1", "draw B at 2", "draw C at 3", "draw D at 3"]
         );
         assert_eq!(rig.world.log().last().unwrap(), "idle");
+    }
+
+    fn guide() -> World {
+        World {
+            reply: Mutex::new(vec![
+                "Click on the menu there please. [POINT:5,5:Menu:screen1][NEXT]",
+            ]),
+            ..World::default()
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_guide_goes_on_after_each_click_but_not_forever() {
+        let mut rig = Rig::start(guide()).await;
+        rig.send(Command::Ask("Guide me".into())).await;
+        rig.until_idle().await;
+        let questions = rig.world.questions.lock().unwrap().clone();
+        assert_eq!(questions.len(), 1 + MAX_STEPS);
+        assert_eq!(questions[0], "Guide me");
+        assert!(questions[1..].iter().all(|question| question == STEP_DONE));
+        // The first question is never forgotten on the way.
+        assert_eq!(rig.world.histories.lock().unwrap().last(), Some(&MAX_STEPS));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_guide_ends_when_nobody_clicks() {
+        let mut rig = Rig::start(World { never_clicks: true, ..guide() }).await;
+        rig.send(Command::Ask("Guide me".into())).await;
+        rig.until(Phase::Waiting).await;
+        rig.until_idle().await;
+        assert_eq!(rig.world.questions.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shows_captions_and_offers_questions_at_the_end() {
+        let world = World {
+            reply: Mutex::new(vec![
+                "That is the file manager. [SUGGEST:A][SUGGEST:B][SUGGEST:C][SUGGEST:D]",
+            ]),
+            ..World::default()
+        };
+        let mut rig = Rig::start(world).await;
+        rig.send(Command::Ask("What is that?".into())).await;
+        rig.until_idle().await;
+        let offered = rig.events.recv().await.unwrap();
+        assert_eq!(offered, Event::Suggestions(["A", "B", "C"].map(String::from).to_vec()));
+        let log = rig.world.log();
+        assert!(log.contains(&"caption That is the file manager.".to_owned()));
+        assert_eq!(&log[log.len() - 2..], ["idle", "suggest A|B|C"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn writes_down_a_dictation_without_asking_claude() {
+        let mut rig = Rig::start(german_answer()).await;
+        rig.send(Command::StartDictation).await;
+        rig.until(Phase::Dictating).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        rig.send(Command::StopListening).await;
+        rig.until_idle().await;
+        assert!(rig.world.log().contains(&"insert Wo sind die Einstellungen? ".to_owned()));
+        assert!(rig.world.questions.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn writes_down_a_dictation_that_gets_too_long() {
+        let mut rig = Rig::start(german_answer()).await;
+        rig.send(Command::ToggleDictation).await;
+        rig.until_idle().await;
+        assert!(rig.world.log().iter().any(|entry| entry.starts_with("insert")));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn says_so_when_a_dictation_is_silent() {
+        let mut rig = Rig::start(World::default()).await;
+        rig.send(Command::ToggleDictation).await;
+        rig.until(Phase::Dictating).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        rig.send(Command::ToggleDictation).await;
+        let events = rig.until_idle().await;
+        assert!(events.iter().any(|event| matches!(event, Event::Problem(_))));
     }
 
     #[tokio::test(start_paused = true)]

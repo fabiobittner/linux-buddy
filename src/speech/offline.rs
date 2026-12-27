@@ -69,10 +69,11 @@ impl SpeechToText for Parakeet {
 pub struct Supertonic {
     engine: Arc<OfflineTts>,
     voice: u8,
+    speed: f32,
 }
 
 impl Supertonic {
-    pub fn load(folder: &Path, voice: u8) -> Result<Self> {
+    pub fn load(folder: &Path, voice: u8, speed: f32) -> Result<Self> {
         let supertonic = OfflineTtsSupertonicModelConfig {
             duration_predictor: file(folder, "duration_predictor.int8.onnx"),
             text_encoder: file(folder, "text_encoder.int8.onnx"),
@@ -91,7 +92,7 @@ impl Supertonic {
             ..OfflineTtsConfig::default()
         };
         let engine = OfflineTts::create(&config).context("could not load the voice")?;
-        Ok(Self { engine: Arc::new(engine), voice })
+        Ok(Self { engine: Arc::new(engine), voice, speed: speed.clamp(0.5, 2.0) })
     }
 }
 
@@ -107,6 +108,7 @@ impl TextToSpeech for Supertonic {
         let text = text.replace('\0', " ");
         let config = GenerationConfig {
             sid: i32::from(self.voice),
+            speed: self.speed,
             extra: Some(HashMap::from([("lang".to_owned(), voice_language(language).into())])),
             ..GenerationConfig::default()
         };

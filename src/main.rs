@@ -28,6 +28,8 @@ struct Cli {
 enum Action {
     /// Start or stop listening, for keys that your desktop manages itself
     Listen { step: Step },
+    /// Start or stop writing down what you say, for keys that your desktop manages itself
+    Dictate { step: Step },
     /// Ask a question in writing
     Ask { question: Vec<String> },
     /// Stop the current answer
@@ -41,16 +43,6 @@ enum Step {
     Start,
     Stop,
     Toggle,
-}
-
-impl From<Step> for Command {
-    fn from(step: Step) -> Self {
-        match step {
-            Step::Start => Self::StartListening,
-            Step::Stop => Self::StopListening,
-            Step::Toggle => Self::ToggleListening,
-        }
-    }
 }
 
 /// Lives as long as the app.
@@ -116,7 +108,22 @@ fn act(app: &gtk::Application, running: &Running, cli: Cli) {
     match cli.action {
         None if cli.background => (),
         None => running.window.present(),
-        Some(Action::Listen { step }) => send_command(&running.requests, step.into()),
+        Some(Action::Listen { step }) => {
+            let command = match step {
+                Step::Start => Command::StartListening,
+                Step::Stop => Command::StopListening,
+                Step::Toggle => Command::ToggleListening,
+            };
+            send_command(&running.requests, command);
+        }
+        Some(Action::Dictate { step }) => {
+            let command = match step {
+                Step::Start => Command::StartDictation,
+                Step::Stop => Command::StopListening,
+                Step::Toggle => Command::ToggleDictation,
+            };
+            send_command(&running.requests, command);
+        }
         Some(Action::Ask { question }) => {
             send_command(&running.requests, Command::Ask(question.join(" ")));
         }

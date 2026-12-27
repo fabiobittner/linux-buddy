@@ -12,7 +12,7 @@ const MIN_SENTENCE_CHARS: usize = 24;
 pub const MAX_LABEL_CHARS: usize = 60;
 /// A bracket that stays open longer than this is ordinary text.
 const MAX_TAG_CHARS: usize = 500;
-const TAG_NAMES: [&str; 4] = ["POINT:", "LANG:", "DRAW:", "BOARD:"];
+const TAG_NAMES: [&str; 6] = ["POINT:", "LANG:", "DRAW:", "BOARD:", "SUGGEST:", "NEXT]"];
 
 /// A spot on one of the screenshots, in pixels of that screenshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +33,10 @@ pub enum ReplyPart {
     /// Opens the picture board with this title.
     Board(String),
     Draw(DrawTag),
+    /// A question that the user may want to ask next.
+    Suggestion(String),
+    /// Another step of a guide follows after this one.
+    Next,
 }
 
 /// Incremental parser. Feed it text as it arrives and call [`ReplyParser::finish`] at the end.
@@ -103,7 +107,7 @@ fn find_tag_start(text: &str) -> Option<usize> {
         let rest = &text[start + 1..];
         match rest.find(']') {
             Some(end) => {
-                let body = &rest[..end];
+                let body = &rest[..=end];
                 TAG_NAMES.iter().any(|name| body.starts_with(name))
             }
             None => {
@@ -151,6 +155,13 @@ fn parse_tag(tag: &str) -> Option<ReplyPart> {
         let code = code.trim().to_ascii_lowercase();
         let valid = code.len() == 2 && code.bytes().all(|b| b.is_ascii_lowercase());
         return valid.then_some(ReplyPart::Language(code));
+    }
+    if body == "NEXT" {
+        return Some(ReplyPart::Next);
+    }
+    if let Some(question) = body.strip_prefix("SUGGEST:") {
+        let question = clean_label(question);
+        return (!question.is_empty()).then_some(ReplyPart::Suggestion(question));
     }
     if let Some(title) = body.strip_prefix("BOARD:") {
         return Some(ReplyPart::Board(clean_label(title)));
@@ -296,6 +307,20 @@ mod tests {
                 sentence("The wheel turns."),
                 draw("flow|0,350,400,350|blue|Water|board"),
                 sentence("Water comes in here."),
+            ]
+        );
+    }
+
+    #[rstest]
+    #[case(1)]
+    #[case(1000)]
+    fn reads_the_end_of_a_guide_and_suggestions(#[case] size: usize) {
+        assert_eq!(
+            parse_in_chunks("Click [Next] there now. [NEXT][SUGGEST:And then?][SUGGEST: ]", size),
+            vec![
+                sentence("Click [Next] there now."),
+                ReplyPart::Next,
+                ReplyPart::Suggestion("And then?".into()),
             ]
         );
     }

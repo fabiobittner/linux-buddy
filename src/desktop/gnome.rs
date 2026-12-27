@@ -7,7 +7,9 @@ use ashpd::{
     AppID,
     desktop::{
         CreateSessionOptions, Session,
-        global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut},
+        global_shortcuts::{
+            BindShortcutsOptions, ConfigureShortcutsOptions, GlobalShortcuts, NewShortcut, Shortcut,
+        },
         screenshot::Screenshot,
     },
 };
@@ -28,11 +30,14 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 2;
+const OVERLAY_VERSION: u32 = 3;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
-const SHORTCUT_ID: &str = "talk";
+const TALK: &str = "talk";
+const DICTATE: &str = "dictate";
+const CHANGE_KEYS_BY_HAND: &str =
+    "Please set the keys in the GNOME settings, under Apps, Linux Buddy.";
 
 #[proxy(
     interface = "org.linuxbuddy.Overlay",
@@ -44,6 +49,14 @@ trait Overlay {
     fn set_phase(&self, phase: &str) -> zbus::Result<()>;
     fn open_board(&self, title: &str) -> zbus::Result<()>;
     fn close_board(&self) -> zbus::Result<()>;
+    fn caption(&self, text: &str) -> zbus::Result<()>;
+    fn suggest(&self, questions: &[String]) -> zbus::Result<()>;
+    fn watch_target(&self) -> zbus::Result<()>;
+    fn insert(&self, text: &str) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn target_clicked(&self) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn suggestion_chosen(&self, question: String) -> zbus::Result<()>;
     fn draw(
         &self,
         monitor: i32,
@@ -90,6 +103,48 @@ struct OverlayState {
     version: u32,
     pointer_monitor: u32,
     monitors: Vec<Monitor>,
+}
+
+/// The keys, as GNOME describes them. That text is in the system language, so it is only ever shown,
+/// never interpreted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keys {
+    pub talk: String,
+    /// Empty if the user did not want one.
+    pub dictate: String,
+}
+
+impl From<&[Shortcut]> for Keys {
+    fn from(shortcuts: &[Shortcut]) -> Self {
+        let describe = |id: &str| {
+            let shortcut = shortcuts.iter().find(|shortcut| shortcut.id() == id);
+            shortcut.map(|shortcut| readable(shortcut.trigger_description())).unwrap_or_default()
+        };
+        Self { talk: describe(TALK), dictate: describe(DICTATE) }
+    }
+}
+
+/// GNOME writes some keys in its technical spelling, such as `<Control><Alt>space`.
+fn readable(description: &str) -> String {
+    [("<Control>", "Ctrl+"), ("<Alt>", "Alt+"), ("<Shift>", "Shift+"), ("<Super>", "Super+")]
+        .into_iter()
+        .fold(description.to_owned(), |text, (technical, plain)| text.replace(technical, plain))
+}
+
+/// The registered keys. They stop working as soon as this is dropped.
+pub struct Shortcuts {
+    portal: GlobalShortcuts,
+    session: Session<GlobalShortcuts>,
+}
+
+impl Shortcuts {
+    /// Opens the desktop's own window for changing the keys.
+    pub async fn change(&self) -> Result<()> {
+        self.portal
+            .configure_shortcuts(&self.session, None, ConfigureShortcutsOptions::default())
+            .await
+            .context(CHANGE_KEYS_BY_HAND)
+    }
 }
 
 pub struct Gnome {
@@ -156,56 +211,73 @@ impl Gnome {
         })
     }
 
-    /// Registers the hold-to-talk key and turns it into commands until the app quits.
-    ///
-    /// Returns GNOME's description of the key. It is written in the system language, so it is only
-    /// ever shown, never interpreted.
-    pub async fn listen_for_shortcut(
+    /// Turns a click on a suggestion into a question until the app quits.
+    pub async fn listen_for_suggestions(&self, commands: mpsc::Sender<Command>) -> Result<()> {
+        let mut chosen = self.overlay.receive_suggestion_chosen().await?;
+        tokio::spawn(async move {
+            while let Some(signal) = chosen.next().await {
+                let Ok(arguments) = signal.args() else {
+                    continue;
+                };
+                if commands.send(Command::Ask(arguments.question.clone())).await.is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(())
+    }
+
+    /// Registers the keys to hold and turns them into commands until the app quits. Hands every
+    /// later change that the user makes in the desktop's settings to `on_change`.
+    pub async fn listen_for_shortcuts(
         &self,
-        preferred: &str,
+        talk: &str,
+        dictate: &str,
         commands: mpsc::Sender<Command>,
-    ) -> Result<String> {
+        on_change: impl Fn(Keys) + Send + 'static,
+    ) -> Result<Shortcuts> {
         let portal = GlobalShortcuts::with_connection(self.connection.clone())
             .await
             .context("this desktop offers no global shortcuts")?;
         let mut pressed = portal.receive_activated().await?;
         let mut released = portal.receive_deactivated().await?;
+        let mut changed = portal.receive_shortcuts_changed().await?;
         let session: Session<GlobalShortcuts> =
             portal.create_session(CreateSessionOptions::default()).await?;
-        let shortcut = NewShortcut::new(SHORTCUT_ID, "Hold to ask Linux Buddy")
-            .preferred_trigger(Some(preferred));
+        let shortcuts = [
+            NewShortcut::new(TALK, "Hold to ask Linux Buddy").preferred_trigger(Some(talk)),
+            NewShortcut::new(DICTATE, "Hold to dictate").preferred_trigger(Some(dictate)),
+        ];
         let bound = portal
-            .bind_shortcuts(&session, &[shortcut], None, BindShortcutsOptions::default())
+            .bind_shortcuts(&session, &shortcuts, None, BindShortcutsOptions::default())
             .await?
             .response()
             .context("the shortcut was not allowed")?;
-        let description = bound
-            .shortcuts()
-            .iter()
-            .find(|shortcut| shortcut.id() == SHORTCUT_ID)
-            .map(|shortcut| shortcut.trigger_description().to_owned())
-            .filter(|description| !description.is_empty())
-            .context("GNOME assigned no key. Please set one in Settings, Apps, Linux Buddy.")?;
+        let keys = Keys::from(bound.shortcuts());
+        ensure!(!keys.talk.is_empty(), "GNOME assigned no key. {CHANGE_KEYS_BY_HAND}");
+        on_change(keys);
 
         tokio::spawn(async move {
-            // The key stops working as soon as the session is dropped.
-            let _session = session;
             loop {
                 let command = tokio::select! {
-                    Some(event) = pressed.next() => (event.shortcut_id() == SHORTCUT_ID)
-                        .then_some(Command::StartListening),
-                    Some(event) = released.next() => (event.shortcut_id() == SHORTCUT_ID)
-                        .then_some(Command::StopListening),
+                    Some(event) = pressed.next() => match event.shortcut_id() {
+                        TALK => Command::StartListening,
+                        DICTATE => Command::StartDictation,
+                        _ => continue,
+                    },
+                    Some(_) = released.next() => Command::StopListening,
+                    Some(change) = changed.next() => {
+                        on_change(Keys::from(change.shortcuts()));
+                        continue;
+                    }
                     else => break,
                 };
-                if let Some(command) = command
-                    && commands.send(command).await.is_err()
-                {
+                if commands.send(command).await.is_err() {
                     break;
                 }
             }
         });
-        Ok(description)
+        Ok(Shortcuts { portal, session })
     }
 
     async fn state(&self) -> Result<OverlayState> {
@@ -282,5 +354,25 @@ impl Desktop for Gnome {
                 &drawing.label,
             )
             .await?)
+    }
+
+    async fn caption(&self, text: &str) -> Result<()> {
+        Ok(self.overlay.caption(text).await?)
+    }
+
+    async fn suggest(&self, questions: &[String]) -> Result<()> {
+        Ok(self.overlay.suggest(questions).await?)
+    }
+
+    async fn wait_for_click(&self) -> Result<()> {
+        // Listens first, so that a fast click is not missed.
+        let mut clicked = self.overlay.receive_target_clicked().await?;
+        self.overlay.watch_target().await?;
+        clicked.next().await.context("the Linux Buddy extension stopped")?;
+        Ok(())
+    }
+
+    async fn insert(&self, text: &str) -> Result<()> {
+        self.overlay.insert(text).await.context("could not write the text into the app")
     }
 }

@@ -7,9 +7,13 @@ use tokio::sync::mpsc;
 
 use crate::{
     answer::Claude,
-    audio::PipeWire,
+    audio::{AudioDevice, PipeWire},
+    autostart::{self, autostart_file},
     config::{Config, SpeechMode, config_file, data_dir},
-    desktop::{Desktop, gnome::Gnome},
+    desktop::{
+        Desktop,
+        gnome::{Gnome, Keys, Shortcuts},
+    },
     secrets::{self, Service},
     session::{Command, Event, Parts, Session},
     speech::{
@@ -18,7 +22,10 @@ use crate::{
         models,
         offline::{Parakeet, Supertonic},
     },
+    usage::{Spent, Summary, UsageLog, today, usage_file},
 };
+
+const VOICE_SAMPLE: &str = "Hello, this is how I sound now.";
 
 /// What the window asks for.
 pub enum Request {
@@ -26,8 +33,38 @@ pub enum Request {
     SaveKey(Service, String),
     AllowScreenshots,
     SetUpShortcut,
-    SetSpeech(SpeechMode),
+    ChangeShortcuts,
+    Change(Change),
+    StartAtLogin(bool),
+    ShowUsage,
     Conversation(Command),
+}
+
+/// A setting that the user picked.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change {
+    Speech(SpeechMode),
+    Captions(bool),
+    Model(String),
+    Voice(u8),
+    Speed(f32),
+}
+
+impl Change {
+    fn apply(self, config: &mut Config) {
+        match self {
+            Self::Speech(speech) => config.speech = speech,
+            Self::Captions(captions) => config.captions = captions,
+            Self::Model(model) => config.claude_model = model,
+            Self::Voice(voice) => config.offline_voice = voice,
+            Self::Speed(speed) => config.speaking_speed = speed,
+        }
+    }
+
+    /// Whether the user wants to hear what they picked.
+    fn is_audible(&self) -> bool {
+        matches!(self, Self::Voice(_) | Self::Speed(_))
+    }
 }
 
 /// What the window shows.
@@ -37,19 +74,27 @@ pub enum Update {
     /// From 0 to 1.
     Download(f64),
     ScreenshotsAllowed,
-    /// The key, as the desktop describes it.
-    Shortcut(String),
+    Shortcuts(Keys),
+    Usage(Summary),
     Conversation(Event),
     Problem(String),
 }
 
 /// What is ready, and what the user still has to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Status {
-    pub speech: SpeechMode,
+    pub config: Config,
+    pub starts_at_login: bool,
     pub has_models: bool,
     pub has_claude_key: bool,
     pub is_ready: bool,
+}
+
+/// The loaded speech engines. Loading takes seconds, so they are kept until their settings change.
+struct Engines {
+    config: Config,
+    ears: Arc<dyn SpeechToText>,
+    voice: Arc<dyn TextToSpeech>,
 }
 
 struct Backend {
@@ -57,12 +102,16 @@ struct Backend {
     config: Config,
     session: mpsc::Sender<Command>,
     updates: async_channel::Sender<Update>,
-    has_shortcut: bool,
+    shortcuts: Option<Shortcuts>,
+    engines: Option<Engines>,
+    usage: UsageLog,
+    reports: mpsc::UnboundedSender<Spent>,
 }
 
 /// Runs until the window drops its end of `requests`.
 pub async fn run(mut requests: mpsc::Receiver<Request>, updates: async_channel::Sender<Update>) {
-    let mut backend = match Backend::start(updates.clone()).await {
+    let (reports, mut spent) = mpsc::unbounded_channel();
+    let mut backend = match Backend::start(updates.clone(), reports).await {
         Ok(backend) => backend,
         Err(error) => {
             tracing::error!("{error:#}");
@@ -70,8 +119,15 @@ pub async fn run(mut requests: mpsc::Receiver<Request>, updates: async_channel::
             return;
         }
     };
-    while let Some(request) = requests.recv().await {
-        if let Err(error) = backend.handle(request).await {
+    loop {
+        let result = tokio::select! {
+            request = requests.recv() => match request {
+                Some(request) => backend.handle(request).await,
+                None => break,
+            },
+            Some(spent) = spent.recv() => backend.count(&spent).await,
+        };
+        if let Err(error) = result {
             tracing::warn!("{error:#}");
             report(&updates, Update::Problem(format!("{error:#}"))).await;
         }
@@ -85,7 +141,10 @@ async fn report(updates: &async_channel::Sender<Update>, update: Update) {
 }
 
 impl Backend {
-    async fn start(updates: async_channel::Sender<Update>) -> Result<Self> {
+    async fn start(
+        updates: async_channel::Sender<Update>,
+        reports: mpsc::UnboundedSender<Spent>,
+    ) -> Result<Self> {
         let config = Config::load(&config_file())?;
         let gnome = Arc::new(
             Gnome::connect().await.context("Linux Buddy could not connect to the GNOME desktop")?,
@@ -100,9 +159,22 @@ impl Backend {
             }
         });
 
-        let mut backend = Self { gnome, config, session, updates, has_shortcut: false };
+        let mut backend = Self {
+            gnome,
+            config,
+            session,
+            updates,
+            shortcuts: None,
+            engines: None,
+            usage: UsageLog::load(&usage_file()),
+            reports,
+        };
+        backend.show_usage().await;
         if let Err(error) = backend.gnome.start_overlay().await {
             report(&backend.updates, Update::Problem(format!("{error:#}"))).await;
+        }
+        if let Err(error) = backend.gnome.listen_for_suggestions(backend.session.clone()).await {
+            tracing::warn!("suggestions can't be clicked: {error:#}");
         }
         if backend.gnome.may_take_screenshots().await {
             report(&backend.updates, Update::ScreenshotsAllowed).await;
@@ -126,6 +198,9 @@ impl Backend {
             }
             Request::SaveKey(service, key) => {
                 secrets::save(service, key.trim()).await?;
+                if service != Service::Claude {
+                    self.engines = None;
+                }
                 self.refresh().await
             }
             Request::AllowScreenshots => {
@@ -134,13 +209,29 @@ impl Backend {
                 Ok(())
             }
             Request::SetUpShortcut => self.set_up_shortcut().await,
-            Request::SetSpeech(speech) => {
-                if speech == self.config.speech {
+            Request::ChangeShortcuts => match &self.shortcuts {
+                Some(shortcuts) => shortcuts.change().await,
+                None => self.set_up_shortcut().await,
+            },
+            Request::Change(change) => {
+                let mut config = self.config.clone();
+                let is_audible = change.is_audible();
+                change.apply(&mut config);
+                if config == self.config {
                     return Ok(());
                 }
-                self.config.speech = speech;
-                self.config.save(&config_file())?;
-                self.refresh().await
+                config.save(&config_file())?;
+                self.config = config;
+                self.refresh().await?;
+                if is_audible { self.play_sample().await } else { Ok(()) }
+            }
+            Request::StartAtLogin(is_on) => {
+                autostart::set(&autostart_file(), is_on)?;
+                Ok(())
+            }
+            Request::ShowUsage => {
+                self.show_usage().await;
+                Ok(())
             }
             Request::Conversation(command) => {
                 self.session.send(command).await.ok().context("the conversation stopped")
@@ -148,14 +239,43 @@ impl Backend {
         }
     }
 
+    async fn count(&mut self, spent: &Spent) -> Result<()> {
+        self.usage.add(&today(), spent);
+        self.show_usage().await;
+        self.usage.save(&usage_file())
+    }
+
+    async fn show_usage(&self) {
+        report(&self.updates, Update::Usage(self.usage.summary(&today()))).await;
+    }
+
+    /// Lets the user hear the voice that they picked.
+    async fn play_sample(&self) -> Result<()> {
+        let Some(engines) = &self.engines else {
+            return Ok(());
+        };
+        let sound = engines.voice.speak(VOICE_SAMPLE, "en").await?;
+        let (sounds, playing) = mpsc::channel(1);
+        sounds.send(sound).await.ok().context("the sound was lost")?;
+        drop(sounds);
+        PipeWire.play(playing).await
+    }
+
     async fn set_up_shortcut(&mut self) -> Result<()> {
-        if self.has_shortcut {
+        if self.shortcuts.is_some() {
             return Ok(());
         }
-        let key =
-            self.gnome.listen_for_shortcut(&self.config.shortcut, self.session.clone()).await?;
-        self.has_shortcut = true;
-        report(&self.updates, Update::Shortcut(key)).await;
+        let Config { shortcut, dictation_shortcut, .. } = &self.config;
+        let updates = self.updates.clone();
+        let shortcuts = self
+            .gnome
+            .listen_for_shortcuts(shortcut, dictation_shortcut, self.session.clone(), move |keys| {
+                if updates.try_send(Update::Shortcuts(keys)).is_err() {
+                    tracing::warn!("the window does not show the new keys");
+                }
+            })
+            .await?;
+        self.shortcuts = Some(shortcuts);
         Ok(())
     }
 
@@ -166,7 +286,8 @@ impl Backend {
             models::RECOGNITION.is_installed(&data) && models::VOICE.is_installed(&data);
         let claude_key = secrets::load(Service::Claude).await;
         let mut status = Status {
-            speech: self.config.speech,
+            config: self.config.clone(),
+            starts_at_login: autostart_file().exists(),
             has_models,
             has_claude_key: matches!(claude_key, Ok(Some(_))),
             is_ready: false,
@@ -178,13 +299,17 @@ impl Backend {
         if self.config.speech == SpeechMode::Offline && !has_models {
             return Ok(());
         }
-        let (ears, voice) = self.speech().await?;
+        let (ears, voice) = self.engines().await?;
         let parts = Parts {
             desktop: Arc::clone(&self.gnome) as Arc<dyn Desktop>,
             audio: Arc::new(PipeWire),
             ears,
-            brain: Arc::new(Claude::with_key(&key, self.config.claude_model.as_str())?),
+            brain: Arc::new(
+                Claude::with_key(&key, self.config.claude_model.as_str())?
+                    .reporting_to(self.reports.clone()),
+            ),
             voice,
+            has_captions: self.config.captions,
         };
         self.session.send(Command::Use(Arc::new(parts))).await.ok().context("no conversation")?;
         status.is_ready = true;
@@ -192,16 +317,30 @@ impl Backend {
         self.set_up_shortcut().await
     }
 
+    async fn engines(&mut self) -> Result<(Arc<dyn SpeechToText>, Arc<dyn TextToSpeech>)> {
+        let is_current = self.engines.as_ref().is_some_and(|engines| {
+            let (old, new) = (&engines.config, &self.config);
+            (old.speech, old.offline_voice, old.speaking_speed, &old.elevenlabs_voice)
+                == (new.speech, new.offline_voice, new.speaking_speed, &new.elevenlabs_voice)
+        });
+        if !is_current {
+            let (ears, voice) = self.speech().await?;
+            self.engines = Some(Engines { config: self.config.clone(), ears, voice });
+        }
+        let engines = self.engines.as_ref().context("the speech engines are missing")?;
+        Ok((Arc::clone(&engines.ears), Arc::clone(&engines.voice)))
+    }
+
     /// Never falls back from one mode to the other: cloud speech costs money, and offline speech
     /// is what keeps recordings on this computer.
     async fn speech(&self) -> Result<(Arc<dyn SpeechToText>, Arc<dyn TextToSpeech>)> {
         match self.config.speech {
             SpeechMode::Offline => {
-                let voice = self.config.offline_voice;
+                let Config { offline_voice: voice, speaking_speed: speed, .. } = self.config;
                 tokio::task::spawn_blocking(move || {
                     let data = data_dir();
                     let ears = Parakeet::load(&models::RECOGNITION.folder(&data))?;
-                    let voice = Supertonic::load(&models::VOICE.folder(&data), voice)?;
+                    let voice = Supertonic::load(&models::VOICE.folder(&data), voice, speed)?;
                     Ok((Arc::new(ears) as Arc<dyn SpeechToText>, Arc::new(voice) as _))
                 })
                 .await?

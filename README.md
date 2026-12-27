@@ -4,7 +4,7 @@ An on-screen helper for Linux: hold a key, ask out loud, hear the answer, and wa
 
 ## Status
 
-For GNOME 48 to 51 on Wayland. Other desktops follow, see the [plan](docs/plan.md).
+Version 0.3, for GNOME 48 to 51 on Wayland. [What it can do](FEATURES.md). Other desktops follow, see the [plan](docs/plan.md).
 
 ## Install on NixOS
 
@@ -27,9 +27,25 @@ Open "Linux Buddy" from the app overview and go through the window from top to b
 1. **Offline speech:** download the speech models once (620 MB).
 2. **Claude API key:** create one at [platform.claude.com](https://platform.claude.com) and paste it. It is stored in your keyring.
 3. **Screenshots:** allow them.
-4. **Key to hold:** accept Ctrl+Alt+Space or choose another key.
+4. **Keys to hold:** accept Ctrl+Alt+Space to ask and Ctrl+Alt+V to dictate, or choose other keys.
+
+The steps disappear once they are done. After that, the window shows your last answer, the usage with an estimate of the cost, and the settings.
 
 Then hold the key in any app, ask your question, and let go. You can close the window. The app keeps running until you run `linux-buddy quit` or log out.
+
+## Guided steps
+
+Ask "Guide me through it" or "Show me step by step". The arrow points at the first thing to click and waits. After your click, Linux Buddy looks at the screen again and shows the next step, up to 15 steps. If a step needs typing, do it, then hold the key and say that you are ready. A short tap on the key ends the guide.
+
+Each step is a separate question to Claude, with new pictures of your screens.
+
+## Text and next questions
+
+While Linux Buddy speaks, the sentence also appears at the bottom of the screen. You can switch that off in the settings. After an answer, it may offer up to three questions. Click one to ask it.
+
+## Dictation
+
+Hold Ctrl+Alt+V, speak, and let go. The text appears where your cursor is, in any app, after up to three minutes of speech. With offline speech it costs nothing and nothing leaves your computer. Dictation never presses Enter, so you always send or run the text yourself.
 
 ## Drawings
 
@@ -50,7 +66,7 @@ As an alternative you can choose AssemblyAI and ElevenLabs in the window, with y
 
 ## What leaves your computer
 
-With each question, the text of the question, the last six questions and answers, and a picture of each screen go to Claude. Your voice stays here, unless you choose the paid speech services. Screenshots are deleted from the disk as soon as they are read.
+With each question, the text of the question, the last six questions and answers, and a picture of each screen go to Claude. During a guide, the earlier steps go along too, and a new picture follows after each click at the arrow. Your voice stays here, unless you choose the paid speech services. Screenshots are deleted from the disk as soon as they are read.
 
 ## Commands
 
@@ -59,10 +75,13 @@ With each question, the text of the question, the last six questions and answers
 | `linux-buddy --background` | Starts without a window, for example at login |
 | `linux-buddy ask "Where are the settings?"` | Asks in writing |
 | `linux-buddy listen toggle` | Starts or stops listening, for keys that your desktop manages itself |
+| `linux-buddy dictate toggle` | Starts or stops dictation, for keys that your desktop manages itself |
 | `linux-buddy cancel` | Stops the current answer and closes the picture board |
 | `linux-buddy quit` | Closes the app |
 
-`~/.config/linux-buddy/config.toml` also accepts `claude_model` (default `claude-sonnet-5-6`), `offline_voice` (0 to 9) and `shortcut`.
+`~/.config/linux-buddy/config.toml` also accepts `claude_model` (default `claude-sonnet-5-6`), `offline_voice` (0 to 9), `speaking_speed`, `captions`, `shortcut` and `dictation_shortcut`. Most of them are in the settings of the window.
+
+The usage is counted in `~/.local/share/linux-buddy/usage.toml` and stays on your computer.
 
 ## Develop
 

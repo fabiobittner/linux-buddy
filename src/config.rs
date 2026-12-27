@@ -23,10 +23,15 @@ pub struct Config {
     pub claude_model: String,
     /// Which of the offline voices speaks, from 0 to 9.
     pub offline_voice: u8,
+    /// 1 is the normal pace, 1.2 is a fifth faster. Offline speech only.
+    pub speaking_speed: f32,
     /// Voice ID from the ElevenLabs voice library. Needed for cloud speech.
     pub elevenlabs_voice: Option<String>,
     /// Suggested to the desktop once. The desktop decides, and the user can change it there.
     pub shortcut: String,
+    pub dictation_shortcut: String,
+    /// Shows each sentence on the screen while it is read out.
+    pub captions: bool,
 }
 
 impl Default for Config {
@@ -35,8 +40,11 @@ impl Default for Config {
             speech: SpeechMode::Offline,
             claude_model: "claude-sonnet-5-6".into(),
             offline_voice: 0,
+            speaking_speed: 1.0,
             elevenlabs_voice: None,
             shortcut: "CTRL+ALT+space".into(),
+            dictation_shortcut: "CTRL+ALT+v".into(),
+            captions: true,
         }
     }
 }

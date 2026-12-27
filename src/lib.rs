@@ -6,6 +6,7 @@
 
 pub mod answer;
 pub mod audio;
+pub mod autostart;
 pub mod backend;
 pub mod config;
 pub mod desktop;
@@ -15,6 +16,7 @@ pub mod screen;
 pub mod secrets;
 pub mod session;
 pub mod speech;
+pub mod usage;
 pub mod window;
 
 /// Desktop file name, D-Bus name and portal identity of the app.

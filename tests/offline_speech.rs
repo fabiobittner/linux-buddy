@@ -14,7 +14,7 @@ use linux_buddy::speech::{
 async fn understands_its_own_voice() {
     let data = PathBuf::from(std::env::var_os("BUDDY_TEST_DATA").unwrap());
     let ears = Parakeet::load(&models::RECOGNITION.folder(&data)).unwrap();
-    let voice = Supertonic::load(&models::VOICE.folder(&data), 0).unwrap();
+    let voice = Supertonic::load(&models::VOICE.folder(&data), 0, 1.0).unwrap();
     for (language, text) in [
         ("de", "Wo kann ich die Lautstärke ändern?"),
         ("en", "Where do I change the display settings?"),
