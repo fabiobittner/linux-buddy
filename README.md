@@ -100,14 +100,7 @@ The usage is counted in `~/.local/share/linux-buddy/usage.toml`, and the last 30
 
 ## Develop
 
-```sh
-nix develop
-cargo test
-cargo clippy --all-targets -- -D warnings
-cargo deny check
-```
-
-The test with the real speech models is described in [`tests/offline_speech.rs`](tests/offline_speech.rs). The earlier desktop test app is in [`prototypes/gnome-probe`](prototypes/gnome-probe).
+[`CONTRIBUTING.md`](CONTRIBUTING.md) describes how to work on Linux Buddy. What changed in each version is in the [changelog](CHANGELOG.md).
 
 ## License
 
