@@ -167,11 +167,17 @@ impl From<&[Shortcut]> for Keys {
     }
 }
 
-/// GNOME writes some keys in its technical spelling, such as `<Control><Alt>space`.
+/// GNOME describes keys with words in the language of the system, such as `Trykk på Ctrl+Alt+space`,
+/// or in its technical spelling, such as `<Control><Alt>space`. Only the keys fit into a sentence.
 fn readable(description: &str) -> String {
-    [("<Control>", "Ctrl+"), ("<Alt>", "Alt+"), ("<Shift>", "Shift+"), ("<Super>", "Super+")]
-        .into_iter()
-        .fold(description.to_owned(), |text, (technical, plain)| text.replace(technical, plain))
+    let text =
+        [("<Control>", "Ctrl+"), ("<Alt>", "Alt+"), ("<Shift>", "Shift+"), ("<Super>", "Super+")]
+            .into_iter()
+            .fold(description.to_owned(), |text, (technical, plain)| {
+                text.replace(technical, plain)
+            });
+    let is_keys = |word: &&str| word.trim_matches('+').contains('+');
+    text.split_whitespace().find(is_keys).map_or(text.clone(), str::to_owned)
 }
 
 /// The registered keys. They stop working as soon as this is dropped.
@@ -489,6 +495,17 @@ impl Desktop for Gnome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case("Press Ctrl+Alt+space", "Ctrl+Alt+space")]
+    #[case("Trykk på Ctrl+Alt+space", "Ctrl+Alt+space")]
+    #[case("<Control><Alt>v", "Ctrl+Alt+v")]
+    #[case("Press F9", "Press F9")]
+    #[case("", "")]
+    fn keeps_only_the_keys(#[case] description: &str, #[case] keys: &str) {
+        assert_eq!(readable(description), keys);
+    }
 
     #[test]
     fn knows_every_choice_of_the_menu() {
