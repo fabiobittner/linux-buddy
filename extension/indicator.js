@@ -1,4 +1,5 @@
-// The icon in the top bar: it shows what Linux Buddy is doing, and has a small menu.
+// The icon in the top bar, which shows what Linux Buddy is doing, and its menu.
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import Shell from 'gi://Shell';
@@ -6,19 +7,39 @@ import St from 'gi://St';
 
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 
 const APP = 'org.linuxbuddy.App.desktop';
+// GNOME's orange style for a microphone that is on.
+const MICROPHONE_CLASS = 'privacy-indicator';
+// By volume, in the same steps as GNOME.
+const MICROPHONE_LEVELS = ['muted', 'low', 'medium', 'high'];
+const POP_SCALE = 1.5;
+const POP_MS = 150;
+const SETTLE_MS = 900;
 
-// `icon: null` stands for the icon of Linux Buddy itself.
+// `null` stands for the icon of Linux Buddy, and `microphone` for the one that fits the volume.
 const PHASES = {
     idle: {text: 'Ready', icon: null},
-    listening: {text: 'Listening', icon: 'audio-input-microphone-symbolic'},
-    thinking: {text: 'Thinking', icon: 'content-loading-symbolic'},
+    listening: {text: 'Listening', icon: 'microphone', isMicrophoneOn: true},
+    thinking: {text: 'Thinking', icon: 'content-loading-symbolic', pulse: true},
     speaking: {text: 'Speaking', icon: 'audio-volume-high-symbolic'},
-    waiting: {text: 'Waiting for your click', icon: 'input-mouse-symbolic'},
-    dictating: {text: 'Listening to your dictation', icon: 'audio-input-microphone-symbolic'},
-    writing: {text: 'Writing it down', icon: 'document-edit-symbolic'},
+    waiting: {text: 'Waiting for your click', icon: 'input-mouse-symbolic', pulse: true},
+    dictating: {text: 'Listening to your dictation', icon: 'document-edit-symbolic', isMicrophoneOn: true},
+    writing: {text: 'Writing it down', icon: 'document-edit-symbolic', pulse: true},
 };
+
+/** Lets an actor fade in and out until its transition is removed. */
+function startPulse(actor) {
+    if (!St.Settings.get().enable_animations)
+        return;
+    const pulse = new Clutter.PropertyTransition({
+        property_name: 'opacity', duration: 700, repeat_count: -1, auto_reverse: true,
+    });
+    pulse.set_from(255);
+    pulse.set_to(110);
+    actor.add_transition('opacity', pulse);
+}
 
 export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends PanelMenu.Button {
     // The names that `onChoice` gets are those of `MenuChoice` in src/desktop/gnome.rs.
@@ -26,7 +47,14 @@ export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends
         super._init(0.5, 'Linux Buddy');
         this._ownIcon = Gio.icon_new_for_string(`${path}/linux-buddy-symbolic.svg`);
         this._icon = new St.Icon({style_class: 'system-status-icon'});
+        this._icon.set_pivot_point(0.5, 0.5);
         this.add_child(this._icon);
+        this._phase = 'idle';
+        this._mixer = getMixerControl();
+        this._mixer.connectObject(
+            'state-changed', () => this._followMicrophone(),
+            'default-source-changed', () => this._followMicrophone(), this);
+        this._followMicrophone();
 
         this._status = new PopupMenu.PopupMenuItem('', {reactive: false});
         this.menu.addMenuItem(this._status);
@@ -48,11 +76,60 @@ export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends
     }
 
     showPhase(phase) {
-        const {text, icon} = PHASES[phase];
-        this._icon.gicon = icon ? Gio.ThemedIcon.new(icon) : this._ownIcon;
+        const {text, pulse} = PHASES[phase];
         this._status.label.text = text;
         this.accessible_name = `Linux Buddy: ${text}`;
         this._stop.setSensitive(phase !== 'idle');
+        this._icon.remove_transition('opacity');
+        this._icon.opacity = 255;
+        if (pulse)
+            startPulse(this._icon);
+        // Coming to rest needs no attention.
+        if (phase !== this._phase && phase !== 'idle')
+            this._pop();
+        this._phase = phase;
+        this._showIcon();
+    }
+
+    _showIcon() {
+        const {icon, isMicrophoneOn} = PHASES[this._phase];
+        const level = this._microphoneLevel();
+        if (icon === 'microphone')
+            this._icon.icon_name = `microphone-sensitivity-${level}-symbolic`;
+        else
+            this._icon.gicon = icon ? Gio.ThemedIcon.new(icon) : this._ownIcon;
+        // Not orange while muted, like GNOME's own symbol.
+        if (isMicrophoneOn && level !== 'muted')
+            this._icon.add_style_class_name(MICROPHONE_CLASS);
+        else
+            this._icon.remove_style_class_name(MICROPHONE_CLASS);
+    }
+
+    _followMicrophone() {
+        this._microphone?.disconnectObject(this);
+        this._microphone = this._mixer.get_default_source();
+        this._microphone?.connectObject(
+            'notify::volume', () => this._showIcon(),
+            'notify::is-muted', () => this._showIcon(), this);
+        this._showIcon();
+    }
+
+    _microphoneLevel() {
+        if (!this._microphone)
+            return 'high';
+        const {volume, is_muted: isMuted} = this._microphone;
+        const level = isMuted ? 0 : Math.ceil(3 * volume / this._mixer.get_vol_max_norm());
+        return MICROPHONE_LEVELS[Math.min(level, 3)];
+    }
+
+    /** Jumps out and swings back, to catch the eye. GNOME leaves it out if animations are switched off. */
+    _pop() {
+        this._icon.ease({
+            scale_x: POP_SCALE, scale_y: POP_SCALE, duration: POP_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            onComplete: () => this._icon.ease({
+                scale_x: 1, scale_y: 1, duration: SETTLE_MS, mode: Clutter.AnimationMode.EASE_OUT_ELASTIC,
+            }),
+        });
     }
 
     showLook({isAlwaysVisible}) {

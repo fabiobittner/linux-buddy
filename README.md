@@ -53,7 +53,9 @@ The arrow next to the mouse shows only while Linux Buddy is in use, and fades ou
 
 ## Icon in the top bar
 
-The icon shows whether Linux Buddy is ready, listening, thinking, speaking, writing down what you say, or waiting for your click. Its menu opens the window, stops the current answer, keeps the arrow visible, and quits. You can hide the icon in the settings.
+The icon shows whether Linux Buddy is ready, listening, thinking, speaking, writing down what you say, or waiting for your click. It jumps whenever that changes, unless animations are switched off in GNOME, and it is orange while the microphone is on, like GNOME's own symbol. A microphone stands for a question, and a pencil for a dictation. The microphone is filled according to its volume, and gray while it is muted, just like GNOME's. Its menu opens the window, stops the current answer, keeps the arrow visible, and quits. You can hide the icon in the settings.
+
+If you hide it, or if an app fills the whole screen, the color of the arrow next to the mouse still shows whether the microphone is on: red while you ask, and green while you dictate.
 
 ## Guided steps
 
@@ -75,7 +77,7 @@ While Linux Buddy speaks, the sentence also appears at the bottom of the screen.
 
 ## When it listens
 
-A line at the bottom of the screen says "Listening…" while the microphone is on, and "Heard you" as soon as it is off. It stops when you let go of the first key, in any order. The keys also work while the calendar or another menu of GNOME is open. If your keys are not held, for example because you started it with a command, it stops after ten seconds of silence.
+The icon in the top bar is orange while the microphone is on. Linux Buddy stops listening when you let go of the first key, in any order. The keys also work while the calendar or another menu of GNOME is open. If your keys are not held, for example because you started it with a command, it stops after ten seconds of silence.
 
 ## Dictation
 

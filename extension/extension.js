@@ -259,9 +259,6 @@ export default class LinuxBuddyExtension extends Extension {
                 this._marks.clear();
                 this._subtitles.clear();
                 this._returnToPointer();
-                this._subtitles.showStatus(phase, Main.layoutManager.currentMonitor);
-            } else {
-                this._subtitles.hideStatus();
             }
             if (phase === 'idle') {
                 // The answer is over, so a picture from the history may open again.

@@ -409,21 +409,26 @@ class Test:
     def test_release(self):
         """People let go of the keys in any order. GNOME reports it only if the last key comes up first."""
         for name, keys, phase in (("ask", TALK, "listening"), ("dictate", DICTATE, "dictating")):
-            missed = []
+            missed, wrong_icon = [], []
             for order in itertools.permutations(keys):
                 self.desktop.evaluate(f"test.keys({list(keys)}, true); 1")
                 wait_until(lambda: self.phase() == phase, 5, "Listening")
                 time.sleep(0.6)
+                was_orange = self.desktop.state()["isIconOrange"]
                 self.desktop.evaluate(f"test.release({list(order)}, 70); 1")
                 try:
                     wait_until(lambda: self.phase() != phase, 1.5, "Stopping")
                 except Problem:
                     missed.append(" ".join(KEY_NAMES[key] for key in order))
+                if not was_orange or self.desktop.state()["isIconOrange"]:
+                    wrong_icon.append(" ".join(KEY_NAMES[key] for key in order))
                 # The other keys come up a little later.
                 time.sleep(0.3)
                 self.calm_down()
             self.check(f"Stops when you let go of the keys to {name}", not missed,
                        f"but not in the order {', '.join(missed)}" if missed else "in every order")
+            self.check("The icon is orange only while the microphone is on", not wrong_icon,
+                       f"but not in the order {', '.join(wrong_icon)}" if wrong_icon else "")
 
     def test_silence(self):
         """A lost release must not record for minutes, but whoever holds the keys may think in peace."""
