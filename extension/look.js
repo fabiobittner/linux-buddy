@@ -1,9 +1,10 @@
 // The shapes of the arrow. The user picks shape, colour and size in the Linux Buddy window.
 
-// Every shape points with its top left corner, which is where the target is.
+// Every shape has its tip at 0, 0.
 const SHAPES = {
+    // Equilateral, and leaning 22.5 degrees to the left like GNOME's pointer.
     arrow(cr) {
-        polygon(cr, [[0, 0], [0.80, 0.36], [0.36, 0.80]]);
+        polygon(cr, [[0, 0], [0.635, 0.487], [-0.104, 0.793]]);
     },
     pointer(cr) {
         polygon(cr, [[0, 0], [0, 0.78], [0.18, 0.62], [0.31, 0.92], [0.46, 0.85], [0.33, 0.56], [0.57, 0.55]]);

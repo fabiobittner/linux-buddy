@@ -64,8 +64,10 @@ const INTERFACE = `
 </node>`;
 
 const BUDDY_SIZE = 28;
+// Room for what reaches beyond the tip, as a share of the shape's size.
+const BUDDY_MARGIN = 0.15;
 // Distance to the pointer, as a share of its size.
-const FOLLOW_DISTANCE = 0.6;
+const FOLLOW_DISTANCE = 0.7;
 const MAX_LABEL_LENGTH = 60;
 // How long the arrow and the marks stay after the answer has been read.
 const LINGER_SECONDS = 4;
@@ -523,7 +525,9 @@ export default class LinuxBuddyExtension extends Extension {
 
     _draw(area) {
         const cr = area.get_context();
-        const [width] = area.get_surface_size();
+        const [surfaceWidth] = area.get_surface_size();
+        const width = surfaceWidth / (1 + 2 * BUDDY_MARGIN);
+        cr.translate(width * BUDDY_MARGIN, width * BUDDY_MARGIN);
         const {color, ring} = PHASES[this._phase];
         const rgb = color ?? getLook().rgb;
         drawShape(cr, width, rgb);
@@ -535,7 +539,9 @@ export default class LinuxBuddyExtension extends Extension {
     _applyLook() {
         const {color, size, textColor} = getLook();
         const pixels = Math.round(BUDDY_SIZE * size * this._scale);
-        this._buddy.set_size(pixels, pixels);
+        this._margin = pixels * BUDDY_MARGIN;
+        this._buddy.set_size(pixels + 2 * this._margin, pixels + 2 * this._margin);
+        this._moveTip(this._tip.x, this._tip.y);
         this._buddy.queue_repaint();
         this._bubble.style = `background-color: ${color}; color: ${textColor}; border-radius: 99px; padding: 6px 14px; font-weight: 600;`;
     }
@@ -560,7 +566,7 @@ export default class LinuxBuddyExtension extends Extension {
 
     _moveTip(x, y) {
         this._tip = {x, y};
-        this._buddy.set_position(Math.round(x), Math.round(y));
+        this._buddy.set_position(Math.round(x - this._margin), Math.round(y - this._margin));
     }
 
     _follow() {
