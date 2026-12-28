@@ -5,11 +5,12 @@ Only development builds of Linux Buddy accept it: `run.py --pretend http://127.0
 
 import http.server
 import json
+import re
 import sys
 import time
 
 ANSWERS = [
-    ("clicked", "[LANG:en]Well done. Now switch it on at the top right."),
+    ("clicked", "[LANG:en][POINT:830,462:Headphones:screen1]Well done. Now click on Headphones."),
     ("volume", "[LANG:en][POINT:530,461:Sound:screen1]Click on Sound in the list on the left. There you can "
                "change the volume. [SUGGEST:How do I mute it?]"),
     ("mute", "[LANG:en]Click on the small loudspeaker next to the volume."),
@@ -49,6 +50,10 @@ class Claude(http.server.BaseHTTPRequestHandler):
         answer = next((answer for key, answer in ANSWERS if key in question), "[LANG:en]I do not know.")
         if "for?" in question and not any("circled" in text for text in texts):
             answer = "[LANG:en]Nothing was circled."
+        if area := re.search(r"circled the area from \d+,(\d+) to \d+,(\d+)", " ".join(texts)):
+            # One line of the made-up window is 64 high, with 16 to the next.
+            if int(area[2]) - int(area[1]) > 130:
+                answer = "[LANG:en]These are Dim screen, Automatic suspend and Show battery percentage."
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.end_headers()

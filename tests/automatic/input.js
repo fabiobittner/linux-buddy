@@ -70,6 +70,12 @@ globalThis.test = {
         this.picture = null;
     },
 
+    /** The next picture shows only what belongs to its own check. */
+    clearNotifications() {
+        for (const source of Main.messageTray.getSources())
+            source.destroy();
+    },
+
     /** Everything that the checks need to know. */
     state() {
         const buddy = this.buddy();

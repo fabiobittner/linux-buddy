@@ -44,6 +44,7 @@ ROWS = {
     "short": (372, 312, 688, 362),
 }
 SUSPEND_ROW = (760, 510, 1501, 575)
+OTHER_ROWS = ("battery level", "power mode", "dim screen", "battery percentage")
 GERMAN = re.compile(r"\b(der|die|das|du|dort|klick|klicke|hier|links|auf|und|kannst)\b", re.I)
 
 
@@ -122,7 +123,7 @@ class Test:
         except Problem as problem:
             self.say(f"     {problem}")
         self.seen_answers = len(self.history())
-        self.desktop.evaluate("test.buddy()._closeBoard?.(); 1")
+        self.desktop.evaluate("test.buddy()._closeBoard?.(); test.clearNotifications(); 1")
 
     def history(self):
         try:
@@ -167,8 +168,9 @@ class Test:
         return times[-1] if times else "no times"
 
     def arrow_at(self, row, seconds=30):
-        """Waits for the arrow and says where it points."""
-        state = wait_until(lambda: (s := self.desktop.state()).get("isPointing") and s, seconds, "The arrow")
+        """Waits until the arrow has arrived, which is when its label appears, and says where it points."""
+        state = wait_until(lambda: (s := self.desktop.state()).get("isPointing") and s["label"] and s, seconds,
+                           "The arrow with its label")
         x, y = state["target"]["x"], state["target"]["y"]
         left, top, right, bottom = row
         is_right = left <= x <= right and top <= y <= bottom
@@ -241,12 +243,25 @@ class Test:
         self.check("Arrow of the first step", is_right, place)
         wait_until(lambda: self.phase() == "speaking", 20, "The voice")
         x, y = middle(ROWS["guide"])
-        self.desktop.evaluate(f"test.click({x}, {y}); 1")
+        # The window opens the page that was clicked, a moment later like a real one.
+        self.desktop.evaluate(f"test.click({x}, {y}); test.later(300, () => test.showPicture({json.dumps(str(self.next_page))})); 1")
         clicked = time.monotonic()
-        self.next_answer(10)
-        self.check("Click during the voice counts", True)
-        self.next_answer()
-        self.say(f"     next step {time.monotonic() - clicked:.1f} s after the click, {self.last_times()}")
+        try:
+            wait_until(lambda: self.phase() == "thinking", 10, "The reaction to the click")
+            reaction = time.monotonic() - clicked
+            self.next_answer(10)
+            self.check("Click during the voice counts", True)
+            answer = self.next_answer()["answer"]
+            self.desktop.picture("next-step")
+            # The answer is only in the history once it was read out, so that moment says nothing.
+            times = self.last_times()
+            voice = re.search(r"voice starts ([\d.]+)", times)
+            if voice:
+                self.say(f"     next step heard {reaction + float(voice[1]):.1f} s after the click")
+            self.say(f"     {times}")
+            self.check("Next step fits the new page", "headphones" in spoken(answer).lower())
+        finally:
+            self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
 
     def test_german(self):
         self.ask_and_point("german", "de")
@@ -267,8 +282,10 @@ class Test:
             self.desktop.picture("circle")
         self.hold(TALK, "circle", circle)
         entry = self.next_answer()
-        self.check("Claude knows what was circled",
-                   any(word in entry["answer"].lower() for word in ("suspend", "sleep")))
+        answer = spoken(entry["answer"]).lower()
+        others = [row for row in OTHER_ROWS if row in answer]
+        self.check("Claude knows what was circled", any(word in answer for word in ("suspend", "sleep")))
+        self.check("Claude explains nothing else", not others, f"but also {', '.join(others)}" if others else "")
 
     def test_board(self):
         self.hold(TALK, "board")
@@ -334,9 +351,20 @@ class Test:
 
     def test_menu(self):
         """The keys of apps normally do nothing while a menu of the desktop is open."""
-        self.dictate("Dictation while the calendar is open", lambda: self.desktop.evaluate("test.click(960, 14); 1"))
+        def open_calendar():
+            self.desktop.evaluate("test.click(960, 14); 1")
+            wait_until(self.has_calendar, 5, "Opening the calendar")
 
-    def dictate(self, name, prepare=None):
+        def look():
+            wait_until(lambda: self.phase() == "dictating", 5, "Listening")
+            self.check("The calendar stays open while you speak", self.has_calendar())
+            self.desktop.picture("dictating-with-calendar")
+        self.dictate("Dictation while the calendar is open", open_calendar, look)
+
+    def has_calendar(self):
+        return self.desktop.evaluate("Main.panel.statusArea.dateMenu.menu.isOpen")
+
+    def dictate(self, name, prepare=None, during=None):
         log = f"dictation-{len(self.lines)}"
         window = self.desktop.start(log, ["zenity", "--entry", "--title=Dictation", "--text=Text"])
         time.sleep(2.5)
@@ -344,7 +372,7 @@ class Test:
         if prepare:
             prepare()
             time.sleep(1)
-        self.hold(DICTATE, "dictation")
+        self.hold(DICTATE, "dictation", during)
         wait_until(lambda: self.phase() == "idle", 20, "The dictation")
         time.sleep(1)
         self.desktop.picture(log)
@@ -400,9 +428,9 @@ class Test:
                    + answers["output"] * 10) / 1e6
         self.say(f"\nCost of these answers: ${dollars:.3f} for {answers['answers']}, {answers}")
 
-    def run_all(self, picture):
+    def run_all(self):
         self.step("Start", self.test_start)
-        self.desktop.evaluate(f"test.showPicture({json.dumps(str(picture))}); 1")
+        self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
         self.step("Question by voice", self.test_question)
         if not self.history():
             self.say("     Without an answer from Claude, the rest makes no sense.")
@@ -455,9 +483,9 @@ def main():
         test = Test(desktop, tools["app"], options.pretend)
         test.keyring_bus = keyring
         desktop.start("app", [tools["app"], "--background"], test.app_environment())
-        picture = desktop.folder / "screen.png"
-        shutil.copy(HERE / "../../data/test-screen.png", picture)
-        test.run_all(picture)
+        test.page = shutil.copy(HERE / "../../data/test-screen.png", desktop.folder / "screen.png")
+        test.next_page = shutil.copy(HERE / "next-screen.png", desktop.folder / "next-screen.png")
+        test.run_all()
         if not options.without_comparison and test.history():
             test.say("\nOther models and smaller pictures")
             result = desktop.run([f"{tools['examples']}/compare"], test.app_environment(), 900)
