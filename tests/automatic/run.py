@@ -311,8 +311,12 @@ class Test:
                        f"{right:.0f} to the right, {down:.0f} down")
             self.desktop.evaluate(f"test.circle({x}, {y}, {half_width}, {half_height}, 900); 1")
             time.sleep(1)
-            self.check("Line follows the mouse", self.desktop.state()["hasTrail"])
+            self.check("Tail follows the mouse", self.desktop.state()["hasTrail"])
             self.desktop.picture("circle")
+            time.sleep(0.9)
+            points = self.desktop.evaluate("test.buddy()._trail.points.length")
+            self.check("Tail fades, but the circle is remembered",
+                       points > 20 and not self.desktop.state()["hasTrail"], f"{points} points")
         self.hold(TALK, "circle", circle)
         entry = self.next_answer()
         answer = spoken(entry["answer"]).lower()

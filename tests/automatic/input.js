@@ -108,7 +108,7 @@ globalThis.test = {
             suggestions,
             hasBoard: buddy._board !== null,
             drawings: buddy._board?._sheet.get_n_children() ?? 0,
-            hasTrail: (buddy._trail?._colors.get_n_children() ?? 0) > 0,
+            hasTrail: buddy._trail?.isVisible ?? false,
             hasIcon: buddy._indicator?.visible ?? false,
         };
     },

@@ -63,7 +63,7 @@ Each step is a separate question to Claude, with new pictures of your screens.
 
 ## Circle what you mean
 
-While you hold the key and speak, a line follows the mouse. Circle something and ask "What is this?". Claude gets a close-up of the circled area together with the picture of the screen. The line disappears when you let go. You do not have to click.
+While you hold the key and speak, a tail like that of a shooting star follows the mouse. Circle something and ask "What is this?". Claude gets a close-up of the circled area together with the picture of the screen. The tail fades right away, but Linux Buddy remembers the whole circle. You do not have to click.
 
 ## How you like your answers
 

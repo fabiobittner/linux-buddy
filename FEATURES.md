@@ -12,6 +12,7 @@ HeyClicky's list comes from its [website](https://www.heyclicky.com) and [change
 | --- | --- | --- | --- |
 | | Ask by voice about your screen, hear the answer, see an arrow | The same, with free offline speech by default | Done in 0.1 |
 | | **Circling** something while you talk, so the question is about that spot | The same. Claude gets a close-up of the circled spot. | Done in 0.6 |
+| | **Shooting-star tail** while you circle | A tail that fades within 0.8 seconds. To look premium it needs more polish, for example a soft glow and a finer end. | Done in 0.6, polish later |
 | 1 | **Drawings** on the screen and graphics, in 2D and 3D | Circles, boxes, arrows, labels, and animated 2D diagrams on a picture board. No 3D. | Done in 0.4 |
 | 2 | **Guided walkthroughs** until a task is done | One step at a time. The arrow waits for your click, which counts while the voice is still speaking. | Done in 0.4, faster in 0.5 |
 | 3 | **Typed chat** with past chats in a window | The window shows past questions. Typing works in a terminal only: `linux-buddy ask "…"` | Open |
