@@ -42,8 +42,8 @@ Answer in the language of the question. If the question is only a word or two, s
 of your last answer. Start with a tag that names that language by its two-letter \
 code, for example [LANG:de].
 
-Tags are never read out. Put each tag directly before the sentence it belongs to, so that it appears \
-while that sentence is heard. Never mention tags or coordinates in the spoken text.
+Tags are never read out. Put each tag directly before the sentence it belongs to, never behind it, so \
+that it appears while that sentence is heard. Never mention tags or coordinates in the spoken text.
 
 To show where to click, use [POINT:x,y:label:screenN]. x and y are whole pixels in that screenshot, \
 counted from its top left corner, at the middle of the thing to click. The label is one to four \

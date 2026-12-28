@@ -72,6 +72,50 @@ pub fn place(text: &str, cues: Vec<Cue>) -> Vec<(usize, Cue)> {
     placed
 }
 
+/// Splits off the drawings that Claude wrote too late: their label is not in `text`, but in one of
+/// the sentences `said`, counted from `since`. They come with the number of that sentence.
+///
+/// Drawings without a word stay with their neighbours, and a new board opens first.
+pub fn split_late(
+    cues: Vec<Cue>,
+    said: &[String],
+    since: usize,
+    text: &str,
+) -> (Vec<Cue>, Vec<(usize, Vec<Cue>)>) {
+    let has = |text: &str, cue: &Cue| match cue {
+        Cue::Draw(drawing) => {
+            let text: Vec<char> = text.to_lowercase().chars().collect();
+            find_label(&text, &drawing.label).is_some()
+        }
+        Cue::Point(_) | Cue::Board(_) => false,
+    };
+    let is_on_time: Vec<_> = cues.iter().map(|cue| has(text, cue)).collect();
+    let find_home = |cue: &Cue| (since..said.len()).find(|index| has(&said[*index], cue));
+    let homes: Vec<_> = cues
+        .iter()
+        .zip(&is_on_time)
+        .map(|(cue, on_time)| if *on_time { None } else { find_home(cue) })
+        .collect();
+    let are_all_late = !is_on_time.contains(&true);
+    let mut late: Vec<(usize, Vec<Cue>)> = Vec::new();
+    let mut on_time = Vec::new();
+    for (index, cue) in cues.into_iter().enumerate() {
+        let next = homes[index..].iter().flatten().next();
+        let home = match &cue {
+            Cue::Point(_) => None,
+            Cue::Board(_) => next,
+            Cue::Draw(_) if are_all_late => next.or(homes[..index].iter().flatten().last()),
+            Cue::Draw(_) => homes[index].as_ref(),
+        };
+        match (home, late.last_mut()) {
+            (None, _) => on_time.push(cue),
+            (Some(home), Some((last, cues))) if last == home => cues.push(cue),
+            (Some(home), _) => late.push((*home, vec![cue])),
+        }
+    }
+    (on_time, late)
+}
+
 /// Where the label, or else one of its longer words, begins in the sentence.
 fn find_label(text: &[char], label: &str) -> Option<usize> {
     let label = label.to_lowercase();
@@ -125,8 +169,7 @@ mod tests {
         assert!(actual.abs_diff(wait) < Duration::from_millis(1), "{actual:?}");
     }
 
-    /// Shows the first letters of the word that each drawing appears with.
-    fn placed(text: &str, labels: &[&str]) -> Vec<String> {
+    fn draw(labels: &[&str]) -> Vec<Cue> {
         let draw = |label: &&str| {
             Cue::Draw(Drawing {
                 surface: Surface::Board,
@@ -137,7 +180,12 @@ mod tests {
                 label: (*label).to_owned(),
             })
         };
-        place(text, labels.iter().map(draw).collect())
+        labels.iter().map(draw).collect()
+    }
+
+    /// Shows the first letters of the word that each drawing appears with.
+    fn placed(text: &str, labels: &[&str]) -> Vec<String> {
+        place(text, draw(labels))
             .into_iter()
             .map(|(position, cue)| {
                 let Cue::Draw(drawing) = cue else { unreachable!() };
@@ -155,5 +203,27 @@ mod tests {
     #[case::before_what_builds_on_it(&["Y", "", "Fan"], &["Y: The ", ": fan ", "Fan: fan "])]
     fn places_drawings(#[case] labels: &[&str], #[case] expected: &[&str]) {
         assert_eq!(placed("The fan moves air past the compressor.", labels), expected);
+    }
+
+    #[rstest]
+    #[case::on_time(&["Pump", ""], "Pump, ", &[])]
+    #[case::unknown_words(&["Y", ""], "Y, ", &[])]
+    #[case::all_late(&["", "Fan", "Heat"], "", &["1: , Fan", "0: Heat"])]
+    #[case::neighbours_of_late_ones(&["Fan", ""], "", &["1: Fan, "])]
+    #[case::some_late(&["Fan", "", "Pump"], ", Pump", &["1: Fan"])]
+    fn finds_late_drawings(#[case] labels: &[&str], #[case] on_time: &str, #[case] late: &[&str]) {
+        let names = |cues: Vec<Cue>| {
+            let name = |cue| match cue {
+                Cue::Draw(drawing) => drawing.label,
+                _ => unreachable!(),
+            };
+            cues.into_iter().map(name).collect::<Vec<_>>().join(", ")
+        };
+        let before = ["The heat is outside.".to_owned(), "The fan moves the air.".to_owned()];
+        let (actual, actual_late) = split_late(draw(labels), &before, 0, "It goes to the pump.");
+        assert_eq!(names(actual), on_time);
+        let actual_late: Vec<_> =
+            actual_late.into_iter().map(|(at, cues)| format!("{at}: {}", names(cues))).collect();
+        assert_eq!(actual_late, late);
     }
 }

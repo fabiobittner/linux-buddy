@@ -15,7 +15,7 @@ use crate::{
     audio::{AudioDevice, Recording, Sound},
     desktop::{Desktop, Phase},
     drawing::Cue,
-    pacing::{place, split_for_quick_start, wait_for_rest},
+    pacing::{place, split_for_quick_start, split_late, wait_for_rest},
     reply::{ReplyParser, ReplyPart},
     screen::{Screen, add_trail, locate},
     speech::{SpeechToText, TextToSpeech},
@@ -497,14 +497,40 @@ struct Sentence {
     text: String,
     language: String,
     cues: Vec<Cue>,
+    /// Drawings for earlier sentences, with the number of each sentence.
+    late: Vec<(usize, Vec<Cue>)>,
 }
 
-/// What appears while one part of a sentence is read out.
+/// Something that appears on the screen, and when.
 struct Scene {
+    at: Instant,
+    what: Showing,
+}
+
+#[derive(Debug)]
+enum Showing {
+    Caption(String),
+    Cue(Cue),
+}
+
+/// One sound of the voice: which letters of the sentence it reads out, and when.
+struct Part {
+    first: usize,
+    count: usize,
     starts: Instant,
-    caption: String,
-    /// With the time between the start and the word that each one belongs to.
-    cues: Vec<(Duration, Cue)>,
+    length: Duration,
+}
+
+impl Part {
+    fn new(first: usize, text: &str, starts: Instant, length: Duration) -> Self {
+        Self { first, count: text.chars().count().max(1), starts, length }
+    }
+
+    /// When the voice reaches this letter of the sentence.
+    fn time_of(&self, position: usize) -> Instant {
+        let share = position.saturating_sub(self.first) as f64 / self.count as f64;
+        self.starts + self.length.mul_f64(share)
+    }
 }
 
 /// The time line of the voice. Sounds are played without gaps, so their lengths tell when each of
@@ -639,7 +665,9 @@ impl Turn {
         let mut language = DEFAULT_LANGUAGE.to_owned();
         let mut reply = Reply::default();
         let mut cues = Vec::new();
-        let mut has_spoken = false;
+        let mut said: Vec<String> = Vec::new();
+        // The first sentence behind the drawings before.
+        let mut since = 0;
         loop {
             let piece = text.recv().await;
             let is_last = piece.is_none();
@@ -660,9 +688,14 @@ impl Turn {
                     ReplyPart::Sentence(text) => {
                         watch.note(Moment::FirstSentence);
                         send(&self.events, Event::Said(text.clone())).await;
-                        has_spoken = true;
                         let cues = std::mem::take(&mut cues);
-                        let sentence = Sentence { text, language: language.clone(), cues };
+                        let has_cues = !cues.is_empty();
+                        let (cues, late) = split_late(cues, &said, since, &text);
+                        if has_cues {
+                            since = said.len();
+                        }
+                        said.push(text.clone());
+                        let sentence = Sentence { text, language: language.clone(), cues, late };
                         sentences.send(sentence).await.context("the voice stopped")?;
                         continue;
                     }
@@ -692,9 +725,10 @@ impl Turn {
                 }
             }
             if is_last {
-                anyhow::ensure!(has_spoken, "Claude gave an empty answer.");
+                anyhow::ensure!(!said.is_empty(), "Claude gave an empty answer.");
                 if !cues.is_empty() {
-                    let sentence = Sentence { text: String::new(), language, cues };
+                    let (cues, late) = split_late(cues, &said, since, "");
+                    let sentence = Sentence { text: String::new(), language, cues, late };
                     sentences.send(sentence).await.context("the voice stopped")?;
                 }
                 return Ok(reply);
@@ -711,18 +745,28 @@ impl Turn {
     ) -> Result<()> {
         let mut has_started = false;
         let mut track = Track { starts: Instant::now(), ends: None };
-        while let Some(Sentence { text, language, mut cues }) = sentences.recv().await {
+        // Every sentence so far, for drawings that arrive too late.
+        let mut heard: Vec<(String, Vec<Part>)> = Vec::new();
+        while let Some(Sentence { text, language, mut cues, late }) = sentences.recv().await {
+            for (index, cues) in late {
+                let (text, parts) = &heard[index];
+                let cues = place(text, cues).into_iter().map(|(position, cue)| {
+                    let part = parts.iter().rfind(|part| part.first <= position);
+                    (part.map_or(track.starts, |part| part.time_of(position)), cue)
+                });
+                self.show(&scenes, track.starts, "", cues.collect()).await?;
+            }
             let is_first = !std::mem::replace(&mut has_started, true);
             if is_first {
                 announce(&self.parts, &self.events, Phase::Speaking).await;
                 // The arrow and an empty board do not wait for the voice. Drawings do.
                 let early = cues.extract_if(.., |cue| !matches!(cue, Cue::Draw(_)));
-                let early = early.map(|cue| (Duration::ZERO, cue)).collect();
+                let early = early.map(|cue| (track.starts, cue)).collect();
                 self.show(&scenes, track.starts, &text, early).await?;
             }
             let mut cues = place(&text, cues);
             if text.is_empty() {
-                let cues = cues.into_iter().map(|(_, cue)| (Duration::ZERO, cue)).collect();
+                let cues = cues.into_iter().map(|(_, cue)| (track.starts, cue)).collect();
                 self.show(&scenes, track.starts, &text, cues).await?;
                 continue;
             }
@@ -745,7 +789,9 @@ impl Turn {
             let rest_cues = cues.split_off(cues.partition_point(|(at, _)| *at < rest_starts));
             let caption = if is_first { "" } else { &text };
             track.add(sound.length(), "between sentences");
-            let cues = in_time(cues, 0, beginning, sound.length());
+            let part = Part::new(0, beginning, track.starts, sound.length());
+            let cues = cues.into_iter().map(|(at, cue)| (part.time_of(at), cue)).collect();
+            let mut parts = vec![part];
             self.show(&scenes, track.starts, caption, cues).await?;
             sounds.send(sound).await.context("the loudspeaker stopped")?;
             if !rest.is_empty() {
@@ -754,10 +800,13 @@ impl Turn {
                     None => rest_sound.await,
                 }?;
                 track.add(sound.length(), "within a sentence");
-                let cues = in_time(rest_cues, rest_starts, rest, sound.length());
+                let part = Part::new(rest_starts, rest, track.starts, sound.length());
+                let cues = rest_cues.into_iter().map(|(at, cue)| (part.time_of(at), cue)).collect();
+                parts.push(part);
                 self.show(&scenes, track.starts, "", cues).await?;
                 sounds.send(sound).await.context("the loudspeaker stopped")?;
             }
+            heard.push((text.clone(), parts));
         }
         Ok(())
     }
@@ -768,56 +817,56 @@ impl Turn {
         scenes: &mpsc::Sender<Scene>,
         starts: Instant,
         text: &str,
-        cues: Vec<(Duration, Cue)>,
+        cues: Vec<(Instant, Cue)>,
     ) -> Result<()> {
-        let caption = if self.parts.has_captions { text.to_owned() } else { String::new() };
-        if cues.is_empty() && caption.is_empty() {
-            return Ok(());
+        let has_caption = self.parts.has_captions && !text.is_empty();
+        let caption = has_caption.then(|| (starts, Showing::Caption(text.to_owned())));
+        let cues = cues.into_iter().map(|(at, cue)| (at, Showing::Cue(cue)));
+        for (at, what) in caption.into_iter().chain(cues) {
+            scenes.send(Scene { at, what }).await.context("the drawing stopped")?;
         }
-        scenes.send(Scene { starts, caption, cues }).await.context("the drawing stopped")
+        Ok(())
     }
 
     /// Points and draws in step with the voice. If that fails, the spoken answer still goes on.
     async fn perform(&self, mut scenes: mpsc::Receiver<Scene>, has_pointed: &Notify) -> Result<()> {
         let desktop = &self.parts.desktop;
-        while let Some(Scene { starts, caption, cues }) = scenes.recv().await {
-            sleep_until(starts).await;
-            if !caption.is_empty()
-                && let Err(error) = desktop.caption(&caption).await
-            {
-                tracing::warn!("could not show the caption: {error:#}");
-            }
-            for (time, cue) in &cues {
-                sleep_until(starts + *time).await;
-                let result = match cue {
-                    Cue::Point(target) => {
-                        let result = desktop.point(target).await;
-                        has_pointed.notify_one();
-                        result
+        // Sorted by time, because late drawings can come before what waits here.
+        let mut waiting: VecDeque<Scene> = VecDeque::new();
+        let mut is_open = true;
+        while is_open || !waiting.is_empty() {
+            let next = waiting.front().map_or_else(Instant::now, |scene| scene.at);
+            tokio::select! {
+                biased;
+                scene = scenes.recv(), if is_open => {
+                    match scene {
+                        Some(scene) => {
+                            let index = waiting.partition_point(|other| other.at <= scene.at);
+                            waiting.insert(index, scene);
+                        }
+                        None => is_open = false,
                     }
-                    Cue::Board(title) => desktop.open_board(title).await,
-                    Cue::Draw(drawing) => desktop.draw(drawing).await,
-                };
-                if let Err(error) = result {
-                    tracing::warn!("could not show {cue:?}: {error:#}");
+                    continue;
                 }
+                () = sleep_until(next), if !waiting.is_empty() => {}
+            }
+            let Some(Scene { what, .. }) = waiting.pop_front() else { continue };
+            let result = match &what {
+                Showing::Caption(text) => desktop.caption(text).await,
+                Showing::Cue(Cue::Point(target)) => {
+                    let result = desktop.point(target).await;
+                    has_pointed.notify_one();
+                    result
+                }
+                Showing::Cue(Cue::Board(title)) => desktop.open_board(title).await,
+                Showing::Cue(Cue::Draw(drawing)) => desktop.draw(drawing).await,
+            };
+            if let Err(error) = result {
+                tracing::warn!("could not show {what:?}: {error:#}");
             }
         }
         Ok(())
     }
-}
-
-/// Turns positions in the sentence into times, for a part of it that begins at `first`.
-fn in_time(
-    cues: Vec<(usize, Cue)>,
-    first: usize,
-    part: &str,
-    length: Duration,
-) -> Vec<(Duration, Cue)> {
-    let count = part.chars().count().max(1) as f64;
-    cues.into_iter()
-        .map(|(at, cue)| (length.mul_f64((at.saturating_sub(first)) as f64 / count), cue))
-        .collect()
 }
 
 #[cfg(test)]
@@ -1145,6 +1194,34 @@ mod tests {
             ["board Pump", "draw A at 0", "draw B at 1", "draw C at 3", "draw D at 3"]
         );
         assert_eq!(rig.world.log().last().unwrap(), "idle");
+    }
+
+    /// Each sentence takes about three seconds, and the words stand at its beginning.
+    #[rstest]
+    #[case::before_their_sentences(&[
+        "[BOARD:Pump][DRAW:box|1,1,9,9|red|Fan|board]", "The fan moves the cold air in there. ",
+        "[DRAW:box|1,1,9,9|red|Pump|board]", "The pump makes it a lot warmer. ",
+        "[DRAW:box|1,1,9,9|red|House|board]", "The house gets warm from that.",
+    ])]
+    #[case::after_their_sentences(&[
+        "The fan moves the cold air in there. ", "[BOARD:Pump][DRAW:box|1,1,9,9|red|Fan|board]",
+        "The pump makes it a lot warmer. ", "[DRAW:box|1,1,9,9|red|Pump|board]",
+        "The house gets warm from that. ", "[DRAW:box|1,1,9,9|red|House|board]",
+    ])]
+    #[case::at_the_end(&[
+        "The fan moves the cold air in there. ", "The pump makes it a lot warmer. ",
+        "The house gets warm from that. ", "[BOARD:Pump][DRAW:box|1,1,9,9|red|Fan|board]",
+        "[DRAW:box|1,1,9,9|red|Pump|board][DRAW:box|1,1,9,9|red|House|board]",
+    ])]
+    #[tokio::test(start_paused = true)]
+    async fn draws_at_the_right_words_in_any_order(#[case] reply: &[&'static str]) {
+        let world = World { reply: Mutex::new(reply.to_vec()), ..World::default() };
+        let mut rig = Rig::start(world).await;
+        rig.send(Command::Ask("How does it work?".into())).await;
+        rig.until_idle().await;
+        let mut log = rig.world.log();
+        log.retain(|entry| entry.starts_with("board") || entry.starts_with("draw"));
+        assert_eq!(log, ["board Pump", "draw Fan at 0", "draw Pump at 3", "draw House at 6"]);
     }
 
     #[rstest]

@@ -68,14 +68,18 @@ def spoken(answer):
 
 
 def words_of_drawings(answer):
-    """The labels of drawings that their own sentence mentions, each with the word that is heard."""
-    for tags, text in re.findall(r"((?:\[DRAW:[^\]]*\]\s*)+)([^\[]*)", answer):
-        sentence = words(re.split(r"(?<=[.!?])\s", text.strip())[0])
+    """The labels of drawings, each with the word that is heard, or None if no sentence nearby has it.
+
+    Claude should write a drawing before its sentence, but sometimes writes it behind."""
+    # Texts and groups of drawings in turn.
+    pieces = re.split(r"((?:\[(?:DRAW|BOARD):[^\]]*\]\s*)+)", answer)
+    for before, tags, after in zip(pieces[::2], pieces[1::2], pieces[2::2]):
+        own = re.split(r"(?<=[.!?])\s", spoken(after))[0]
+        nearby = words(own) + words(spoken(before))
         for label in re.findall(r"\[DRAW:(?:[^|\]]*\|){3}([^|\]]+)\|", tags):
             parts = words(label)
             useful = parts if len(parts) == 1 else [part for part in parts if len(part) >= 4]
-            if word := next((part for part in useful if part in sentence), None):
-                yield label, word
+            yield label, next((part for part in useful if part in nearby), None)
 
 
 def middle(row):
@@ -90,6 +94,7 @@ class Test:
         self.lines = []
         self.failures = 0
         self.seen_answers = 0
+        self.answers = []
         self.speech = desktop.folder / "speech"
 
     # Reporting
@@ -172,6 +177,9 @@ class Test:
         entries = wait_until(newest, seconds, "The answer")
         self.seen_answers = len(entries)
         entry = max(entries, key=lambda entry: entry["id"])
+        # With the tags, which the report leaves out.
+        self.answers.append({"question": entry["question"], "answer": entry["answer"]})
+        (self.desktop.output / "answers.json").write_text(json.dumps(self.answers, indent=2, ensure_ascii=False))
         self.say(f"     heard “{entry['question']}”")
         self.say(f"     answered “{spoken(entry['answer'])}”")
         return entry
@@ -354,14 +362,18 @@ class Test:
         drawn = self.desktop.evaluate("test.drawn")
         first = min(drawing["time"] for drawing in drawn) - heard[0][0]
         self.check("Drawings wait for the voice", first > -0.3, f"the first one after {first:.1f} s")
-        distances = []
+        distances, missing = [], []
         for label, word in words_of_drawings(answer):
-            times = [time for time, other in heard if other.startswith(word)]
+            times = [time for time, other in heard if word and other.startswith(word)]
+            if not times:
+                missing.append(label)
             for drawing in drawn:
                 if drawing["label"] == label and times:
                     distances.append((min((drawing["time"] - time for time in times), key=abs), label))
+        if missing:
+            self.say(f"     not compared, because the voice doesn't say it nearby: {', '.join(missing)}")
         if not distances:
-            self.say("     no drawing has a label that is also spoken")
+            self.check("Drawings appear with their words", False, "there was nothing to compare")
             return
         self.say("     " + ", ".join(f"{label} {distance:+.1f} s" for distance, label in distances))
         worst, label = max(distances, key=lambda pair: abs(pair[0]))

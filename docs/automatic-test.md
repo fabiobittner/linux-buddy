@@ -22,7 +22,7 @@ It then goes through these parts: question by voice, arrow, voice, suggested que
 | --- | --- |
 | Claude key | Linux Buddy reads it from the keyring by itself, as always. The test never sees or prints it. `LINUX_BUDDY_KEYRING_BUS` tells the app where the keyring is, and with it the app refuses to save keys. |
 | Speech models | Read from `~/.local/share/linux-buddy/models` |
-| Output folder | Gets `report.txt`, pictures of the invisible desktop, and two logs |
+| Output folder | Gets `report.txt`, `answers.json` with the complete answers, pictures of the invisible desktop, and two logs |
 | `/tmp` | A folder for the time of the test, deleted at the end |
 | Settings, history, usage, screen, mouse, sound | Not touched. Its costs are therefore missing on the Usage page, but not on Anthropic's bill. |
 
@@ -33,7 +33,7 @@ The voice and the drawings should be in sync. The voice also starts early: it re
 | Risk | How Linux Buddy prevents it | What the test checks |
 | --- | --- | --- |
 | A pause at the comma, because the rest isn't ready | It estimates from the beginning how long the rest takes, and starts later if necessary | No pause at a comma is longer than 0.25 s |
-| Drawings too early or too late | A drawing waits for the voice, and appears at the word that it is labelled with. Drawings without such a word are spread over the sentence. | It listens to the recorded voice and compares each word with when its drawing appeared. More than 1 s apart is a mistake. |
+| Drawings too early or too late | A drawing waits for the voice, and appears at the word that it is labelled with. Drawings without such a word are spread over the sentence. If Claude writes a drawing down behind its sentence, it still appears at its word, or at once if the voice is already past it. | It listens to the recorded voice and compares each word with when its drawing appeared. More than 1 s apart is a mistake, and so is an answer in which there is nothing to compare. |
 | Claude begins with words that say little, so the answer only seems fast | The instructions ask for a first sentence that already answers | No answer begins with words like “Sure” |
 
 The arrow and an empty picture board are the exception: they appear before the voice, so that you can act at once.

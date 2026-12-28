@@ -24,9 +24,10 @@ ANSWERS = [
                   "[DRAW:arrow|20,190,120,250|blue|Air|board]"
                   "[DRAW:circle|500,190,110,90|purple fill|Pump|board]The cold air outside still has some heat, "
                   "and a fan moves that air to the pump. "
+                  "Then it presses the heat through a pipe, which goes all the way into the house. "
+                  # Too late, as the real Claude sometimes does it.
                   "[DRAW:flow|300,190,390,190|orange||board][DRAW:arrow|610,190,700,190|red|Pipe|board]"
-                  "[DRAW:box|700,100,240,180|red fill|House|board]"
-                  "Then it presses the heat through a pipe, which goes all the way into the house."),
+                  "[DRAW:box|700,100,240,180|red fill|House|board]"),
     ("battery", "[LANG:en]The battery level is 84 percent."),
     ("in detail", "[LANG:en]" + "This setting changes how the computer uses its battery. " * 8),
     ("short", "[LANG:en]Sure, I will. [STYLE:Short answers.]"),
