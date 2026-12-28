@@ -20,6 +20,17 @@ With flakes, add this repository as an input and import `linux-buddy.nixosModule
 
 To remove it, run `nix-env -e linux-buddy` and delete `~/.local/share/linux-buddy`.
 
+## Install on other distributions
+
+Each [release](https://gitlab.com/fabio-totti-05/linux-buddy/-/releases) from 0.6.0 on has packages for PCs with an Intel or AMD processor and GNOME 48 or newer. Download the one for your system, open a terminal in the folder with the download, and run the command:
+
+| System | File | Install | Remove |
+| ------ | ---- | ------- | ------ |
+| Debian 13, Ubuntu 26.04 or newer | `.deb` | `sudo apt install ./linux-buddy_*.deb` | `sudo apt remove linux-buddy` |
+| Fedora 44 or newer | `.rpm` | `sudo dnf install ./linux-buddy-*.rpm` | `sudo dnf remove linux-buddy` |
+
+Then log out and log in again. Removing Linux Buddy keeps the history and the speech models in `~/.local/share/linux-buddy`.
+
 ## Set up
 
 Open "Linux Buddy" from the app overview and go through the window from top to bottom:

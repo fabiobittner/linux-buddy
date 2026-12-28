@@ -1,0 +1,58 @@
+# The .deb and .rpm packages, https://nfpm.goreleaser.com/docs/configuration/
+---
+name: linux-buddy
+arch: amd64
+version: ${VERSION}
+section: utils
+homepage: https://gitlab.com/fabio-totti-05/linux-buddy
+maintainer: Linux Buddy <https://gitlab.com/fabio-totti-05/linux-buddy>
+description: |
+  Hold a key, ask out loud, and an arrow shows you where to click
+  An on-screen helper for GNOME that answers aloud with the help of Claude.
+umask: 0o022
+contents:
+- dst: /usr/lib/linux-buddy
+  type: dir
+- src: target/release/linux-buddy
+  dst: /usr/lib/linux-buddy/
+- src: target/release/libonnxruntime.so
+  dst: /usr/lib/linux-buddy/
+- src: target/release/libsherpa-onnx-c-api.so
+  dst: /usr/lib/linux-buddy/
+- src: /usr/lib/linux-buddy/linux-buddy
+  dst: /usr/bin/linux-buddy
+  type: symlink
+- src: data/*.desktop
+  dst: /usr/share/applications/
+- src: data/*.svg
+  dst: /usr/share/icons/hicolor/scalable/apps/
+- src: extension
+  dst: /usr/share/gnome-shell/extensions/linux-buddy@linuxbuddy.org
+  type: tree
+- dst: /usr/share/doc/linux-buddy
+  type: dir
+- src: THIRD_PARTY_NOTICES.md
+  dst: /usr/share/doc/linux-buddy/
+- src: target/licenses
+  dst: /usr/share/doc/linux-buddy/licenses
+  type: tree
+overrides:
+  deb:
+    depends:
+    - gnome-shell (>= 48)
+    - libadwaita-1-0 (>= 1.5)
+    - libc6 (>= 2.39)
+    - libgtk-4-1 (>= 4.14)
+    - pipewire-bin
+    - xdg-desktop-portal-gnome
+    recommends:
+    - gnome-keyring
+  rpm:
+    depends:
+    - gnome-shell >= 48
+    - gtk4 >= 4.14
+    - libadwaita >= 1.5
+    - pipewire-utils
+    - xdg-desktop-portal-gnome
+    recommends:
+    - gnome-keyring

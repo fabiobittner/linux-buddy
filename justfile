@@ -1,5 +1,7 @@
 set quiet
 
+version := `sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml`
+
 # Show this usage screen (default)
 [private]
 @help:
@@ -41,12 +43,24 @@ test *names:
 build:
     nix build --print-build-logs
 
-# Create the GitLab Release of a version tag from its entry in CHANGELOG.md
+# Build a .deb and an .rpm package for systems without Nix, see nfpm.yaml (on Debian 13)
+[group('release')]
+packages:
+    cargo build --release --locked
+    patchelf --set-rpath '$ORIGIN' target/release/linux-buddy
+    rm -rf target/licenses && mkdir target/licenses
+    cd "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/ && find . -mindepth 2 -maxdepth 2 -type f \
+      -regex '.*/\(LICEN[CS]E\|COPYING\|NOTICE\).*' -exec cp --parents --target-directory={{ justfile_directory() }}/target/licenses {} +
+    VERSION={{ version }} nfpm package --packager deb
+    VERSION={{ version }} nfpm package --packager rpm
+
+# Create the GitLab Release of a version tag from its entry in CHANGELOG.md, with the packages
 [group('release')]
 [no-quiet]
 release tag:
     grep '^version = "{{ tag }}"$' Cargo.toml
     grep '^## {{ tag }} ' CHANGELOG.md
-    glab release create {{ tag }} \
+    glab release create {{ tag }} linux-buddy_*.deb linux-buddy-*.rpm \
+      --use-package-registry --package-name linux-buddy \
       --name "$(sed -n 's/^## \({{ tag }} .*\)/\1/p' CHANGELOG.md)" \
       --notes "$(sed -n '/^## {{ tag }} /,/^## /{/^## /!p}' CHANGELOG.md)"

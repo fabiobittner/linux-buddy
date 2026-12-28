@@ -18,6 +18,12 @@ stages:
   - merge_requests
   - main
 
+.tag:
+  only:
+  - /^\d+\.\d+\.\d+$/
+  except:
+  - branches
+
 # Compiling takes the most minutes, so it happens before a merge and only for a change of the app.
 .compile:
   extends: .nix
@@ -80,13 +86,31 @@ build:
   script:
   - nix develop .#lint --command just build
 
+# For systems without Nix. Debian's libraries are older than those of Ubuntu and Fedora, so that
+# the app runs there, too. Only for a version tag, because it compiles everything once more.
+packages:
+  stage: build
+  image: docker.io/library/rust:1.99-trixie
+  extends: .tag
+  variables:
+    NFPM_URL: https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_amd64.deb
+    NFPM_SHA256: e0bdebb4da741c4aa36a807543769fef350f0c9c444e4838b57477162af75456
+  before_script:
+  - curl -fsSLo /tmp/nfpm.deb "$NFPM_URL"
+  - echo "$NFPM_SHA256  /tmp/nfpm.deb" | sha256sum --check
+  - apt-get update
+  - apt-get install --yes --no-install-recommends just libadwaita-1-dev patchelf /tmp/nfpm.deb
+  script:
+  - just packages
+  artifacts:
+    paths:
+    - linux-buddy_*.deb
+    - linux-buddy-*.rpm
+
 release:
   stage: release
-  extends: .nix
-  only:
-  - /^\d+\.\d+\.\d+$/
-  except:
-  - branches
+  extends: [.nix, .tag]
+  needs: [packages]
   variables:
     GLAB_ENABLE_CI_AUTOLOGIN: 'true'
   script:

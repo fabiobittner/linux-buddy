@@ -32,7 +32,7 @@ Whenever the interface between the app and the GNOME extension changes, count up
 
 ## Releases
 
-Adding a version tag makes GitLab create the [release](https://gitlab.com/fabio-totti-05/linux-buddy/-/releases) with the notes from the changelog, so the two are always identical. The tag follows [semantic versioning](https://semver.org), for example `0.6.0` without a `v` in front. The middle number grows with new features, and the last one with fixes only.
+Adding a version tag makes GitLab create the [release](https://gitlab.com/fabio-totti-05/linux-buddy/-/releases) with the notes from the changelog, so the two are always identical. It also builds a `.deb` and an `.rpm` package with `just packages` and [nFPM](https://nfpm.goreleaser.com), stores them in the [package registry](https://gitlab.com/fabio-totti-05/linux-buddy/-/packages) and links them from the release. The tag follows [semantic versioning](https://semver.org), for example `0.6.0` without a `v` in front. The middle number grows with new features, and the last one with fixes only.
 
 1. On a branch, add the release notes at the top of [`CHANGELOG.md`](CHANGELOG.md), in the style of the other entries: a title, a sentence or two that sum up the release in plain words, a very short list of changes, and the link that compares it with the version before.
 2. On the same branch, set the version in `Cargo.toml`, `Cargo.lock`, `extension/metadata.json` and `README.md`.

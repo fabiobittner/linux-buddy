@@ -5,6 +5,10 @@ result-*
 # Rust
 target/
 
+# Files of `just packages`
+linux-buddy-*.rpm
+linux-buddy_*.deb
+
 # Local secrets
 .env
 .env.*
