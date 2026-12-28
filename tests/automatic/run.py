@@ -339,6 +339,8 @@ class Test:
         drawn = self.desktop.state()["drawings"]
         self.desktop.picture("board")
         self.check("Picture board", written >= 5 and drawn > written, f"{written} drawings by Claude")
+        covered = self.desktop.evaluate("test.coveredLabels()")
+        self.check("Labels on the board don't cover each other", not covered, ", ".join(covered))
         self.say(f"     {self.last_times()}")
         self.check_sync(entry["answer"], recording, recording_began)
 

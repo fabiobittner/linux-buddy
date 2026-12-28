@@ -88,6 +88,14 @@ globalThis.test = {
             source.destroy();
     },
 
+    /** Pairs of labels on the picture board that cover each other. */
+    coveredLabels() {
+        const labels = this.buddy()._board._sheet.get_children().filter(child => child instanceof St.Label);
+        return labels.flatMap((a, i) => labels.slice(i + 1)
+            .filter(b => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height)
+            .map(b => `${a.text} and ${b.text}`));
+    },
+
     /** Everything that the checks need to know. */
     state() {
         const buddy = this.buddy();

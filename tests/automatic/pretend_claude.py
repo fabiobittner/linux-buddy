@@ -20,6 +20,8 @@ ANSWERS = [
     ("und bluetooth", "[LANG:de][POINT:530,337:Bluetooth:screen1]Das findest du links direkt darunter."),
     ("for?", "[LANG:en]This sets when the computer goes to sleep by itself."),
     ("heat pump", "[LANG:en][BOARD:Heat pump][DRAW:box|60,100,240,180|blue fill|Outside|board]"
+                  # Its label would cover the one of the box, as in an answer of the real Claude.
+                  "[DRAW:arrow|20,190,120,250|blue|Air|board]"
                   "[DRAW:circle|500,190,110,90|purple fill|Pump|board]The cold air outside still has some heat, "
                   "and a fan moves that air to the pump. "
                   "[DRAW:flow|300,190,390,190|orange||board][DRAW:arrow|610,190,700,190|red|Pipe|board]"

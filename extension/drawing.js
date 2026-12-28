@@ -6,6 +6,8 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {besideLine, freePlace, lengths, pointAt} from './labels.js';
+
 // All of them have a contrast of at least 4.5 to 1 on white.
 const COLORS = {
     black: [36, 31, 49],
@@ -127,23 +129,6 @@ function pathOf(shape, points) {
     case 'area': return points.length > 4 ? bend(points, true) : [...points, points[0]];
     default: return bend(points, false);
     }
-}
-
-function lengths(path) {
-    const sums = [0];
-    for (let i = 1; i < path.length; i++)
-        sums.push(sums[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
-    return sums;
-}
-
-function middleOf(path) {
-    if (path.length < 2)
-        return path[0];
-    const sums = lengths(path);
-    const half = sums.at(-1) / 2;
-    const i = Math.max(1, sums.findIndex(sum => sum >= half));
-    const share = (half - sums[i - 1]) / (sums[i] - sums[i - 1] || 1);
-    return [0, 1].map(k => path[i - 1][k] + (path[i][k] - path[i - 1][k]) * share);
 }
 
 function traceUntil(cr, path, sums, end) {
@@ -336,7 +321,8 @@ export class ScreenMarks {
         const [width, height] = measure(this._layer);
         const isOutline = ['circle', 'box', 'area'].includes(shape);
         // A label belongs below an outline, but beside the middle of a line.
-        const {left, right, top, bottom} = boundsOf(isOutline ? points : [middleOf(pathOf(shape, points))]);
+        const middle = pointAt(pathOf(shape, points), 0.5);
+        const {left, right, top, bottom} = boundsOf(isOutline ? points : [[middle.x, middle.y]]);
         const gap = 12 * this._scale;
         let [x, y] = [(left + right - width) / 2, bottom + gap];
         if (shape === 'text')
@@ -396,6 +382,9 @@ export class PictureBoard {
         this._addHeader(title, header, onClosed);
         this._sheet = new St.Widget({y: header, width: this._width, height: this._height, clip_to_allocation: true});
         this._actor.add_child(this._sheet);
+        // What the next label should not cover.
+        this._labels = [];
+        this._lines = [];
         // Top chrome receives clicks, unlike everything else that Linux Buddy draws.
         Main.layoutManager.addTopChrome(this._actor);
         if (animationsEnabled()) {
@@ -488,8 +477,10 @@ export class PictureBoard {
         if (this._sheet.get_n_children() > MAX_DRAWINGS)
             throw new Error('too many drawings');
         const points = mark.points.map(([x, y]) => [x * this._width, y * this._height]);
-        if (mark.shape !== 'text')
+        if (mark.shape !== 'text') {
+            this._lines.push(pathOf(mark.shape, points));
             this._sheet.add_child(sketch({...mark, points, colors: this._glass.colors, hasEdge: false, scale: this._scale}));
+        }
         if (mark.label)
             this._addLabel(mark, points);
     }
@@ -511,26 +502,27 @@ export class PictureBoard {
         let [width, height] = measure(this._sheet);
         const longestWord = Math.max(...text.split(/\s+/).map(word => word.length));
         const isInside = isOutline && height <= (bottom - top) - gap && room >= longestWord * size * 0.6 * this._scale;
-        let [x, y] = [(left + right - width) / 2, (top + bottom - height) / 2];
-        if (isOutline && !isInside) {
+        const centred = () => [(left + right - width) / 2, (top + bottom - height) / 2];
+        const [x, y] = centred();
+        let places = [[x, y], [x, y - height], [x, y + height]];
+        if (isInside) {
+            places = [[x, y], [x, top + gap], [x, bottom - height - gap]];
+        } else if (isOutline) {
             label.destroy();
             ({label, measure} = make(this._width * 0.35));
             [width, height] = measure(this._sheet);
-            x = (left + right - width) / 2;
-            y = bottom + gap;
-            if (y + height > this._height)
-                y = top - gap - height;
-        } else if (!isOutline && shape !== 'text') {
-            // Beside the middle of the line: above a flat one, to the right of a steep one.
-            const middle = middleOf(pathOf(shape, points));
-            const isSteep = bottom - top > right - left;
-            [x, y] = isSteep
-                ? [middle[0] + gap * 1.5, middle[1] - height / 2]
-                : [middle[0] - width / 2, middle[1] - height - gap];
+            const [centreX, centreY] = centred();
+            const [above, below] = [[centreX, top - gap - height], [centreX, bottom + gap]];
+            places = below[1] + height > this._height ? [above, below] : [below, above];
+            places.push([right + gap, centreY], [left - gap - width, centreY]);
+        } else if (shape !== 'text') {
+            places = besideLine(pathOf(shape, points), width, height, gap);
         }
-        label.set_position(
-            Math.round(Math.max(gap, Math.min(x, this._width - width - gap))),
-            Math.round(Math.max(gap, Math.min(y, this._height - height - gap))));
+        const place = freePlace(places, [width, height], {
+            sheet: [this._width, this._height], gap, labels: this._labels, lines: this._lines,
+        });
+        this._labels.push(place);
+        label.set_position(place[0], place[1]);
         fadeIn(label, 300);
     }
 
