@@ -242,7 +242,9 @@ impl Backend {
     ) -> Result<Self> {
         let config = Config::load(&config_file())?;
         let gnome = Arc::new(
-            Gnome::connect().await.context("Linux Buddy could not connect to the GNOME desktop")?,
+            Gnome::connect()
+                .await
+                .context("Lucilius Jr. could not connect to the GNOME desktop")?,
         );
         let (events_in, mut events_out) = mpsc::channel(64);
         let (session, commands) = mpsc::channel(16);

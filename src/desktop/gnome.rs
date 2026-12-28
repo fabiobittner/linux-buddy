@@ -31,10 +31,10 @@ use crate::{
 };
 
 /// The extension obeys only the program that owns this name.
-const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
+const OVERLAY_CLIENT: &str = "io.gitlab.fabio_totti_05.Lucilius.Core";
 /// Must match `VERSION` in extension.js.
 const OVERLAY_VERSION: u32 = 15;
-const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
+const EXTENSION: &str = "lucilius@fabio-totti-05.gitlab.io";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
 /// Enough for a menu to open.
@@ -47,12 +47,12 @@ const MAX_CHANGE_TIME: Duration = Duration::from_secs(10);
 const TALK: &str = "talk";
 const DICTATE: &str = "dictate";
 const CHANGE_KEYS_BY_HAND: &str =
-    "Please set the keys in the GNOME settings, under Apps, Linux Buddy.";
+    "Please set the keys in the GNOME settings, under Apps, Lucilius Jr.";
 
 #[proxy(
-    interface = "org.linuxbuddy.Overlay",
+    interface = "io.gitlab.fabio_totti_05.Lucilius.Overlay",
     default_service = "org.gnome.Shell",
-    default_path = "/org/linuxbuddy/Overlay"
+    default_path = "/io/gitlab/fabio_totti_05/Lucilius/Overlay"
 )]
 trait Overlay {
     fn get_state(&self) -> zbus::Result<String>;
@@ -228,7 +228,7 @@ impl Gnome {
         connection
             .request_name(OVERLAY_CLIENT)
             .await
-            .context("another copy of Linux Buddy is already running")?;
+            .context("another copy of Lucilius Jr. is already running")?;
         // Lets GNOME remember permissions and the shortcut for this app.
         let app_id = AppID::try_from(APP_ID).context("the app id is invalid")?;
         ashpd::register_host_app_with_connection(connection.clone(), app_id)
@@ -244,7 +244,7 @@ impl Gnome {
             // After an update, GNOME keeps the old extension until the next login.
             ensure!(
                 self.state().await?.version == OVERLAY_VERSION,
-                "Linux Buddy was updated. Please log out and log in again to finish."
+                "Lucilius Jr. was updated. Please log out and log in again to finish."
             );
             return Ok(());
         }
@@ -256,7 +256,7 @@ impl Gnome {
         let found = extensions.enable_extension(EXTENSION).await.unwrap_or(false);
         ensure!(
             found,
-            "GNOME has not loaded the Linux Buddy extension yet. Please log out and log in again."
+            "GNOME has not loaded the Lucilius Jr. extension yet. Please log out and log in again."
         );
         for _ in 0..20 {
             if self.overlay.get_state().await.is_ok() {
@@ -264,7 +264,7 @@ impl Gnome {
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        anyhow::bail!("The Linux Buddy extension did not start. Please log out and log in again.")
+        anyhow::bail!("The Lucilius Jr. extension did not start. Please log out and log in again.")
     }
 
     pub async fn set_look(&self, look: &Look) -> Result<()> {
@@ -288,7 +288,7 @@ impl Gnome {
     pub async fn ask_apps_to_share(&self) -> Result<()> {
         page::ask_apps_to_share(&self.connection)
             .await
-            .context("Linux Buddy can only see what is on the screen, not the whole page")
+            .context("Lucilius Jr. can only see what is on the screen, not the whole page")
     }
 
     /// Whether the user has already allowed screenshots. Never asks.
@@ -358,7 +358,7 @@ impl Gnome {
         let session: Session<GlobalShortcuts> =
             portal.create_session(CreateSessionOptions::default()).await?;
         let shortcuts = [
-            NewShortcut::new(TALK, "Hold to ask Linux Buddy").preferred_trigger(Some(talk)),
+            NewShortcut::new(TALK, "Hold to ask Lucilius Jr.").preferred_trigger(Some(talk)),
             NewShortcut::new(DICTATE, "Hold to dictate").preferred_trigger(Some(dictate)),
         ];
         let bound = portal
@@ -411,8 +411,8 @@ impl Gnome {
 
     async fn state(&self) -> Result<OverlayState> {
         let json =
-            self.overlay.get_state().await.context("the Linux Buddy extension does not answer")?;
-        serde_json::from_str(&json).context("the Linux Buddy extension has a different version")
+            self.overlay.get_state().await.context("the Lucilius Jr. extension does not answer")?;
+        serde_json::from_str(&json).context("the Lucilius Jr. extension has a different version")
     }
 }
 
@@ -426,7 +426,7 @@ async fn take_screenshot(connection: Connection) -> Result<Vec<u8>> {
         .await?
         .response()
         .context(
-            "GNOME did not allow the screenshot. Please allow it in the Linux Buddy window.",
+            "GNOME did not allow the screenshot. Please allow it in the Lucilius Jr. window.",
         )?;
     let path = url::Url::parse(&answer.uri().to_string())
         .ok()
@@ -517,21 +517,21 @@ impl Desktop for Gnome {
         // Listens first, so that a fast click is not missed.
         let mut clicked = self.overlay.receive_target_clicked().await?;
         self.overlay.watch_target().await?;
-        clicked.next().await.context("the Linux Buddy extension stopped")?;
+        clicked.next().await.context("the Lucilius Jr. extension stopped")?;
         Ok(())
     }
 
     async fn wait_for_scroll(&self) -> Result<()> {
         let mut scrolled = self.overlay.receive_scrolled().await?;
         self.overlay.watch_scroll().await?;
-        scrolled.next().await.context("the Linux Buddy extension stopped")?;
+        scrolled.next().await.context("the Lucilius Jr. extension stopped")?;
         Ok(())
     }
 
     async fn wait_for_keys(&self, pause: Duration) -> Result<()> {
         let mut typed = self.overlay.receive_typed().await?;
         self.overlay.watch_keys(u32::try_from(pause.as_millis())?).await?;
-        typed.next().await.context("the Linux Buddy extension stopped")?;
+        typed.next().await.context("the Lucilius Jr. extension stopped")?;
         Ok(())
     }
 

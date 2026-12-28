@@ -3,14 +3,14 @@
 Tests every feature without a person, with the real Claude, in a second GNOME desktop that nobody sees.
 
 ```sh
-nix run .#automatic-test -- --output ~/linux-buddy-test
+nix run .#automatic-test -- --output ~/lucilius-test
 ```
 
-Without flakes: `$(nix-build -A automatic-test)/bin/linux-buddy-automatic-test --output ~/linux-buddy-test`
+Without flakes: `$(nix-build -A automatic-test)/bin/lucilius-automatic-test --output ~/lucilius-test`
 
 It takes about six minutes and costs about $0.30. It stops asking Claude at about $1.40. The output folder gets `report.txt`, `answers.json`, pictures and logs, and the exit code is 0 if everything works.
 
-Your settings, history, screen, mouse and sound are not touched. The app reads the Claude key from your keyring, and the speech models from `~/.local/share/linux-buddy/models`. The cost doesn't show on the Usage page.
+Your settings, history, screen, mouse and sound are not touched. The app reads the Claude key from your keyring, and the speech models from `~/.local/share/lucilius/models`. The cost doesn't show on the Usage page.
 
 To test for free, start `tests/automatic/pretend_claude.py`, a stand-in for Claude, and add `--pretend http://127.0.0.1:8765`. This needs a development build.
 

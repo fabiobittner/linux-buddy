@@ -1,8 +1,8 @@
-//! Settings, kept in `~/.config/linux-buddy/config.toml`. API keys are never stored here.
+//! Settings, kept in `~/.config/lucilius/config.toml`. API keys are never stored here.
 
 use std::path::{Path, PathBuf};
 
-use crate::look::Look;
+use crate::{FOLDER, look::Look};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
@@ -39,7 +39,7 @@ pub struct Config {
     pub answer_language: Option<String>,
     /// How the user wants the answers, in their words or Claude's. Empty for no wishes.
     pub answer_style: String,
-    /// Dollars. Linux Buddy stops asking Claude once the estimated cost of a month reaches this.
+    /// Dollars. Lucilius Jr. stops asking Claude once the estimated cost of a month reaches this.
     pub monthly_limit: Option<f64>,
     /// Keeps past questions and answers on this computer.
     pub history: bool,
@@ -93,12 +93,12 @@ impl Config {
 }
 
 pub fn config_file() -> PathBuf {
-    gtk::glib::user_config_dir().join("linux-buddy/config.toml")
+    gtk::glib::user_config_dir().join(FOLDER).join("config.toml")
 }
 
 /// Downloaded speech models live here.
 pub fn data_dir() -> PathBuf {
-    gtk::glib::user_data_dir().join("linux-buddy")
+    gtk::glib::user_data_dir().join(FOLDER)
 }
 
 #[cfg(test)]

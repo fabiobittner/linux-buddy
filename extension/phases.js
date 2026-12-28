@@ -1,6 +1,6 @@
-// What Linux Buddy can be doing, and how the arrow and the top bar show it.
+// What Lucilius Jr. can be doing, and how the arrow and the top bar show it.
 
-// `null` stands for the icon of Linux Buddy, `microphone` for the one that fits the volume, and
+// `null` stands for the icon of Lucilius Jr., `microphone` for the one that fits the volume, and
 // `bars` for bars that move like a voice.
 export const PHASES = {
     idle: {text: 'Ready', icon: null},

@@ -1,4 +1,4 @@
-//! Linux Buddy: hold a key, ask out loud, hear the answer, and see where to click.
+//! Lucilius Jr.: hold a key, ask out loud, hear the answer, and see where to click.
 //!
 //! [`session`] runs the conversation and knows nothing about the desktop. The parts it needs are
 //! traits: [`speech::SpeechToText`], [`speech::TextToSpeech`], [`answer::AnswerEngine`],
@@ -12,6 +12,7 @@ pub mod checks;
 pub mod config;
 pub mod desktop;
 pub mod drawing;
+pub mod former;
 pub mod gesture;
 pub mod history;
 pub mod look;
@@ -28,4 +29,6 @@ pub mod usage;
 pub mod window;
 
 /// Desktop file name, D-Bus name and portal identity of the app.
-pub const APP_ID: &str = "org.linuxbuddy.App";
+pub const APP_ID: &str = "io.gitlab.fabio_totti_05.Lucilius";
+/// Holds the files of the app, in the folders of the user for settings and for data.
+pub const FOLDER: &str = "lucilius";

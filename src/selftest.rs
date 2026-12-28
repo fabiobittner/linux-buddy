@@ -129,7 +129,7 @@ enum Waited<T> {
 impl Bench {
     /// Runs all parts and returns the report.
     pub async fn run(mut self) -> String {
-        let mut report = format!("Linux Buddy {} test report\n", env!("CARGO_PKG_VERSION"));
+        let mut report = format!("Lucilius Jr. {} test report\n", env!("CARGO_PKG_VERSION"));
         self.add_recent(&mut report);
         self.update(Update::Busy("Checking the parts…".to_owned())).await;
         self.check_parts(&mut report).await;
@@ -358,7 +358,7 @@ impl Bench {
             "[LANG:en]Well done, that click counted.",
         ]);
         let skip =
-            self.say("Click where the arrow points, while Linux Buddy is still talking.").await;
+            self.say("Click where the arrow points, while Lucilius Jr. is still talking.").await;
         while self.events.try_recv().is_ok() {}
         if self.session.send(Command::Ask("Test the steps".to_owned())).await.is_err() {
             return;

@@ -1,4 +1,4 @@
-"""Tests every feature of Linux Buddy without a person, in a desktop that nobody sees.
+"""Tests every feature of Lucilius Jr. without a person, in a desktop that nobody sees.
 
 Recorded speech is the microphone, and the mouse and the keyboard are simulated. Writes a report and
 pictures of the invisible desktop. See docs/automatic-test.md.
@@ -115,8 +115,8 @@ class Test:
         except (Problem, OSError, subprocess.SubprocessError, KeyError, ValueError) as problem:
             self.check(name, False, f"{type(problem).__name__}: {problem}")
             self.desktop.picture(f"problem-{len(self.lines)}")
-            for reason in re.findall(r"WARN linux_buddy::session: (.*)", self.app_log())[-1:]:
-                self.say(f"     Linux Buddy says: {reason}")
+            for reason in re.findall(r"WARN lucilius::session: (.*)", self.app_log())[-1:]:
+                self.say(f"     Lucilius Jr. says: {reason}")
             for entry in self.history()[self.seen_answers:]:
                 self.say(f"     meanwhile “{entry['question']}”, “{entry['answer']}”")
         self.calm_down()
@@ -127,11 +127,11 @@ class Test:
         self.desktop.run([self.app, *arguments], self.app_environment())
 
     def app_environment(self):
-        more = {"RUST_LOG": "warn,linux_buddy=debug"}
+        more = {"RUST_LOG": "warn,lucilius=debug"}
         if self.pretend:
             more["ANTHROPIC_BASE_URL"] = self.pretend
-        # Linux Buddy reads its key itself. The test never sees it.
-        more["LINUX_BUDDY_KEYRING_BUS"] = self.keyring_bus
+        # Lucilius Jr. reads its key itself. The test never sees it.
+        more["LUCILIUS_KEYRING_BUS"] = self.keyring_bus
         return more
 
     def phase(self):
@@ -144,7 +144,7 @@ class Test:
         except Problem as problem:
             self.say(f"     {problem}")
         self.seen_answers = len(self.history())
-        self.desktop.evaluate("test.buddy()._closeBoard?.(); test.clearNotifications(); 1")
+        self.desktop.evaluate("test.extension()._closeBoard?.(); test.clearNotifications(); 1")
 
     def history(self):
         try:
@@ -217,7 +217,7 @@ class Test:
     # The parts
 
     def test_start(self):
-        wait_until(lambda: self.desktop.state().get("hasIcon"), 40, "The start of Linux Buddy")
+        wait_until(lambda: self.desktop.state().get("hasIcon"), 40, "The start of Lucilius Jr.")
         time.sleep(4)
         self.check("App, extension and top bar icon", True)
         self.command()
@@ -332,7 +332,7 @@ class Test:
             self.check("Tail follows the mouse", self.desktop.state()["hasTrail"])
             self.desktop.picture("circle")
             time.sleep(0.9)
-            points = self.desktop.evaluate("test.buddy()._trail.points.length")
+            points = self.desktop.evaluate("test.extension()._trail.points.length")
             self.check("Tail fades, but the circle is remembered",
                        points > 20 and not self.desktop.state()["hasTrail"], f"{points} points")
         self.hold(TALK, "circle", circle)
@@ -367,7 +367,7 @@ class Test:
         self.show_board_again(drawn)
 
     def show_board_again(self, drawn):
-        self.desktop.evaluate("test.buddy()._closeBoard(); 1")
+        self.desktop.evaluate("test.extension()._closeBoard(); 1")
         self.open_menu()
         self.desktop.evaluate("test.openRecent(); 1")
         time.sleep(1)
@@ -439,7 +439,7 @@ class Test:
         self.say(f"     {reads[-1] if reads else 'nothing was read'}")
 
     def test_scroll(self):
-        """Linux Buddy asks to scroll, and goes on by itself once that has happened."""
+        """Lucilius Jr. asks to scroll, and goes on by itself once that has happened."""
         page = self.desktop.folder / "prices.txt"
         # Lines of different lengths, as in a real text.
         page.write_text("".join(f"{number} " + "goods " * (number * 7 % 13) + "\n" for number in range(1, 301)))
@@ -539,7 +539,7 @@ class Test:
     def test_stop(self):
         self.command("ask", "Tell me in detail what every setting on this page does.")
         wait_until(lambda: self.phase() == "speaking", 40, "The voice")
-        self.check("The icon shows bars while Linux Buddy speaks", self.desktop.state()["hasBars"])
+        self.check("The icon shows bars while Lucilius Jr. speaks", self.desktop.state()["hasBars"])
         time.sleep(1)
         start = time.monotonic()
         self.desktop.evaluate(f"test.keys({list(TALK)}, true); test.later(60, () => test.keys({list(reversed(TALK))}, false)); 1")
@@ -647,14 +647,14 @@ class Test:
         self.desktop.evaluate("test.openRecent(); 1")
         time.sleep(1)
         self.desktop.picture("menu-answer")
-        for entry in ("Usage", "Settings", "About Linux Buddy"):
+        for entry in ("Usage", "Settings", "About Lucilius Jr."):
             self.open_menu()
             self.desktop.evaluate(f"test.chooseInMenu({json.dumps(entry)}); 1")
             time.sleep(2)
             self.desktop.picture(f"window-{entry.split()[0].lower()}")
             title = self.front_window()
             # GNOME translates the title of the about dialog.
-            is_about = title not in (None, "Linux Buddy Settings")
+            is_about = title not in (None, "Lucilius Jr. Settings")
             self.check(f"{entry} in the menu", title and is_about == entry.startswith("About"), title or "no window")
             self.close_windows()
         self.check("History", len(self.history()) >= 8, f"{len(self.history())} answers")
@@ -670,13 +670,13 @@ class Test:
         self.close_windows()
 
     def open_menu(self):
-        self.desktop.evaluate("test.buddy()._indicator.menu.open(); 1")
+        self.desktop.evaluate("test.extension()._indicator.menu.open(); 1")
         time.sleep(1)
 
     def front_window(self):
-        """The title of the window in front, if it belongs to Linux Buddy."""
+        """The title of the window in front, if it belongs to Lucilius Jr."""
         return self.desktop.evaluate(
-            "const w = global.display.focus_window; w?.get_wm_class()?.includes('linuxbuddy') ? w.title : null")
+            "const w = global.display.focus_window; w?.get_wm_class()?.includes('Lucilius') ? w.title : null")
 
     def close_windows(self):
         self.desktop.evaluate("global.get_window_actors().forEach(a => a.meta_window.delete(global.get_current_time())); 1")
@@ -735,14 +735,14 @@ def record_speech(desktop, speak, models):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=Path("linux-buddy-test"))
+    parser.add_argument("--output", type=Path, default=Path("lucilius-test"))
     parser.add_argument("--data", type=Path,
-                        default=Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "linux-buddy",
+                        default=Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "lucilius",
                         help="folder with the speech models, which is only read")
     parser.add_argument("--pretend", metavar="URL", help="stand-in for Claude, for development builds")
     parser.add_argument("--without-comparison", action="store_true", help="leave out the other models")
     options = parser.parse_args()
-    tools = {name: os.environ[f"BUDDY_TEST_{name.upper()}"] for name in
+    tools = {name: os.environ[f"LUCILIUS_TEST_{name.upper()}"] for name in
              ("app", "examples", "data_dirs", "portals", "portal", "portal_gnome", "bus_config")}
     models = options.data / "models"
     if not models.is_dir():

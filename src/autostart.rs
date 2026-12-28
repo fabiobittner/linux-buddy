@@ -1,4 +1,4 @@
-//! Starts Linux Buddy at login, with an entry in `~/.config/autostart`.
+//! Starts Lucilius Jr. at login, with an entry in `~/.config/autostart`.
 
 use std::path::{Path, PathBuf};
 
@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 
 use crate::APP_ID;
 
-const PROGRAM: &str = "linux-buddy";
+const PROGRAM: &str = "lucilius";
 
 pub fn autostart_file() -> PathBuf {
     gtk::glib::user_config_dir().join(format!("autostart/{APP_ID}.desktop"))
@@ -24,7 +24,7 @@ pub fn set(file: &Path, is_on: bool) -> Result<()> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let program = stable_program(std::env::split_paths(&path))
         .map_or_else(std::env::current_exe, Ok)
-        .context("could not find the Linux Buddy program")?;
+        .context("could not find the Lucilius Jr. program")?;
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
@@ -52,7 +52,7 @@ fn entry(program: &Path) -> String {
         }
     }
     format!(
-        "[Desktop Entry]\nType=Application\nName=Linux Buddy\nIcon={APP_ID}\n\
+        "[Desktop Entry]\nType=Application\nName=Lucilius Jr.\nIcon={APP_ID}\n\
          Exec=\"{quoted}\" --background\n"
     )
 }

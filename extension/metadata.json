@@ -1,7 +1,7 @@
 {
-  "uuid": "linux-buddy@linuxbuddy.org",
-  "name": "Linux Buddy",
-  "description": "Draws the arrow, the marks, the picture board, the captions and the icon in the top bar of the Linux Buddy app, and writes dictated text. Does nothing while the app is not running.",
+  "uuid": "lucilius@fabio-totti-05.gitlab.io",
+  "name": "Lucilius Jr.",
+  "description": "Draws the arrow, the marks, the picture board, the captions and the icon in the top bar of the Lucilius Jr. app, and writes dictated text. Does nothing while the app is not running.",
   "shell-version": ["48", "49", "50", "51"],
   "version-name": "0.5"
 }

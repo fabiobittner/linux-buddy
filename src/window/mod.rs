@@ -565,7 +565,7 @@ impl Settings {
             list.add_css_class("flat");
         }
         let captions = setting("Show the answer as _text", &self.captions);
-        captions.set_subtitle("At the bottom of the screen, while Linux Buddy speaks");
+        captions.set_subtitle("At the bottom of the screen, while Lucilius Jr. speaks");
         let answers = group(
             "Answers",
             &[
@@ -577,7 +577,7 @@ impl Settings {
 
         answers.add(&self.style);
         answers.set_description(Some(
-            "To change how Linux Buddy answers, you can also just say it, for example “shorter \
+            "To change how Lucilius Jr. answers, you can also just say it, for example “shorter \
              answers from now on”.",
         ));
 
@@ -728,7 +728,7 @@ impl Window {
         );
         let window = adw::ApplicationWindow::builder()
             .application(app)
-            .title("Linux Buddy Settings")
+            .title("Lucilius Jr. Settings")
             .default_width(600)
             .default_height(720)
             .hide_on_close(true)
@@ -762,7 +762,7 @@ impl Window {
 
     pub fn present_about(&self) {
         let about = adw::AboutDialog::builder()
-            .application_name("Linux Buddy")
+            .application_name("Lucilius Jr.")
             .application_icon(APP_ID)
             .version(env!("CARGO_PKG_VERSION"))
             .comments(env!("CARGO_PKG_DESCRIPTION"))
@@ -946,7 +946,7 @@ fn submit(requests: &mpsc::Sender<Request>, request: Request) {
     let requests = requests.clone();
     glib::spawn_future_local(async move {
         if requests.send(request).await.is_err() {
-            tracing::warn!("Linux Buddy is not connected to the desktop");
+            tracing::warn!("Lucilius Jr. is not connected to the desktop");
         }
     });
 }

@@ -1,7 +1,7 @@
 """A complete GNOME desktop that nobody sees, with its own loudspeaker, microphone, mouse and keyboard.
 
 It has its own message bus, sound server and home folder. Nothing in it can reach the real desktop,
-except that Linux Buddy may read its Claude key from the real keyring.
+except that Lucilius Jr. may read its Claude key from the real keyring.
 """
 
 import ctypes
@@ -17,13 +17,13 @@ from pathlib import Path
 from jeepney import DBusAddress, MessageType, new_method_call
 from jeepney.io.blocking import open_dbus_connection
 
-APP_ID = "org.linuxbuddy.App"
-EXTENSION = "linux-buddy@linuxbuddy.org"
+APP_ID = "io.gitlab.fabio_totti_05.Lucilius"
+EXTENSION = "lucilius@fabio-totti-05.gitlab.io"
 SCREEN = "1920x1200"
 HERE = Path(__file__).parent
 SHORTCUTS = f"""
 [org/gnome/settings-daemon/global-shortcuts/{APP_ID}]
-shortcuts=[('talk', {{'shortcuts': <['<Control><Alt>space']>, 'description': <'Hold to ask Linux Buddy'>}}), \
+shortcuts=[('talk', {{'shortcuts': <['<Control><Alt>space']>, 'description': <'Hold to ask Lucilius Jr.'>}}), \
 ('dictate', {{'shortcuts': <['<Control><Alt>v']>, 'description': <'Hold to dictate'>}})]
 
 [org/gnome/settings-daemon/global-shortcuts]
@@ -70,10 +70,10 @@ class Desktop:
         self.tools = tools
         self.output = output
         self.processes = []
-        self.folder = Path(tempfile.mkdtemp(prefix="linux-buddy-test-"))
+        self.folder = Path(tempfile.mkdtemp(prefix="lucilius-test-"))
         self.home = self.folder / "home"
-        self.data = self.home / ".local/share/linux-buddy"
-        self.config = self.home / ".config/linux-buddy/config.toml"
+        self.data = self.home / ".local/share/lucilius"
+        self.config = self.home / ".config/lucilius/config.toml"
         self.bus = None
 
     def __enter__(self):

@@ -1,4 +1,4 @@
-// The look of the arrow. The user picks its size in the Linux Buddy window.
+// The look of the arrow. The user picks its size in the Lucilius Jr. window.
 import Cairo from 'cairo';
 import St from 'gi://St';
 

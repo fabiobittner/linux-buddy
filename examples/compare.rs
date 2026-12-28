@@ -4,7 +4,7 @@
 use std::{io::Write as _, sync::Arc};
 
 use anyhow::{Context, Result};
-use linux_buddy::{
+use lucilius::{
     answer::Claude,
     secrets::{self, Service},
     selftest::ask_about_test_screen,

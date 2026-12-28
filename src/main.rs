@@ -6,9 +6,10 @@ use adw::prelude::*;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use gtk::{gio, glib};
-use linux_buddy::{
+use lucilius::{
     APP_ID,
     backend::{self, Request},
+    former,
     session::Command,
     window::{Window, send_command},
 };
@@ -41,7 +42,7 @@ enum Action {
     About,
     /// Stop the current answer
     Cancel,
-    /// Close Linux Buddy
+    /// Close the app
     Quit,
 }
 
@@ -63,7 +64,7 @@ fn main() -> Result<glib::ExitCode> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn,linux_buddy=info".into()),
+                .unwrap_or_else(|_| "warn,lucilius=info".into()),
         )
         .with_writer(std::io::stderr)
         .init();
@@ -100,6 +101,10 @@ fn main() -> Result<glib::ExitCode> {
 }
 
 fn start(app: &adw::Application, runtime: &tokio::runtime::Handle) -> Running {
+    // Before anything reads or writes a file.
+    if let Err(error) = former::take_over(&glib::user_config_dir(), &glib::user_data_dir()) {
+        tracing::warn!("{error:#}");
+    }
     let (requests, receiver) = mpsc::channel(16);
     let (sender, updates) = async_channel::bounded(256);
     runtime.spawn(backend::run(receiver, sender));

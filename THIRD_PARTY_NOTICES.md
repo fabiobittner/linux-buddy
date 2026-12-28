@@ -38,4 +38,4 @@ The app links to [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache Li
 
 ## Rust packages
 
-`Cargo.lock` names the Rust packages in the app. The packages of a release have their license texts in `/usr/share/doc/linux-buddy/licenses`.
+`Cargo.lock` names the Rust packages in the app. The packages of a release have their license texts in `/usr/share/doc/lucilius/licenses`.

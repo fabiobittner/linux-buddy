@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use linux_buddy::{
+use lucilius::{
     audio::Sound,
     speech::{models, offline::Parakeet},
 };

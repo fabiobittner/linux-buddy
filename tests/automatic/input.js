@@ -6,7 +6,7 @@ const mouse = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE)
 const now = () => GLib.get_monotonic_time();
 
 globalThis.test = {
-    buddy: () => Main.extensionManager.lookup('linux-buddy@linuxbuddy.org')?.stateObj,
+    extension: () => Main.extensionManager.lookup('lucilius@fabio-totti-05.gitlab.io')?.stateObj,
 
     later(milliseconds, action) {
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, milliseconds, () => {
@@ -42,7 +42,7 @@ globalThis.test = {
 
     /** Clicks on an entry in the open menu of the top bar icon, or in the answer that is open there. */
     chooseInMenu(text) {
-        const {menu, _recent: recent} = this.buddy()._indicator;
+        const {menu, _recent: recent} = this.extension()._indicator;
         const answer = recent._getMenuItems().find(entry => entry.menu?.isOpen);
         const entries = [...menu._getMenuItems(), ...answer?.menu._getMenuItems() ?? []];
         const item = entries.find(entry => entry.label?.text === text);
@@ -52,12 +52,12 @@ globalThis.test = {
 
     /** The last questions in the menu of the top bar icon. */
     recent() {
-        return this.buddy()._recent;
+        return this.extension()._recent;
     },
 
     /** Shows the answer of the newest question in the open menu. */
     openRecent() {
-        this.buddy()._indicator._recent._getMenuItems().find(item => item.menu)?.menu.open(false);
+        this.extension()._indicator._recent._getMenuItems().find(item => item.menu)?.menu.open(false);
     },
 
     /** Scrolls down. */
@@ -81,7 +81,7 @@ globalThis.test = {
             height: Main.layoutManager.primaryMonitor.height,
             style: `background-image: url("file://${path}"); background-size: 100% 100%;`,
         });
-        // Below everything that Linux Buddy draws, and above the windows.
+        // Below everything that Lucilius Jr. draws, and above the windows.
         Main.uiGroup.insert_child_above(this.picture, Main.layoutManager.panelBox);
     },
 
@@ -92,13 +92,13 @@ globalThis.test = {
 
     /** Writes down when each drawing appears, on the same clock as Python's time.monotonic(). */
     watchDrawings() {
-        const buddy = this.buddy();
+        const extension = this.extension();
         this.drawn = [];
-        delete buddy.DrawAsync;
-        const draw = buddy.DrawAsync;
-        buddy.DrawAsync = (parameters, invocation) => {
+        delete extension.DrawAsync;
+        const draw = extension.DrawAsync;
+        extension.DrawAsync = (parameters, invocation) => {
             this.drawn.push({label: parameters.at(-1), time: now() / 1e6});
-            draw.call(buddy, parameters, invocation);
+            draw.call(extension, parameters, invocation);
         };
     },
 
@@ -110,7 +110,7 @@ globalThis.test = {
 
     /** Pairs of labels on the picture board that cover each other. */
     coveredLabels() {
-        const labels = this.buddy()._board._sheet.get_children().filter(child => child instanceof St.Label);
+        const labels = this.extension()._board._sheet.get_children().filter(child => child instanceof St.Label);
         return labels.flatMap((a, i) => labels.slice(i + 1)
             .filter(b => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height)
             .map(b => `${a.text} and ${b.text}`));
@@ -118,30 +118,30 @@ globalThis.test = {
 
     /** Everything that the checks need to know. */
     state() {
-        const buddy = this.buddy();
-        if (!buddy)
+        const extension = this.extension();
+        if (!extension)
             return null;
-        const suggestions = buddy._subtitles?._offers?.get_children().map(button => {
+        const suggestions = extension._subtitles?._offers?.get_children().map(button => {
             const [x, y] = button.get_transformed_position();
             return {text: button.label, x: x + button.width / 2, y: y + button.height / 2};
         }) ?? [];
         return {
-            phase: buddy._phase,
-            isPointing: buddy._isPointing,
-            isDrawing: buddy._pen.isDrawing,
-            isVisible: buddy._buddy.visible,
-            tip: buddy._tip,
-            target: buddy._target ?? null,
-            label: buddy._bubble.visible ? buddy._bubble.text : null,
-            caption: buddy._subtitles?._caption?.text ?? null,
+            phase: extension._phase,
+            isPointing: extension._isPointing,
+            isDrawing: extension._pen.isDrawing,
+            isVisible: extension._arrow.visible,
+            tip: extension._tip,
+            target: extension._target ?? null,
+            label: extension._bubble.visible ? extension._bubble.text : null,
+            caption: extension._subtitles?._caption?.text ?? null,
             suggestions,
-            hasBoard: buddy._board !== null,
-            drawings: buddy._board?._sheet.get_n_children() ?? 0,
-            hasTrail: buddy._trail?.isVisible ?? false,
-            hasIcon: buddy._indicator?.visible ?? false,
-            hasBars: buddy._indicator?._bars.actor.visible ?? false,
+            hasBoard: extension._board !== null,
+            drawings: extension._board?._sheet.get_n_children() ?? 0,
+            hasTrail: extension._trail?.isVisible ?? false,
+            hasIcon: extension._indicator?.visible ?? false,
+            hasBars: extension._indicator?._bars.actor.visible ?? false,
             // GNOME's own style for a microphone that is on.
-            isIconOrange: buddy._indicator?._icon.has_style_class_name('privacy-indicator') ?? false,
+            isIconOrange: extension._indicator?._icon.has_style_class_name('privacy-indicator') ?? false,
         };
     },
 };

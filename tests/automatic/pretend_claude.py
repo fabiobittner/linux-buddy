@@ -1,6 +1,6 @@
 """A stand-in for Claude, to try the automatic test without spending anything.
 
-Only development builds of Linux Buddy accept it: `run.py --pretend http://127.0.0.1:8765`.
+Only development builds of Lucilius Jr. accept it: `run.py --pretend http://127.0.0.1:8765`.
 """
 
 import http.server

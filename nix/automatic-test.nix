@@ -21,7 +21,7 @@
 }:
 let
   app = (callPackage ./package.nix { }).overrideAttrs (old: {
-    pname = "linux-buddy-with-test-tools";
+    pname = "lucilius-with-test-tools";
     postInstall = old.postInstall + ''
       for tool in compare listen speak; do
         install -Dm755 target/*/release/examples/$tool -t $out/libexec
@@ -58,7 +58,7 @@ let
   };
 in
 writeShellApplication {
-  name = "linux-buddy-automatic-test";
+  name = "lucilius-automatic-test";
   runtimeInputs = [
     dbus
     glib
@@ -68,17 +68,17 @@ writeShellApplication {
     zenity
   ];
   text = ''
-    export BUDDY_TEST_APP=${app}/bin/linux-buddy
-    export BUDDY_TEST_EXAMPLES=${app}/libexec
-    export BUDDY_TEST_DATA_DIRS=${
+    export LUCILIUS_TEST_APP=${app}/bin/lucilius
+    export LUCILIUS_TEST_EXAMPLES=${app}/libexec
+    export LUCILIUS_TEST_DATA_DIRS=${
       lib.concatMapStringsSep ":" (
         package: "${package}/share:${glib.getSchemaDataDirPath package}"
       ) shared
     }
-    export BUDDY_TEST_PORTALS=${xdg-desktop-portal-gnome}/share/xdg-desktop-portal/portals
-    export BUDDY_TEST_PORTAL=${xdg-desktop-portal}/libexec/xdg-desktop-portal
-    export BUDDY_TEST_PORTAL_GNOME=${xdg-desktop-portal-gnome}/libexec/xdg-desktop-portal-gnome
-    export BUDDY_TEST_BUS_CONFIG=${dbus}/share/dbus-1/session.conf
+    export LUCILIUS_TEST_PORTALS=${xdg-desktop-portal-gnome}/share/xdg-desktop-portal/portals
+    export LUCILIUS_TEST_PORTAL=${xdg-desktop-portal}/libexec/xdg-desktop-portal
+    export LUCILIUS_TEST_PORTAL_GNOME=${xdg-desktop-portal-gnome}/libexec/xdg-desktop-portal-gnome
+    export LUCILIUS_TEST_BUS_CONFIG=${dbus}/share/dbus-1/session.conf
     exec ${python}/bin/python3 ${scripts}/tests/automatic/run.py "$@"
   '';
 }

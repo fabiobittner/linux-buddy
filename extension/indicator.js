@@ -1,4 +1,4 @@
-// The icon in the top bar, which shows what Linux Buddy is doing, and its menu.
+// The icon in the top bar, which shows what Lucilius Jr. is doing, and its menu.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -15,7 +15,7 @@ import {Bars} from './bars.js';
 import {mayMove} from './motion.js';
 import {PHASES} from './phases.js';
 
-const APP = 'org.linuxbuddy.App.desktop';
+const APP = 'io.gitlab.fabio_totti_05.Lucilius.desktop';
 // GNOME's orange style for a microphone that is on.
 const MICROPHONE_CLASS = 'privacy-indicator';
 // By volume, in the same steps as GNOME.
@@ -38,11 +38,11 @@ export function startPulse(actor) {
     actor.add_transition('opacity', pulse);
 }
 
-export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends PanelMenu.Button {
+export const Indicator = GObject.registerClass(class LuciliusIndicator extends PanelMenu.Button {
     // The names that `onChoice` gets are those of `MenuChoice` in src/desktop/gnome.rs.
     _init(path, onChoice) {
-        super._init(0.5, 'Linux Buddy');
-        this._ownIcon = Gio.icon_new_for_string(`${path}/linux-buddy-symbolic.svg`);
+        super._init(0.5, 'Lucilius Jr.');
+        this._ownIcon = Gio.icon_new_for_string(`${path}/lucilius-symbolic.svg`);
         this._icon = new St.Icon({style_class: 'system-status-icon'});
         this._bars = new Bars();
         // Holds the icon and the bars, of which only one is visible.
@@ -71,7 +71,7 @@ export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._addDialog('settings', 'Settings');
         this._addDialog('usage', 'Usage');
-        this._addDialog('about', 'About Linux Buddy');
+        this._addDialog('about', 'About Lucilius Jr.');
         this.menu.addAction('Quit', () => onChoice('quit'));
     }
 
@@ -115,7 +115,7 @@ export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends
     showPhase(phase) {
         const {text, pulse} = PHASES[phase];
         this._status.label.text = text;
-        this.accessible_name = `Linux Buddy: ${text}`;
+        this.accessible_name = `Lucilius Jr.: ${text}`;
         this._stop.setSensitive(phase !== 'idle');
         this._icon.remove_transition('opacity');
         this._icon.opacity = 255;

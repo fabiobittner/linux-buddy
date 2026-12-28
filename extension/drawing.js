@@ -426,7 +426,7 @@ export class PictureBoard {
         this._labels = [];
         this._lines = [];
         St.Settings.get().connectObject('notify::color-scheme', () => this._changeGlass(), this._actor);
-        // Top chrome receives clicks, unlike everything else that Linux Buddy draws.
+        // Top chrome receives clicks, unlike everything else that Lucilius Jr. draws.
         Main.layoutManager.addTopChrome(this._actor);
         if (animationsEnabled()) {
             this._actor.set_pivot_point(0.5, 0.5);

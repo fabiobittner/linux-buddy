@@ -149,7 +149,7 @@ pub struct Exchange {
 
 #[derive(Debug, Error)]
 pub enum AnswerError {
-    #[error("Claude did not accept the API key. Please check it in the Linux Buddy window.")]
+    #[error("Claude did not accept the API key. Please check it in the Lucilius Jr. window.")]
     BadKey,
     #[error(
         "Your Claude API credit is used up, so Claude stopped answering. \
@@ -158,7 +158,7 @@ pub enum AnswerError {
     OutOfCredit,
     #[error(
         "Your monthly limit is used up, so I did not ask Claude. You can raise the limit on the \
-         Usage page of the Linux Buddy window."
+         Usage page of the Lucilius Jr. window."
     )]
     OverLimit,
     #[error("Claude has too many requests right now. Please try again in a moment.")]
@@ -459,7 +459,7 @@ fn read_page_tool() -> Tool {
 
 fn read_part(page: Option<&Page>, input: &serde_json::Value) -> String {
     let Some(page) = page else {
-        return "This app does not let Linux Buddy read its text, so you only have the screenshots. \
+        return "This app does not let Lucilius Jr. read its text, so you only have the screenshots. \
                 If they are not enough, tell them which way to scroll, and end with [SCROLL]. If it \
                 is a browser such as Brave, Chrome or Chromium, also tell them to quit it completely \
                 and open it again once, because it only starts to share its pages when it opens."
@@ -683,7 +683,7 @@ mod tests {
 
     #[rstest]
     #[case::readable(Ok(Page { text: "Returns: 30 days".into(), ..Page::default() }), "30 days")]
-    #[case::unreadable(Err(anyhow::anyhow!("no text")), "does not let Linux Buddy read")]
+    #[case::unreadable(Err(anyhow::anyhow!("no text")), "does not let Lucilius Jr. read")]
     #[tokio::test]
     async fn reads_the_page_when_claude_asks(
         #[case] page: anyhow::Result<Page>,

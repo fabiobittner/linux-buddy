@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use oo7::Keyring;
 
-use crate::APP_ID;
+use crate::{APP_ID, former};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Service {
@@ -21,14 +21,14 @@ impl Service {
         }
     }
 
-    fn attributes(self) -> [(&'static str, &'static str); 2] {
-        [("application", APP_ID), ("service", self.name())]
+    fn attributes(self, app_id: &'static str) -> [(&'static str, &'static str); 2] {
+        [("application", app_id), ("service", self.name())]
     }
 }
 
 /// The automatic test runs in a desktop of its own, which has no keyring. This names the message bus
 /// of the desktop that has one.
-const OTHER_BUS: &str = "LINUX_BUDDY_KEYRING_BUS";
+const OTHER_BUS: &str = "LUCILIUS_KEYRING_BUS";
 
 async fn open() -> Result<Keyring> {
     let keyring = match std::env::var(OTHER_BUS) {
@@ -44,7 +44,31 @@ async fn open() -> Result<Keyring> {
 }
 
 pub async fn load(service: Service) -> Result<Option<String>> {
-    let items = open().await?.search_items(&service.attributes()).await?;
+    let keyring = open().await?;
+    if let Some(key) = find(&keyring, service, APP_ID).await? {
+        return Ok(Some(key));
+    }
+    let Some(key) = find(&keyring, service, former::APP_ID).await? else {
+        return Ok(None);
+    };
+    if !is_test() {
+        store(&keyring, service, &key).await?;
+        keyring.delete(&service.attributes(former::APP_ID)).await?;
+    }
+    Ok(Some(key))
+}
+
+pub async fn save(service: Service, key: &str) -> Result<()> {
+    ensure!(!is_test(), "a test must not change your keys");
+    store(&open().await?, service, key).await
+}
+
+fn is_test() -> bool {
+    std::env::var_os(OTHER_BUS).is_some()
+}
+
+async fn find(keyring: &Keyring, service: Service, app_id: &'static str) -> Result<Option<String>> {
+    let items = keyring.search_items(&service.attributes(app_id)).await?;
     let Some(item) = items.first() else {
         return Ok(None);
     };
@@ -53,12 +77,10 @@ pub async fn load(service: Service) -> Result<Option<String>> {
     Ok(Some(key.to_owned()))
 }
 
-pub async fn save(service: Service, key: &str) -> Result<()> {
-    ensure!(std::env::var_os(OTHER_BUS).is_none(), "a test must not change your keys");
-    let label = format!("Linux Buddy: {} API key", service.name());
-    open()
-        .await?
-        .create_item(&label, &service.attributes(), key, true)
+async fn store(keyring: &Keyring, service: Service, key: &str) -> Result<()> {
+    let label = format!("Lucilius Jr.: {} API key", service.name());
+    keyring
+        .create_item(&label, &service.attributes(APP_ID), key, true)
         .await
         .context("could not save the key in the keyring")
 }

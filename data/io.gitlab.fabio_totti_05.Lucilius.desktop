@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Linux Buddy
+Name=Lucilius Jr.
 Comment=Hold a key, ask out loud, and an arrow shows you where to click
-Exec=linux-buddy
-Icon=org.linuxbuddy.App
+Exec=lucilius
+Icon=io.gitlab.fabio_totti_05.Lucilius
 Categories=Utility;Accessibility;
 Keywords=assistant;help;voice;speech;
 StartupNotify=true

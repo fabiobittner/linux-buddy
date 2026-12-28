@@ -282,7 +282,7 @@ impl Session {
     }
 
     fn parts(&self) -> Result<Arc<Parts>> {
-        self.parts.clone().context("Please finish the setup in the Linux Buddy window first.")
+        self.parts.clone().context("Please finish the setup in the Lucilius Jr. window first.")
     }
 
     async fn start_listening(&mut self) -> Result<()> {

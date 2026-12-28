@@ -131,8 +131,8 @@ packages:
   - just packages
   artifacts:
     paths:
-    - linux-buddy_*.deb
-    - linux-buddy-*.rpm
+    - lucilius_*.deb
+    - lucilius-*.rpm
 
 release:
   stage: release
