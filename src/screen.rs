@@ -17,6 +17,8 @@ const MAX_EDGE: u32 = 2576;
 const MAX_VISUAL_TOKENS: u32 = 4784;
 const PATCH: u32 = 28;
 const JPEG_QUALITY: u8 = 85;
+/// How much more than the circle the close-up shows on each side, as a share of its size.
+const MARGIN: f64 = 0.15;
 const MAX_ZOOM: u32 = 4;
 const CLOSE_UP_EDGE: u32 = 800;
 
@@ -150,12 +152,13 @@ pub fn add_trail(screens: &mut [Screen], trail: &[Trace]) -> Result<()> {
 
 fn close_up(screen: &Screen, area: &Area) -> Result<CloseUp> {
     // People draw their circles a little too small as often as too large.
-    let margin = area.width().max(area.height()) * 0.15;
+    // Each direction has its own margin, or a flat circle around one line would include the next.
+    let (beside, above) = (area.width() * MARGIN, area.height() * MARGIN);
     let bound = |value: f64, size: u32| value.round().clamp(0.0, f64::from(size)) as u32;
-    let left = bound(area.left - margin, screen.width);
-    let top = bound(area.top - margin, screen.height);
-    let right = bound(area.right + margin, screen.width).max(left + 1);
-    let bottom = bound(area.bottom + margin, screen.height).max(top + 1);
+    let left = bound(area.left - beside, screen.width);
+    let top = bound(area.top - above, screen.height);
+    let right = bound(area.right + beside, screen.width).max(left + 1);
+    let bottom = bound(area.bottom + above, screen.height).max(top + 1);
     let whole = image::load_from_memory(&screen.jpeg).context("the picture is damaged")?;
     let part = whole.crop_imm(left, top, right - left, bottom - top);
     let edge = part.width().max(part.height()).max(1);
@@ -268,6 +271,15 @@ mod tests {
         let larger = image::load_from_memory(&close_up.jpeg).unwrap().to_rgb8();
         assert_eq!(larger.dimensions(), (208, 208));
         assert!(close(larger.get_pixel(104, 104).0, [250, 0, 0]));
+    }
+
+    #[test]
+    fn a_flat_circle_around_one_line_leaves_out_the_next() {
+        let screen = encode(&RgbImage::new(1920, 1200).into(), 0, true).unwrap();
+        // Around a line that is 64 high, with 16 to the lines above and below it.
+        let area = Area { left: 745.0, top: 500.0, right: 1516.0, bottom: 585.0 };
+        let [_, top, _, bottom] = close_up(&screen, &area).unwrap().area;
+        assert_eq!((top, bottom), (487, 598));
     }
 
     #[test]
