@@ -7,6 +7,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {besideLine, freePlace, lengths, pointAt} from './labels.js';
+import {mayMove} from './motion.js';
 
 // All of them have a contrast of at least 4.5 to 1 on white.
 const COLORS = {
@@ -207,7 +208,7 @@ function sketch({shape, color, isFilled, points, colors, hasEdge, scale}) {
         cr.$dispose();
     });
 
-    if (!animationsEnabled())
+    if (!mayMove())
         return area;
     progress = 0;
     const pen = new Clutter.Timeline({
@@ -389,7 +390,8 @@ export class PictureBoard {
         Main.layoutManager.addTopChrome(this._actor);
         if (animationsEnabled()) {
             this._actor.set_pivot_point(0.5, 0.5);
-            this._actor.set({opacity: 0, scale_x: 0.95, scale_y: 0.95});
+            const scale = mayMove() ? 0.95 : 1;
+            this._actor.set({opacity: 0, scale_x: scale, scale_y: scale});
             this._actor.ease({
                 opacity: 255, scale_x: 1, scale_y: 1, duration: 260, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             });

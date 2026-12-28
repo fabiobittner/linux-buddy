@@ -10,6 +10,8 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 
+import {mayMove} from './motion.js';
+
 const APP = 'org.linuxbuddy.App.desktop';
 // GNOME's orange style for a microphone that is on.
 const MICROPHONE_CLASS = 'privacy-indicator';
@@ -156,8 +158,10 @@ export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends
         return MICROPHONE_LEVELS[Math.min(level, 3)];
     }
 
-    /** Jumps out and swings back, to catch the eye. GNOME leaves it out if animations are switched off. */
+    /** Jumps out and swings back, to catch the eye. */
     _pop() {
+        if (!mayMove())
+            return;
         this._icon.ease({
             scale_x: POP_SCALE, scale_y: POP_SCALE, duration: POP_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => this._icon.ease({

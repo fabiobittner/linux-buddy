@@ -16,6 +16,7 @@ import {Indicator} from './indicator.js';
 import {insertText, stop as stopInserting} from './insert.js';
 import {allowInMenus, restore as restoreKeys} from './keys.js';
 import {drawShape, getLook, setLook} from './look.js';
+import {mayMove} from './motion.js';
 import {Subtitles} from './subtitles.js';
 import {Trail} from './trail.js';
 
@@ -588,7 +589,7 @@ export default class LinuxBuddyExtension extends Extension {
             this._trail?.add(global.get_pointer());
         if (this._isPointing || this._client === null)
             return;
-        if (this._buddy.visible && St.Settings.get().enable_animations) {
+        if (this._buddy.visible && mayMove()) {
             this._chase.run(this._tip);
             return;
         }
@@ -645,7 +646,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._isPointing = true;
         for (const actor of [this._bubble, this._buddy])
             Main.uiGroup.set_child_above_sibling(actor, null);
-        if (!St.Settings.get().enable_animations) {
+        if (!mayMove()) {
             this._moveTip(target.x, target.y);
             onArrived();
             return;
