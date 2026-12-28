@@ -19,6 +19,7 @@ just test     # run the tests, or e.g. `just test history`
 just coverage # run the tests and show how much of the code they reach
 just lint     # run all hooks on all files
 just build    # build the package, as it gets installed
+just clean    # delete what builds and tests leave behind
 ```
 
 Run `just` to see all recipes.

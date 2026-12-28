@@ -8,6 +8,9 @@ target/
 # Report of `just coverage`
 coverage.xml
 
+# Report and pictures of the automatic test
+linux-buddy-test/
+
 # Files of `just packages`
 linux-buddy-*.rpm
 linux-buddy_*.deb

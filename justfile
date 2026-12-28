@@ -18,6 +18,12 @@ update:
     nix flake update
     cargo update
 
+# Delete what builds and tests leave behind, but only files that Git ignores
+[group('lifecycle')]
+clean:
+    git clean -dX --force -- target result coverage.xml linux-buddy-test tests/automatic/__pycache__ \
+      ':(glob)linux-buddy-*.rpm' ':(glob)linux-buddy_*.deb'
+
 # Report known vulnerabilities and unsuitable licenses in the Rust packages
 [group('lifecycle')]
 audit:
