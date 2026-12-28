@@ -26,8 +26,21 @@ It then goes through these parts: question by voice, arrow, voice, suggested que
 | `/tmp` | A folder for the time of the test, deleted at the end |
 | Settings, history, usage, screen, mouse, sound | Not touched. Its costs are therefore missing on the Usage page, but not on Anthropic's bill. |
 
+## Voice and drawings
+
+The voice and the drawings should be in sync. The voice also starts early: it reads the beginning of a long first sentence, up to a comma, while it still prepares the rest. That has three risks.
+
+| Risk | How Linux Buddy prevents it | What the test checks |
+| --- | --- | --- |
+| A pause at the comma, because the rest isn't ready | It estimates from the beginning how long the rest takes, and starts later if necessary | No pause at a comma is longer than 0.25 s |
+| Drawings too early or too late | A drawing waits for the voice, and appears at the word that it is labelled with. Drawings without such a word are spread over the sentence. | It listens to the recorded voice and compares each word with when its drawing appeared. More than 1 s apart is a mistake. |
+| Claude begins with words that say little, so the answer only seems fast | The instructions ask for a first sentence that already answers | No answer begins with words like “Sure” |
+
+The arrow and an empty picture board are the exception: they appear before the voice, so that you can act at once.
+
 ## What only a person can judge
 
+- whether a long first sentence still has a natural melody, because the parts before and after the comma are spoken separately: listen for a voice that drops at the comma as if the sentence ended there, or that begins anew behind it
 - whether the voice sounds pleasant, and whether the real loudspeaker is loud enough
 - whether the real microphone understands you in your room
 - whether the real keys work together with your other shortcuts and extensions

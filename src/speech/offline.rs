@@ -48,6 +48,24 @@ impl Parakeet {
             OfflineRecognizer::create(&config).context("could not load the speech recognition")?;
         Ok(Self(Arc::new(recognizer)))
     }
+
+    /// Each word with the second at which it begins. The automatic test compares them with what
+    /// appeared on the screen.
+    pub fn words(&self, recording: &Sound) -> Result<Vec<(f32, String)>> {
+        let stream = self.0.create_stream();
+        stream.accept_waveform(recording.rate as i32, &to_floats(&recording.samples));
+        self.0.decode(&stream);
+        let result = stream.get_result().context("the speech recognition gave no result")?;
+        let times = result.timestamps.context("the speech recognition gave no times")?;
+        let mut words: Vec<(f32, String)> = Vec::new();
+        for (token, time) in result.tokens.iter().zip(times) {
+            match words.last_mut() {
+                Some((_, word)) if !token.starts_with([' ', '▁']) => word.push_str(token),
+                _ => words.push((time, token.trim_start_matches([' ', '▁']).to_owned())),
+            }
+        }
+        Ok(words)
+    }
 }
 
 #[async_trait]

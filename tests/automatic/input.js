@@ -70,6 +70,18 @@ globalThis.test = {
         this.picture = null;
     },
 
+    /** Writes down when each drawing appears, on the same clock as Python's time.monotonic(). */
+    watchDrawings() {
+        const buddy = this.buddy();
+        this.drawn = [];
+        delete buddy.DrawAsync;
+        const draw = buddy.DrawAsync;
+        buddy.DrawAsync = (parameters, invocation) => {
+            this.drawn.push({label: parameters.at(-1), time: now() / 1e6});
+            draw.call(buddy, parameters, invocation);
+        };
+    },
+
     /** The next picture shows only what belongs to its own check. */
     clearNotifications() {
         for (const source of Main.messageTray.getSources())

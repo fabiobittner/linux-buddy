@@ -20,9 +20,11 @@ ANSWERS = [
     ("und bluetooth", "[LANG:de][POINT:530,337:Bluetooth:screen1]Das findest du links direkt darunter."),
     ("for?", "[LANG:en]This sets when the computer goes to sleep by itself."),
     ("heat pump", "[LANG:en][BOARD:Heat pump][DRAW:box|60,100,240,180|blue fill|Outside|board]"
-                  "[DRAW:circle|500,190,110,90|purple fill|Pump|board]The pump takes heat from outside. "
-                  "[DRAW:box|700,100,240,180|red fill|House|board][DRAW:flow|300,190,390,190|orange||board]"
-                  "[DRAW:arrow|610,190,700,190|red|Heat|board]Then it brings the heat into the house."),
+                  "[DRAW:circle|500,190,110,90|purple fill|Pump|board]The cold air outside still has some heat, "
+                  "and a fan moves that air to the pump. "
+                  "[DRAW:flow|300,190,390,190|orange||board][DRAW:arrow|610,190,700,190|red|Pipe|board]"
+                  "[DRAW:box|700,100,240,180|red fill|House|board]"
+                  "Then it presses the heat through a pipe, which goes all the way into the house."),
     ("battery", "[LANG:en]The battery level is 84 percent."),
     ("in detail", "[LANG:en]" + "This setting changes how the computer uses its battery. " * 8),
     ("short", "[LANG:en]Sure, I will. [STYLE:Short answers.]"),

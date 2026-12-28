@@ -15,6 +15,7 @@ use crate::{
     audio::{AudioDevice, Recording, Sound},
     desktop::{Desktop, Phase},
     drawing::Cue,
+    pacing::{place, split_for_quick_start, wait_for_rest},
     reply::{ReplyParser, ReplyPart},
     screen::{Screen, add_trail, locate},
     speech::{SpeechToText, TextToSpeech},
@@ -34,10 +35,6 @@ const QUIET_CHECK: Duration = Duration::from_millis(500);
 const MAX_STEPS: usize = 15;
 /// A guide ends if nothing is clicked for this long.
 const STEP_TIMEOUT: Duration = Duration::from_secs(300);
-/// Shorter pieces would sound chopped.
-const MIN_PART_CHARS: usize = 12;
-/// Used to guess how long a sentence takes before its sound exists.
-const CHARS_PER_SECOND: f64 = 15.0;
 const MAX_SUGGESTIONS: usize = 3;
 /// Tells Claude why it is asked again.
 pub const STEP_DONE: &str = "[The user clicked where the arrow pointed. This is the screen now.]";
@@ -47,8 +44,6 @@ const KEY_REPEAT: Duration = Duration::from_millis(200);
 const REMEMBERED_EXCHANGES: usize = 6;
 /// More drawings than this for one sentence can't be followed.
 const MAX_CUES: usize = 30;
-/// Drawings of one sentence are spread over it, but never further apart than this.
-const MAX_CUE_PAUSE: Duration = Duration::from_millis(1_200);
 const DEFAULT_LANGUAGE: &str = "en";
 
 /// Everything the conversation needs from the outside.
@@ -504,13 +499,32 @@ struct Sentence {
     cues: Vec<Cue>,
 }
 
-/// Cues with the moment at which the voice reaches them.
+/// What appears while one part of a sentence is read out.
 struct Scene {
     starts: Instant,
-    /// Time between two cues of the scene.
-    pause: Duration,
     caption: String,
-    cues: Vec<Cue>,
+    /// With the time between the start and the word that each one belongs to.
+    cues: Vec<(Duration, Cue)>,
+}
+
+/// The time line of the voice. Sounds are played without gaps, so their lengths tell when each of
+/// them is heard.
+struct Track {
+    starts: Instant,
+    ends: Option<Instant>,
+}
+
+impl Track {
+    /// `place` says for the log where a pause before this sound would be.
+    fn add(&mut self, length: Duration, place: &str) {
+        let now = Instant::now();
+        if let Some(ends) = self.ends {
+            let silence = now.saturating_duration_since(ends).as_secs_f64();
+            tracing::debug!("the voice paused for {silence:.2} s {place}");
+        }
+        self.starts = self.ends.map_or(now, |ends| ends.max(now));
+        self.ends = Some(self.starts + length);
+    }
 }
 
 impl Turn {
@@ -696,76 +710,85 @@ impl Turn {
         watch: &Stopwatch,
     ) -> Result<()> {
         let mut has_started = false;
-        // The sentence that was prepared last runs from here to here. Sounds are played without
-        // gaps, so the lengths tell when each sentence is heard.
-        let (mut starts, mut ends) = (Instant::now(), Instant::now());
-        while let Some(Sentence { text, language, cues }) = sentences.recv().await {
+        let mut track = Track { starts: Instant::now(), ends: None };
+        while let Some(Sentence { text, language, mut cues }) = sentences.recv().await {
             let is_first = !std::mem::replace(&mut has_started, true);
             if is_first {
                 announce(&self.parts, &self.events, Phase::Speaking).await;
-                // The arrow does not wait until the voice is ready.
-                let guess = Duration::from_secs_f64(text.chars().count() as f64 / CHARS_PER_SECOND);
-                self.show(&scenes, Instant::now(), guess, &text, cues.clone()).await?;
+                // The arrow and an empty board do not wait for the voice. Drawings do.
+                let early = cues.extract_if(.., |cue| !matches!(cue, Cue::Draw(_)));
+                let early = early.map(|cue| (Duration::ZERO, cue)).collect();
+                self.show(&scenes, track.starts, &text, early).await?;
             }
+            let mut cues = place(&text, cues);
             if text.is_empty() {
-                if !is_first {
-                    self.show(&scenes, starts, Duration::ZERO, &text, cues).await?;
-                }
+                let cues = cues.into_iter().map(|(_, cue)| (Duration::ZERO, cue)).collect();
+                self.show(&scenes, track.starts, &text, cues).await?;
                 continue;
             }
             // The user hears the beginning while the voice still prepares the rest.
             let (beginning, rest) =
                 if is_first { split_for_quick_start(&text) } else { (text.as_str(), "") };
+            let speaking = Instant::now();
             let sound = self.parts.voice.speak(beginning, &language).await?;
-            starts = ends.max(Instant::now());
-            ends = starts + sound.length();
+            let mut rest_sound = self.parts.voice.speak(rest, &language);
+            let mut early_rest = None;
+            if !rest.is_empty() {
+                // A pause in the middle of a sentence would be worse than a later start.
+                let wait = wait_for_rest(beginning, rest, speaking.elapsed(), sound.length());
+                early_rest = timeout(wait, &mut rest_sound).await.ok();
+            }
             if is_first {
                 watch.note(Moment::Heard);
-            } else {
-                self.show(&scenes, starts, ends - starts, &text, cues).await?;
             }
+            let rest_starts = text.chars().count() - rest.chars().count();
+            let rest_cues = cues.split_off(cues.partition_point(|(at, _)| *at < rest_starts));
+            let caption = if is_first { "" } else { &text };
+            track.add(sound.length(), "between sentences");
+            let cues = in_time(cues, 0, beginning, sound.length());
+            self.show(&scenes, track.starts, caption, cues).await?;
             sounds.send(sound).await.context("the loudspeaker stopped")?;
             if !rest.is_empty() {
-                let sound = self.parts.voice.speak(rest, &language).await?;
-                ends = ends.max(Instant::now()) + sound.length();
+                let sound = match early_rest {
+                    Some(sound) => sound,
+                    None => rest_sound.await,
+                }?;
+                track.add(sound.length(), "within a sentence");
+                let cues = in_time(rest_cues, rest_starts, rest, sound.length());
+                self.show(&scenes, track.starts, "", cues).await?;
                 sounds.send(sound).await.context("the loudspeaker stopped")?;
             }
         }
         Ok(())
     }
 
-    /// Plans what appears during one sentence.
+    /// Plans what appears during one part of a sentence.
     async fn show(
         &self,
         scenes: &mpsc::Sender<Scene>,
         starts: Instant,
-        length: Duration,
         text: &str,
-        cues: Vec<Cue>,
+        cues: Vec<(Duration, Cue)>,
     ) -> Result<()> {
         let caption = if self.parts.has_captions { text.to_owned() } else { String::new() };
         if cues.is_empty() && caption.is_empty() {
             return Ok(());
         }
-        let count = u32::try_from(cues.len()).unwrap_or(u32::MAX).max(1);
-        let pause = (length / count).min(MAX_CUE_PAUSE);
-        scenes.send(Scene { starts, pause, caption, cues }).await.context("the drawing stopped")
+        scenes.send(Scene { starts, caption, cues }).await.context("the drawing stopped")
     }
 
     /// Points and draws in step with the voice. If that fails, the spoken answer still goes on.
     async fn perform(&self, mut scenes: mpsc::Receiver<Scene>, has_pointed: &Notify) -> Result<()> {
         let desktop = &self.parts.desktop;
-        while let Some(Scene { starts, pause, caption, cues }) = scenes.recv().await {
+        while let Some(Scene { starts, caption, cues }) = scenes.recv().await {
             sleep_until(starts).await;
             if !caption.is_empty()
                 && let Err(error) = desktop.caption(&caption).await
             {
                 tracing::warn!("could not show the caption: {error:#}");
             }
-            for (index, cue) in cues.iter().enumerate() {
-                if index > 0 {
-                    tokio::time::sleep(pause).await;
-                }
+            for (time, cue) in &cues {
+                sleep_until(starts + *time).await;
                 let result = match cue {
                     Cue::Point(target) => {
                         let result = desktop.point(target).await;
@@ -784,19 +807,17 @@ impl Turn {
     }
 }
 
-/// Cuts a long sentence behind its first comma, where a speaker pauses anyway.
-fn split_for_quick_start(sentence: &str) -> (&str, &str) {
-    let marks = [',', ';', ':', '–', '—', '，', '、'];
-    sentence
-        .match_indices(marks)
-        .map(|(index, mark)| sentence.split_at(index + mark.len()))
-        // A comma inside a number has no space behind it.
-        .filter(|(_, rest)| rest.starts_with(' '))
-        .map(|(beginning, rest)| (beginning, rest.trim_start()))
-        .find(|(beginning, rest)| {
-            [beginning, rest].iter().all(|part| part.chars().count() >= MIN_PART_CHARS)
-        })
-        .unwrap_or((sentence, ""))
+/// Turns positions in the sentence into times, for a part of it that begins at `first`.
+fn in_time(
+    cues: Vec<(usize, Cue)>,
+    first: usize,
+    part: &str,
+    length: Duration,
+) -> Vec<(Duration, Cue)> {
+    let count = part.chars().count().max(1) as f64;
+    cues.into_iter()
+        .map(|(at, cue)| (length.mul_f64((at.saturating_sub(first)) as f64 / count), cue))
+        .collect()
 }
 
 #[cfg(test)]
@@ -824,11 +845,15 @@ mod tests {
         quiet_since: Option<Duration>,
         is_key_held: bool,
         click_after: Duration,
+        /// How long the voice prepares one letter.
+        voice_takes: Duration,
         questions: Mutex<Vec<String>>,
         capture_fails: bool,
         trail: Vec<Trace>,
         pointers: Mutex<Vec<Option<(u32, u32)>>>,
         histories: Mutex<Vec<usize>>,
+        /// When each sound began, and how long it was, in seconds.
+        sounds: Mutex<Vec<(f64, f64)>>,
     }
 
     impl Default for World {
@@ -844,11 +869,13 @@ mod tests {
                 quiet_since: None,
                 is_key_held: false,
                 click_after: Duration::from_secs(30),
+                voice_takes: Duration::ZERO,
                 questions: Mutex::default(),
                 capture_fails: false,
                 trail: Vec::new(),
                 pointers: Mutex::default(),
                 histories: Mutex::default(),
+                sounds: Mutex::default(),
             }
         }
     }
@@ -957,7 +984,9 @@ mod tests {
         }
         async fn play(&self, mut sounds: mpsc::Receiver<Sound>) -> Result<()> {
             while let Some(sound) = sounds.recv().await {
+                let seconds = self.0.started.elapsed().as_secs_f64();
                 self.0.note(format!("play {}", sound.rate));
+                self.0.sounds.lock().unwrap().push((seconds, sound.length().as_secs_f64()));
                 tokio::time::sleep(sound.length()).await;
             }
             Ok(())
@@ -975,6 +1004,7 @@ mod tests {
     impl TextToSpeech for Handle {
         async fn speak(&self, text: &str, language: &str) -> Result<Sound> {
             self.0.note(format!("voice {language} {text}"));
+            tokio::time::sleep(self.0.voice_takes * text.len() as u32).await;
             // Every sentence takes three seconds.
             let rate = text.len() as u32;
             Ok(Sound { rate, samples: vec![0; text.len() * 3] })
@@ -1117,6 +1147,41 @@ mod tests {
         assert_eq!(rig.world.log().last().unwrap(), "idle");
     }
 
+    #[rstest]
+    #[case::fast(0, 0.0)]
+    // The beginning takes 3 s to prepare and 3 s to hear, and the rest takes 6 s with caution.
+    #[case::slow(100, 6.1)]
+    #[tokio::test(start_paused = true)]
+    async fn a_split_sentence_has_no_pause_and_draws_at_the_right_words(
+        #[case] voice_takes: u64,
+        #[case] starts: f64,
+    ) {
+        let world = World {
+            reply: Mutex::new(vec![
+                "[BOARD:Pump][DRAW:box|1,1,9,9|red|Water|board][DRAW:box|1,1,9,9|red|Heater|board]",
+                "The cold water flows in there, and then it gets to the red heater, which warms it.",
+            ]),
+            voice_takes: Duration::from_millis(voice_takes),
+            ..World::default()
+        };
+        let mut rig = Rig::start(world).await;
+        rig.send(Command::Ask("How does it work?".into())).await;
+        rig.until_idle().await;
+        let sounds = rig.world.sounds.lock().unwrap().clone();
+        let [(first, length), (second, _)] = sounds[..] else { panic!("{sounds:?}") };
+        assert!((first + length - second).abs() < 0.01, "a pause in {sounds:?}");
+        assert!((first - starts).abs() < 0.3, "{sounds:?}");
+        let log = rig.world.log();
+        let (water, heater) = (first + 3.0 * 9.0 / 30.0, second + 3.0 * 28.0 / 51.0);
+        for expected in [
+            "board Pump".to_owned(),
+            format!("draw Water at {}", water as u64),
+            format!("draw Heater at {}", heater as u64),
+        ] {
+            assert!(log.contains(&expected), "{expected} missing in {log:?}");
+        }
+    }
+
     fn guide() -> World {
         World {
             reply: Mutex::new(vec![
@@ -1178,23 +1243,6 @@ mod tests {
         let log = rig.world.log();
         assert!(log.contains(&"caption That is the file manager.".to_owned()));
         assert_eq!(&log[log.len() - 2..], ["idle", "suggest A|B|C"]);
-    }
-
-    #[rstest]
-    #[case("Click on Sound.", "Click on Sound.", "")]
-    #[case(
-        "Click on Sound on the left, because the volume is there.",
-        "Click on Sound on the left,",
-        "because the volume is there."
-    )]
-    #[case("Yes, that is the right one to click.", "Yes, that is the right one to click.", "")]
-    #[case("It costs about 1,000,000 dollars.", "It costs about 1,000,000 dollars.", "")]
-    fn starts_long_sentences_early(
-        #[case] text: &str,
-        #[case] beginning: &str,
-        #[case] rest: &str,
-    ) {
-        assert_eq!(split_for_quick_start(text), (beginning, rest));
     }
 
     #[tokio::test(start_paused = true)]

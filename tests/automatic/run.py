@@ -45,6 +45,11 @@ ROWS = {
 }
 SUSPEND_ROW = (760, 510, 1501, 575)
 OTHER_ROWS = ("battery level", "power mode", "dim screen", "battery percentage")
+# Words that say nothing. The voice would start with them and only seem fast.
+FILLER = re.compile(r"(sure|of course|okay|ok|great|good question|let me|klar|gerne|natürlich|gute frage)\b", re.I)
+# Seconds. A drawing may be this far from its word, and the voice may pause this long at a comma.
+MAX_DISTANCE = 1.0
+MAX_PAUSE = 0.25
 GERMAN = re.compile(r"\b(der|die|das|du|dort|klick|klicke|hier|links|auf|und|kannst)\b", re.I)
 
 
@@ -60,6 +65,17 @@ def likeness(expected, heard):
 def spoken(answer):
     """The answer without its tags."""
     return " ".join(re.sub(r"\[[A-Z]+(:[^\]]*)?\]", " ", answer).split())
+
+
+def words_of_drawings(answer):
+    """The labels of drawings that their own sentence mentions, each with the word that is heard."""
+    for tags, text in re.findall(r"((?:\[DRAW:[^\]]*\]\s*)+)([^\[]*)", answer):
+        sentence = words(re.split(r"(?<=[.!?])\s", text.strip())[0])
+        for label in re.findall(r"\[DRAW:(?:[^|\]]*\|){3}([^|\]]+)\|", tags):
+            parts = words(label)
+            useful = parts if len(parts) == 1 else [part for part in parts if len(part) >= 4]
+            if word := next((part for part in useful if part in sentence), None):
+                yield label, word
 
 
 def middle(row):
@@ -223,9 +239,22 @@ class Test:
 
     def start_recording(self):
         file = self.desktop.folder / "heard.raw"
-        return self.desktop.start("recorder", [
+        file.unlink(missing_ok=True)
+        recorder = self.desktop.start("recorder", [
             "pw-cat", "--record", "--raw", "--format", "s16", "--channels", "1", "--rate", "16000",
-            "--target", "fake-speaker", "-P", "{ stream.capture.sink=true }", str(file)]), file
+            "--target", "fake-speaker", "-P", "{ stream.capture.sink=true }", str(file)])
+        return recorder, file
+
+    def start_of(self, file):
+        """When a running recording began. Its newest sample was heard just now."""
+        def began():
+            return time.monotonic() - file.stat().st_size / 2 / 16000
+        wait_until(lambda: file.exists() and file.stat().st_size, 5, "The recording")
+        earliest = began()
+        for _ in range(50):
+            time.sleep(0.01)
+            earliest = min(earliest, began())
+        return earliest
 
     def check_voice(self, file, answer):
         sound = array.array("h", file.read_bytes()[: file.stat().st_size // 2 * 2])
@@ -288,16 +317,59 @@ class Test:
         self.check("Claude explains nothing else", not others, f"but also {', '.join(others)}" if others else "")
 
     def test_board(self):
+        self.desktop.evaluate("test.watchDrawings(); 1")
+        recorder, recording = self.start_recording()
         self.hold(TALK, "board")
         wait_until(lambda: self.desktop.state()["hasBoard"], 40, "The picture board")
+        recording_began = self.start_of(recording)
         entry = self.next_answer(120)
         wait_until(lambda: self.phase() == "idle", 60, "The end")
+        recorder.terminate()
+        recorder.wait(timeout=5)
         written = entry["answer"].count("[DRAW:")
         # The sheet also holds its dots and the labels.
         drawn = self.desktop.state()["drawings"]
         self.desktop.picture("board")
         self.check("Picture board", written >= 5 and drawn > written, f"{written} drawings by Claude")
         self.say(f"     {self.last_times()}")
+        self.check_sync(entry["answer"], recording, recording_began)
+
+    def check_sync(self, answer, recording, began):
+        """Compares when words were really heard with when their drawings really appeared."""
+        result = self.desktop.run([self.listen, str(self.desktop.data), str(recording), "16000"], seconds=120)
+        heard = [(began + float(seconds), "".join(words(word)))
+                 for seconds, word in (line.split(" ", 1) for line in result.stdout.splitlines())]
+        if not heard:
+            raise Problem(f"Nothing was heard. {result.stderr[-200:]}")
+        drawn = self.desktop.evaluate("test.drawn")
+        first = min(drawing["time"] for drawing in drawn) - heard[0][0]
+        self.check("Drawings wait for the voice", first > -0.3, f"the first one after {first:.1f} s")
+        distances = []
+        for label, word in words_of_drawings(answer):
+            times = [time for time, other in heard if other.startswith(word)]
+            for drawing in drawn:
+                if drawing["label"] == label and times:
+                    distances.append((min((drawing["time"] - time for time in times), key=abs), label))
+        if not distances:
+            self.say("     no drawing has a label that is also spoken")
+            return
+        self.say("     " + ", ".join(f"{label} {distance:+.1f} s" for distance, label in distances))
+        worst, label = max(distances, key=lambda pair: abs(pair[0]))
+        self.check("Drawings appear with their words", abs(worst) <= MAX_DISTANCE,
+                   f"{len(distances)} compared, “{label}” is the furthest with {worst:+.1f} s")
+
+    def test_flow(self):
+        """Looks back at all answers."""
+        pauses = re.findall(r"the voice paused for ([\d.]+) s (.*)", self.app_log())
+        inside = [float(seconds) for seconds, place in pauses if place == "within a sentence"]
+        between = [float(seconds) for seconds, place in pauses if place == "between sentences"]
+        self.check("No pause at a comma", max(inside, default=0) <= MAX_PAUSE,
+                   f"{len(inside)} sentences were split, longest pause {max(inside, default=0):.2f} s")
+        self.say(f"     longest pause between sentences {max(between, default=0):.2f} s")
+        # Whoever asks for another style may well hear “Sure”.
+        empty = [text for entry in self.history() if "[STYLE:" not in entry["answer"]
+                 if FILLER.match(text := spoken(entry["answer"]))]
+        self.check("Answers begin with something useful", not empty, "; ".join(text[:40] for text in empty))
 
     def test_typed(self):
         self.command("ask", "What is the battery level?")
@@ -446,6 +518,7 @@ class Test:
         self.step("Dictation", self.test_dictation)
         self.step("Open menu", self.test_menu)
         self.step("Answer style", self.test_style)
+        self.step("Voice", self.test_flow)
         self.step("Hiding", self.test_hiding)
         self.step("Window", self.test_window)
         self.cost()
@@ -482,6 +555,7 @@ def main():
         record_speech(desktop, f"{tools['examples']}/speak", desktop.data)
         test = Test(desktop, tools["app"], options.pretend)
         test.keyring_bus = keyring
+        test.listen = f"{tools['examples']}/listen"
         desktop.start("app", [tools["app"], "--background"], test.app_environment())
         test.page = shutil.copy(HERE / "../../data/test-screen.png", desktop.folder / "screen.png")
         test.next_page = shutil.copy(HERE / "next-screen.png", desktop.folder / "next-screen.png")

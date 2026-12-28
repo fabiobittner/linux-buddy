@@ -22,7 +22,7 @@ let
   app = (callPackage ./package.nix { }).overrideAttrs (old: {
     pname = "linux-buddy-with-test-tools";
     postInstall = old.postInstall + ''
-      for tool in compare speak; do
+      for tool in compare listen speak; do
         install -Dm755 target/*/release/examples/$tool -t $out/libexec
       done
     '';
