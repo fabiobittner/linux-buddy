@@ -16,6 +16,7 @@ pub mod gesture;
 pub mod history;
 pub mod look;
 pub mod pacing;
+pub mod page;
 pub mod reply;
 pub mod screen;
 pub mod secrets;

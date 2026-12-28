@@ -24,6 +24,7 @@ use crate::{
     answer::{AnswerEngine, AnswerError, Claude, Exchange},
     checks::{Check, check_microphone},
     desktop::{Desktop, Phase, gnome::Gnome},
+    page::Unread,
     reply::{ReplyParser, ReplyPart},
     screen::Screen,
     session::{Command, Event, Parts},
@@ -106,6 +107,7 @@ impl AnswerEngine for Script {
         _: &str,
         screens: &[Screen],
         _: &[Exchange],
+        _: Option<Unread<'_>>,
         text: mpsc::Sender<String>,
     ) -> Result<(), AnswerError> {
         let has_circle = screens.iter().any(|screen| screen.circled.is_some());
@@ -141,6 +143,7 @@ impl Bench {
             brain: Arc::new(script.clone()),
             voice: Arc::clone(&self.real.voice),
             has_captions: true,
+            reads_pages: false,
         };
         if self.session.send(Command::Use(Arc::new(parts))).await.is_err() {
             return report + "The conversation stopped.\n";
@@ -569,7 +572,7 @@ async fn listen(engine: &Claude, question: &str, screen: &Screen) -> Result<(Str
         Ok(())
     };
     let screens = std::slice::from_ref(screen);
-    tokio::try_join!(engine.answer(question, screens, &[], sender), reading)?;
+    tokio::try_join!(engine.answer(question, screens, &[], None, sender), reading)?;
     let end = start.elapsed();
     let seconds = |time: Option<Duration>| time.unwrap_or(end).as_secs_f64();
     let times = format!(

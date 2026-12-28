@@ -7,6 +7,7 @@ use async_trait::async_trait;
 
 use crate::{
     drawing::Drawing,
+    page::Page,
     screen::{Screen, Target, Trace},
 };
 
@@ -41,6 +42,10 @@ impl Phase {
 #[async_trait]
 pub trait Desktop: Send + Sync {
     async fn capture(&self) -> Result<Vec<Screen>>;
+    /// The title of the window that the user is working in.
+    async fn window(&self) -> Result<Option<String>>;
+    /// Reads the whole text of a window, also what is only visible after scrolling.
+    async fn read_page(&self, window: &str) -> Result<Page>;
     /// Where the mouse went while the user was speaking.
     async fn trail(&self) -> Result<Vec<Trace>>;
     async fn show(&self, phase: Phase) -> Result<()>;

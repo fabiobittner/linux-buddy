@@ -397,6 +397,23 @@ class Test:
         self.command("ask", "What is the battery level?")
         self.check("Typed question", "84" in self.next_answer()["answer"])
 
+    def test_page(self):
+        """The answer is far below what the window shows."""
+        page = self.desktop.folder / "rules.txt"
+        rules = "".join(f"Rule {number}: Goods come back within a month.\n" for number in range(1, 301))
+        page.write_text(f"{rules}The refund code is MARMALADE 42.\n")
+        window = self.desktop.start("page", ["zenity", "--text-info", "--title=Shop rules", f"--filename={page}"])
+        self.desktop.evaluate("test.hidePicture(); 1")
+        time.sleep(2.5)
+        self.command("ask", "What is the refund code on this page?")
+        entry = self.next_answer()
+        self.desktop.picture("whole-page")
+        window.terminate()
+        self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
+        self.check("Reads what is below the visible part", "marmalade" in entry["answer"].lower())
+        reads = re.findall(r"read \d+ elements of the page in [\d.]+ s", self.app_log())
+        self.say(f"     {reads[-1] if reads else 'nothing was read'}")
+
     def test_stop(self):
         self.command("ask", "Tell me in detail what every setting on this page does.")
         wait_until(lambda: self.phase() == "speaking", 40, "The voice")
@@ -539,6 +556,7 @@ class Test:
         self.step("Circling", self.test_circle)
         self.step("Picture board", self.test_board)
         self.step("Typed question", self.test_typed)
+        self.step("Whole page", self.test_page)
         self.step("Stopping", self.test_stop)
         self.step("Letting go", self.test_release)
         self.step("Silence", self.test_silence)

@@ -54,6 +54,8 @@ pub struct Parts {
     pub brain: Arc<dyn AnswerEngine>,
     pub voice: Arc<dyn TextToSpeech>,
     pub has_captions: bool,
+    /// Whether Claude may read the whole page that the user has open.
+    pub reads_pages: bool,
 }
 
 pub enum Command {
@@ -105,8 +107,15 @@ enum State {
 }
 
 enum Purpose {
-    Question(Task<Result<Vec<Screen>>>),
+    Question(Task<Result<View>>),
     Dictation,
+}
+
+/// What the user was looking at when they asked.
+struct View {
+    screens: Vec<Screen>,
+    /// The title of the window that they were working in.
+    window: Option<String>,
 }
 
 /// How a piece of work ended.
@@ -259,9 +268,7 @@ impl Session {
             return Ok(());
         }
         match purpose {
-            Purpose::Question(screens) => {
-                self.start_answer(Question::Spoken(recording), screens).await
-            }
+            Purpose::Question(view) => self.start_answer(Question::Spoken(recording), view).await,
             Purpose::Dictation => {
                 let parts = self.parts()?;
                 announce(&parts, &self.events, Phase::Writing).await;
@@ -277,15 +284,11 @@ impl Session {
     async fn ask(&mut self, question: Question) -> Result<()> {
         let parts = self.parts()?;
         self.state = State::Idle;
-        let screens = take_picture(&parts);
-        self.start_answer(question, screens).await
+        let view = take_picture(&parts);
+        self.start_answer(question, view).await
     }
 
-    async fn start_answer(
-        &mut self,
-        question: Question,
-        screens: Task<Result<Vec<Screen>>>,
-    ) -> Result<()> {
+    async fn start_answer(&mut self, question: Question, view: Task<Result<View>>) -> Result<()> {
         let parts = self.parts()?;
         announce(&parts, &self.events, Phase::Thinking).await;
         let turn = Turn {
@@ -293,7 +296,7 @@ impl Session {
             history: self.history.iter().cloned().collect(),
             events: self.events.clone(),
         };
-        self.state = State::Busy(Task(tokio::spawn(turn.run(question, screens))));
+        self.state = State::Busy(Task(tokio::spawn(turn.run(question, view))));
         Ok(())
     }
 
@@ -409,9 +412,12 @@ impl Session {
     }
 }
 
-fn take_picture(parts: &Parts) -> Task<Result<Vec<Screen>>> {
+fn take_picture(parts: &Parts) -> Task<Result<View>> {
     let desktop = Arc::clone(&parts.desktop);
-    Task(tokio::spawn(async move { desktop.capture().await }))
+    Task(tokio::spawn(async move {
+        let (screens, window) = tokio::try_join!(desktop.capture(), desktop.window())?;
+        Ok(View { screens, window })
+    }))
 }
 
 /// Waits for the running work. While listening, waits for the longest allowed recording.
@@ -554,11 +560,7 @@ impl Track {
 }
 
 impl Turn {
-    async fn run(
-        self,
-        question: Question,
-        mut screens: Task<Result<Vec<Screen>>>,
-    ) -> Result<Outcome> {
+    async fn run(self, question: Question, mut view: Task<Result<View>>) -> Result<Outcome> {
         let mut is_new = true;
         let mut trail = Vec::new();
         let mut watch = Stopwatch::since(Instant::now());
@@ -585,8 +587,8 @@ impl Turn {
         if is_new {
             send(&self.events, Event::Heard(question.clone())).await;
         }
-        let mut screens =
-            (&mut screens.0).await.context("the screenshot stopped unexpectedly")??;
+        let View { mut screens, window } =
+            (&mut view.0).await.context("the screenshot stopped unexpectedly")??;
         if trail.len() > 1 {
             screens = tokio::task::spawn_blocking(move || {
                 if let Err(error) = add_trail(&mut screens, &trail) {
@@ -615,8 +617,10 @@ impl Turn {
                     Ok(())
                 },
                 async {
-                    let brain = &self.parts.brain;
-                    Ok(brain.answer(&question, &screens, &self.history, text_in).await?)
+                    let Parts { brain, desktop, reads_pages, .. } = &*self.parts;
+                    let window = window.as_deref().filter(|_| *reads_pages);
+                    let page = window.map(|window| desktop.read_page(window));
+                    Ok(brain.answer(&question, &screens, &self.history, page, text_in).await?)
                 },
                 self.read_out(sentence_out, sound_in, scene_in, &watch),
                 self.perform(scene_out, &has_pointed),
@@ -875,6 +879,7 @@ mod tests {
     use crate::{
         answer::AnswerError,
         drawing::Drawing,
+        page::{Page, Unread},
         screen::{Target, Trace},
     };
     use async_trait::async_trait;
@@ -898,6 +903,7 @@ mod tests {
         voice_takes: Duration,
         questions: Mutex<Vec<String>>,
         capture_fails: bool,
+        reads_pages: bool,
         trail: Vec<Trace>,
         pointers: Mutex<Vec<Option<(u32, u32)>>>,
         histories: Mutex<Vec<usize>>,
@@ -921,6 +927,7 @@ mod tests {
                 voice_takes: Duration::ZERO,
                 questions: Mutex::default(),
                 capture_fails: false,
+                reads_pages: true,
                 trail: Vec::new(),
                 pointers: Mutex::default(),
                 histories: Mutex::default(),
@@ -957,6 +964,13 @@ mod tests {
                 circled: None,
                 jpeg: vec![],
             }])
+        }
+        async fn window(&self) -> Result<Option<String>> {
+            Ok(Some("Shop".into()))
+        }
+        async fn read_page(&self, window: &str) -> Result<Page> {
+            self.0.note(format!("read {window}"));
+            Ok(Page::default())
         }
         async fn is_key_held(&self) -> bool {
             self.0.is_key_held
@@ -1067,11 +1081,17 @@ mod tests {
             question: &str,
             screens: &[Screen],
             history: &[Exchange],
+            page: Option<Unread<'_>>,
             text: mpsc::Sender<String>,
         ) -> Result<(), AnswerError> {
             self.0.pointers.lock().unwrap().push(screens[0].pointer);
             self.0.questions.lock().unwrap().push(question.to_owned());
             self.0.histories.lock().unwrap().push(history.len());
+            if question.contains("page")
+                && let Some(page) = page
+            {
+                page.await.unwrap();
+            }
             let pieces = self.0.reply.lock().unwrap().clone();
             for piece in pieces {
                 text.send(piece.to_owned()).await.unwrap();
@@ -1100,6 +1120,7 @@ mod tests {
                 brain: handle(),
                 voice: handle(),
                 has_captions: true,
+                reads_pages: world.reads_pages,
             };
             let (commands, receiver) = mpsc::channel(8);
             let (sender, events) = mpsc::channel(256);
@@ -1406,6 +1427,23 @@ mod tests {
         rig.until_idle().await;
         let pointers = rig.world.pointers.lock().unwrap().clone();
         assert!(pointers[0].is_some() && pointers[1].is_none(), "{pointers:?}");
+    }
+
+    #[rstest]
+    #[case::when_needed("What else is on this page?", true, 1)]
+    #[case::when_not_needed("What is this?", true, 0)]
+    #[case::when_switched_off("What else is on this page?", false, 0)]
+    #[tokio::test(start_paused = true)]
+    async fn reads_the_page_only(
+        #[case] question: &str,
+        #[case] reads_pages: bool,
+        #[case] times: usize,
+    ) {
+        let mut rig = Rig::start(World { reads_pages, ..german_answer() }).await;
+        rig.send(Command::Ask(question.into())).await;
+        rig.until_idle().await;
+        let reads = rig.world.log().iter().filter(|entry| *entry == "read Shop").count();
+        assert_eq!(reads, times);
     }
 
     #[tokio::test(start_paused = true)]

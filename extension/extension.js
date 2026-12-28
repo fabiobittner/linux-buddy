@@ -94,7 +94,7 @@ const PHASES = {
 };
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 8;
+const VERSION = 9;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -213,6 +213,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._answer(invocation, () => new GLib.Variant('(s)', [JSON.stringify({
             version: VERSION,
             pointerMonitor: global.display.get_current_monitor(),
+            window: global.display.focus_window?.title ?? null,
             monitors: Main.layoutManager.monitors.map(m => ({
                 index: m.index, x: m.x, y: m.y, width: m.width, height: m.height,
             })),

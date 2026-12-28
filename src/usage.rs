@@ -98,19 +98,32 @@ fn month(day: &str) -> &str {
 /// Reports what a request used as soon as it is dropped. That way an answer that the user stops
 /// halfway is counted too, because Claude charges for it.
 pub struct Meter {
+    /// From earlier requests for the same answer.
+    before: Spent,
     spent: Spent,
     reports: Option<mpsc::UnboundedSender<Spent>>,
 }
 
 impl Meter {
     pub fn new(model: &str, reports: Option<mpsc::UnboundedSender<Spent>>) -> Self {
-        Self { spent: Spent { model: model.to_owned(), ..Spent::default() }, reports }
+        let spent = Spent { model: model.to_owned(), ..Spent::default() };
+        Self { before: spent.clone(), spent, reports }
     }
 
     pub fn set_input(&mut self, tokens: i64, stored: i64, recalled: i64) {
         self.spent.input = u64::try_from(tokens).unwrap_or(0);
         self.spent.stored = u64::try_from(stored).unwrap_or(0);
         self.spent.recalled = u64::try_from(recalled).unwrap_or(0);
+    }
+
+    /// The next request belongs to the same answer, so that both count as one.
+    pub fn go_on(&mut self) {
+        let Spent { input, stored, recalled, output, .. } = self.spent;
+        self.before.input += input;
+        self.before.stored += stored;
+        self.before.recalled += recalled;
+        self.before.output += output;
+        self.spent = Spent { model: self.spent.model.clone(), ..Spent::default() };
     }
 
     pub fn set_output(&mut self, tokens: i64) {
@@ -120,6 +133,8 @@ impl Meter {
 
 impl Drop for Meter {
     fn drop(&mut self) {
+        self.go_on();
+        std::mem::swap(&mut self.spent, &mut self.before);
         // A request that Claude rejected costs nothing.
         if self.spent.input + self.spent.stored + self.spent.recalled > 0
             && let Some(reports) = &self.reports
@@ -335,6 +350,22 @@ mod tests {
         meter.set_output(7);
         drop(meter);
         assert_eq!(receiver.try_recv().is_ok(), is_reported);
+    }
+
+    #[test]
+    fn a_meter_counts_two_requests_for_one_answer_once() {
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let mut meter = Meter::new("claude-sonnet-5-6", Some(sender));
+        for input in [500, 700] {
+            meter.go_on();
+            meter.set_input(input, 1, 2);
+            meter.set_output(7);
+        }
+        drop(meter);
+        let model = "claude-sonnet-5-6".to_owned();
+        let sum = Spent { model, input: 1200, stored: 2, recalled: 4, output: 14 };
+        assert_eq!(receiver.try_recv(), Ok(sum));
+        assert!(receiver.try_recv().is_err());
     }
 
     #[test]

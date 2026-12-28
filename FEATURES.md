@@ -17,7 +17,7 @@ HeyClicky's list comes from its [website](https://www.heyclicky.com) and [change
 | 2 | **Guided walkthroughs** until a task is done | One step at a time. The arrow waits for your click, which counts while the voice is still speaking. | Done in 0.4, faster in 0.5 |
 | 3 | **Typed chat** with past chats in a window | The window shows past questions. Typing works in a terminal only: `linux-buddy ask "…"` | Open |
 | 4 | **Captions and next steps** | Captions, and up to three questions to click on | Done in 0.4 |
-| 5 | **Whole documents:** full PDFs, files and web pages | Sees only what is on the screen | Open |
+| 5 | **Whole documents:** full PDFs, files and web pages | Reads the text of the whole page in the window you are using, when the answer needs it. No pictures from further down, and no files that are not open. | Next, for 0.6 |
 | 6 | **Memory** about you and how you like your answers | Remembers how you like your answers. Otherwise it uses the last six questions until it is closed. | Partly done in 0.6 |
 | 7 | **Dictation** into any app | The same, offline. No personal dictionary yet. | Done in 0.4 |
 | 8 | **Drafted replies** based on the screen | | Open |

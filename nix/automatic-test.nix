@@ -5,6 +5,7 @@
   writeShellApplication,
   python3,
   adwaita-icon-theme,
+  at-spi2-core,
   dbus,
   glib,
   gnome-control-center,
@@ -38,6 +39,7 @@ let
   shared = [
     app
     adwaita-icon-theme
+    at-spi2-core
     dbus
     gnome-control-center
     gnome-shell

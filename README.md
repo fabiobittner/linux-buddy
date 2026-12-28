@@ -67,6 +67,22 @@ Each step is a separate question to Claude, with new pictures of your screens.
 
 While you hold the key and speak, a tail like that of a shooting star follows the mouse. Circle something and ask "What is this?". Claude gets a close-up of the circled area together with the picture of the screen. The tail fades right away, but Linux Buddy remembers the whole circle. You do not have to click.
 
+## Whole pages
+
+You don't have to scroll before you ask. If the answer is further up or down in the window you are using, Linux Buddy reads the text of the whole page: "Does this page say anything about refunds?", "Sum up this article." Your page does not move.
+
+It gets the text only, so it can't tell what is in a picture that is not on the screen. The arrow can't point there either. Instead, Linux Buddy says which way to scroll and under which heading to look.
+
+| App | Whole pages |
+| --- | --- |
+| Firefox, GNOME Text Editor | Work |
+| Chromium | Works if you start it with `--force-renderer-accessibility`. Other browsers and apps that are built on it, such as Chrome or Brave, should need the same option. On NixOS: `chromium.override { commandLineArgs = "--force-renderer-accessibility"; }` |
+| Other apps | Work if they support screen readers. If not, Linux Buddy says that it only sees the screen. |
+
+For this, Linux Buddy switches on the interface that screen readers use, for all apps. You can stop the reading in the settings, under "Privacy". The interface itself stays on until you run `gsettings set org.gnome.desktop.interface toolkit-accessibility false`.
+
+An answer that needs the whole page starts a little later. With Claude Sonnet it costs about one to three cents more, and up to about 20 cents if Claude reads several parts of a very long page. All other answers cost the same as before.
+
 ## How you like your answers
 
 Say it once, for example "shorter answers from now on" or "use simpler words". Linux Buddy keeps it, also after a restart, until you say something else. You can read, change and delete it in the settings.
@@ -110,7 +126,7 @@ As an alternative you can choose AssemblyAI and ElevenLabs in the window, with y
 
 ## What leaves your computer
 
-With each question, the text of the question, the last six questions and answers, a picture of each screen, the position of the mouse and a close-up of what you circled go to Claude. If you have told Linux Buddy how you like your answers, that goes along as well. During a guide, the earlier steps go along too, and a new picture follows after each click at the arrow. Your voice stays here, unless you choose the paid speech services. Screenshots are deleted from the disk as soon as they are read.
+With each question, the text of the question, the last six questions and answers, a picture of each screen, the position of the mouse and a close-up of what you circled go to Claude. If you have told Linux Buddy how you like your answers, that goes along as well. During a guide, the earlier steps go along too, and a new picture follows after each click at the arrow. If the answer is not on the screen, Claude also gets the text of the window you are using, including the parts you can't see at the moment. That can be a web page, a document or an email. Passwords in password fields are left out. You can switch this off in the settings. Your voice stays here, unless you choose the paid speech services. Screenshots are deleted from the disk as soon as they are read.
 
 ## Commands
 
@@ -123,7 +139,7 @@ With each question, the text of the question, the last six questions and answers
 | `linux-buddy cancel` | Stops the current answer and closes the picture board |
 | `linux-buddy quit` | Closes the app |
 
-`~/.config/linux-buddy/config.toml` also accepts `claude_model` (default `claude-sonnet-5-6`), `offline_voice` (0 to 9), `speaking_speed`, `captions`, `answer_language`, `answer_style`, `monthly_limit`, `history`, `[look]`, `shortcut` and `dictation_shortcut`. Most of them are in the settings of the window.
+`~/.config/linux-buddy/config.toml` also accepts `claude_model` (default `claude-sonnet-5-6`), `offline_voice` (0 to 9), `speaking_speed`, `captions`, `whole_pages`, `answer_language`, `answer_style`, `monthly_limit`, `history`, `[look]`, `shortcut` and `dictation_shortcut`. Most of them are in the settings of the window.
 
 The usage is counted in `~/.local/share/linux-buddy/usage.toml`, and the last 300 questions and answers are in `history.json` beside it. Both stay on your computer. Dictated text is never stored.
 

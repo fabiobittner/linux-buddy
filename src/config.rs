@@ -33,6 +33,8 @@ pub struct Config {
     pub dictation_shortcut: String,
     /// Shows each sentence on the screen while it is read out.
     pub captions: bool,
+    /// Lets Claude read the text of the whole page if the answer is not on the screen.
+    pub whole_pages: bool,
     /// Two-letter code. Without it, answers come in the language of the question.
     pub answer_language: Option<String>,
     /// How the user wants the answers, in their words or Claude's. Empty for no wishes.
@@ -55,6 +57,7 @@ impl Default for Config {
             shortcut: "CTRL+ALT+space".into(),
             dictation_shortcut: "CTRL+ALT+v".into(),
             captions: true,
+            whole_pages: true,
             answer_language: None,
             answer_style: String::new(),
             monthly_limit: None,

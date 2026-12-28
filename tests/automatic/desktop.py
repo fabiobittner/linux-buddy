@@ -112,6 +112,9 @@ class Desktop:
             "GSETTINGS_BACKEND": "keyfile",
             "XDG_DESKTOP_PORTAL_DIR": self.tools["portals"],
             "NIX_XDG_DESKTOP_PORTAL_DIR": self.tools["portals"],
+            # On NixOS, the bus for screen readers would start its registry through systemd, which this
+            # desktop does not have.
+            "ATSPI_DBUS_IMPLEMENTATION": "dbus-daemon",
         }
         # GNOME finds an empty system bus, so it cannot talk to the login, power or network services.
         for name in ("SYSTEM", "SESSION"):

@@ -100,6 +100,7 @@ struct Settings {
     model: gtk::DropDown,
     model_names: gtk::StringList,
     captions: gtk::Switch,
+    whole_pages: gtk::Switch,
     login: gtk::Switch,
     history: gtk::Switch,
     language: gtk::DropDown,
@@ -508,6 +509,7 @@ impl Settings {
             model: gtk::DropDown::builder().model(&model_names).build(),
             model_names,
             captions: gtk::Switch::new(),
+            whole_pages: gtk::Switch::new(),
             login: gtk::Switch::new(),
             history: gtk::Switch::new(),
             style: adw::EntryRow::builder()
@@ -550,6 +552,7 @@ impl Settings {
             SPEEDS.get(index).map(|(speed, _)| Change::Speed(*speed))
         });
         self.on_switch(&self.captions, |is_on| Request::Change(Change::Captions(is_on)));
+        self.on_switch(&self.whole_pages, |is_on| Request::Change(Change::WholePages(is_on)));
         self.on_switch(&self.login, Request::StartAtLogin);
         self.on_switch(&self.history, |is_on| Request::Change(Change::History(is_on)));
         self.on_select(&self.language, |index| {
@@ -707,7 +710,13 @@ impl Settings {
             ],
         );
 
-        let privacy = group("Privacy", &[setting("_Keep past questions", &self.history)]);
+        let whole_pages = setting("Read _whole pages", &self.whole_pages);
+        whole_pages.set_subtitle(
+            "If the answer is not on the screen, Claude gets all the text of the window you are \
+             using",
+        );
+        let privacy =
+            group("Privacy", &[whole_pages, setting("_Keep past questions", &self.history)]);
         privacy.set_description(Some(
             "With each question, Claude gets your question, a picture of each screen, where your \
              mouse is and what you circled, and the last few questions and answers. Your voice \
@@ -751,6 +760,7 @@ impl Settings {
         self.model_names.splice(MODELS.len() as u32, additions, extra.as_slice());
         self.model.set_selected(known.unwrap_or(MODELS.len()) as u32);
         self.captions.set_active(config.captions);
+        self.whole_pages.set_active(config.whole_pages);
         self.login.set_active(status.starts_at_login);
         self.history.set_active(config.history);
         let language = LANGUAGES

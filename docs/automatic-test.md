@@ -14,7 +14,7 @@ It takes about six minutes and costs about $0.30 in Claude credit. It stops aski
 
 The test starts a complete second GNOME desktop that has no screen. That desktop has its own message bus, sound server, home folder, mouse and keyboard. Its microphone hears sentences that the voice of Linux Buddy has spoken before, and its loudspeaker only records. Behind the arrow lies a made-up settings window (`data/test-screen.png`). It opens another page (`tests/automatic/next-screen.png`) when the test clicks there.
 
-It then goes through these parts: question by voice, arrow, voice, suggested question, step by step with a click during the voice, German and a short follow-up question, circling, picture board, letting go of the keys in every order, stopping after a silence, typed question, stopping, dictation into another app, also with an open menu, answer style, hiding, history, usage and settings. At the end it asks Claude the same questions with other models and smaller pictures, to see what would be faster or cheaper.
+It then goes through these parts: question by voice, arrow, voice, suggested question, step by step with a click during the voice, German and a short follow-up question, circling, picture board, letting go of the keys in every order, stopping after a silence, typed question, reading a whole page, stopping, dictation into another app, also with an open menu, answer style, hiding, history, usage and settings. At the end it asks Claude the same questions with other models and smaller pictures, to see what would be faster or cheaper.
 
 ## What it touches
 

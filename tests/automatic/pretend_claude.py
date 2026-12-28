@@ -51,8 +51,12 @@ class Claude(http.server.BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(int(self.headers["content-length"])))
         content = request["messages"][-1]["content"]
         texts = [part["text"] for part in content if part["type"] == "text"]
-        question = texts[-1].lower()
+        question = texts[-1].lower() if texts else ""
         answer = next((answer for key, answer in ANSWERS if key in question), "[LANG:en]I do not know.")
+        wants_page = "refund code" in question and "tools" in request
+        if results := [json.dumps(part["content"]) for part in content if part["type"] == "tool_result"]:
+            code = re.search(r"refund code is ([A-Z]+ \d+)", results[0])
+            answer = f"[LANG:en]The refund code is {code[1]}." if code else "[LANG:en]I cannot read that page."
         if "for?" in question and not any("circled" in text for text in texts):
             answer = "[LANG:en]Nothing was circled."
         if area := re.search(r"circled the area from \d+,(\d+) to \d+,(\d+)", " ".join(texts)):
@@ -67,14 +71,22 @@ class Claude(http.server.BaseHTTPRequestHandler):
         self.send({"type": "message_start", "message": {
             "id": "m", "type": "message", "role": "assistant", "model": request["model"], "content": [],
             "stop_reason": None, "stop_sequence": None, "usage": usage}})
+        if wants_page:
+            self.send({"type": "content_block_start", "index": 0, "content_block": {
+                "type": "tool_use", "id": "call", "name": "read_page", "input": {}}})
+            self.finish_message("tool_use")
+            return
         self.send({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
         time.sleep(0.8)
         for start in range(0, len(answer), 12):
             self.send({"type": "content_block_delta", "index": 0,
                        "delta": {"type": "text_delta", "text": answer[start:start + 12]}})
             time.sleep(0.03)
+        self.finish_message("end_turn")
+
+    def finish_message(self, reason):
         self.send({"type": "content_block_stop", "index": 0})
-        self.send({"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+        self.send({"type": "message_delta", "delta": {"stop_reason": reason, "stop_sequence": None},
                    "usage": {"output_tokens": 90}})
         self.send({"type": "message_stop"})
 

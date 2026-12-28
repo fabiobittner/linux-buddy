@@ -72,6 +72,7 @@ pub enum Request {
 pub enum Change {
     Speech(SpeechMode),
     Captions(bool),
+    WholePages(bool),
     Model(String),
     Voice(u8),
     Speed(f32),
@@ -87,6 +88,7 @@ impl Change {
         match self {
             Self::Speech(speech) => config.speech = speech,
             Self::Captions(captions) => config.captions = captions,
+            Self::WholePages(is_on) => config.whole_pages = is_on,
             Self::Model(model) => config.claude_model = model,
             Self::Voice(voice) => config.offline_voice = voice,
             Self::Speed(speed) => config.speaking_speed = speed,
@@ -622,7 +624,13 @@ impl Backend {
             brain: Arc::new(brain),
             voice,
             has_captions: self.config.captions,
+            reads_pages: self.config.whole_pages,
         };
+        if parts.reads_pages
+            && let Err(error) = self.gnome.ask_apps_to_share().await
+        {
+            tracing::warn!("{error:#}");
+        }
         let parts = Arc::new(parts);
         self.parts = Some(Arc::clone(&parts));
         self.session.send(Command::Use(parts)).await.ok().context("no conversation")?;

@@ -24,6 +24,7 @@ use crate::look::Look;
 use crate::{
     APP_ID,
     drawing::{Drawing, Surface},
+    page::{self, Page},
     screen::{Monitor, Screen, Target, Trace, split_by_monitor},
     session::Command,
 };
@@ -31,7 +32,7 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 8;
+const OVERLAY_VERSION: u32 = 9;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
@@ -125,6 +126,9 @@ struct OverlayState {
     version: u32,
     pointer_monitor: u32,
     monitors: Vec<Monitor>,
+    /// The title of the window that the user is working in.
+    #[serde(default)]
+    window: Option<String>,
 }
 
 /// What the menu in the top bar offers.
@@ -258,6 +262,12 @@ impl Gnome {
             )
             .await
             .context("could not change the look of the arrow")
+    }
+
+    pub async fn ask_apps_to_share(&self) -> Result<()> {
+        page::ask_apps_to_share(&self.connection)
+            .await
+            .context("Linux Buddy can only see what is on the screen, not the whole page")
     }
 
     /// Whether the user has already allowed screenshots. Never asks.
@@ -419,6 +429,14 @@ impl Desktop for Gnome {
             split_by_monitor(&picture, &state.monitors, state.pointer_monitor)
         })
         .await?
+    }
+
+    async fn window(&self) -> Result<Option<String>> {
+        Ok(self.state().await?.window)
+    }
+
+    async fn read_page(&self, window: &str) -> Result<Page> {
+        page::read(&self.connection, window).await
     }
 
     async fn trail(&self) -> Result<Vec<Trace>> {
