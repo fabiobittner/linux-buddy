@@ -9,6 +9,7 @@ import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {Chase} from './chase.js';
 import {PictureBoard, ScreenMarks} from './drawing.js';
 import {Hold} from './hold.js';
 import {Indicator} from './indicator.js';
@@ -71,8 +72,8 @@ const BUDDY_SIZE = 20;
 // Room for what reaches beyond the tip, as a share of the shape's size.
 const BUDDY_MARGIN = 0.15;
 // Distance to the pointer, as shares of its size.
-const FOLLOW_RIGHT = 0.75;
-const FOLLOW_DOWN = 0.2;
+const FOLLOW_RIGHT = 0.9;
+const FOLLOW_DOWN = 0.4;
 const MAX_LABEL_LENGTH = 60;
 // How long the arrow and the marks stay after the answer has been read.
 const LINGER_SECONDS = 4;
@@ -119,6 +120,7 @@ export default class LinuxBuddyExtension extends Extension {
         // reactive: false lets clicks fall through to the app below.
         this._buddy = new St.DrawingArea({reactive: false, visible: false});
         this._buddy.connect('repaint', area => this._draw(area));
+        this._chase = new Chase(this._buddy, () => this._restingPlace(), (x, y) => this._moveTip(x, y));
         this._bubble = new St.Label({reactive: false, visible: false});
         this._applyLook();
         // Added straight to uiGroup: it stays above windows and full-screen apps.
@@ -182,6 +184,8 @@ export default class LinuxBuddyExtension extends Extension {
         restoreKeys();
         this._subtitles = null;
         this._removeIndicator();
+        this._chase.stop();
+        this._chase = null;
         this._buddy.destroy();
         this._bubble.destroy();
         this._buddy = null;
@@ -211,6 +215,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._trail?.clear();
         this._returnToPointer();
         this._cancelHiding();
+        this._chase?.stop();
         this._buddy?.hide();
     }
 
@@ -583,9 +588,19 @@ export default class LinuxBuddyExtension extends Extension {
             this._trail?.add(global.get_pointer());
         if (this._isPointing || this._client === null)
             return;
+        if (this._buddy.visible && St.Settings.get().enable_animations) {
+            this._chase.run(this._tip);
+            return;
+        }
+        this._chase.stop();
+        const {x, y} = this._restingPlace();
+        this._moveTip(x, y);
+    }
+
+    _restingPlace() {
         const [x, y] = global.get_pointer();
         const pointerSize = this._interface.get_int('cursor-size') * this._scale;
-        this._moveTip(x + FOLLOW_RIGHT * pointerSize, y + FOLLOW_DOWN * pointerSize);
+        return {x: x + FOLLOW_RIGHT * pointerSize, y: y + FOLLOW_DOWN * pointerSize};
     }
 
     _returnToPointer() {
@@ -626,6 +641,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._stopMoving();
         this._bubble.hide();
         this._showBuddy();
+        this._chase.stop();
         this._isPointing = true;
         for (const actor of [this._bubble, this._buddy])
             Main.uiGroup.set_child_above_sibling(actor, null);
