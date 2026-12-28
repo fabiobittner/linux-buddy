@@ -305,6 +305,10 @@ class Test:
         self.desktop.evaluate(f"test.move({x + half_width}, {y}); 1")
 
         def circle():
+            tip = self.desktop.state()["tip"]
+            right, down = tip["x"] - x - half_width, tip["y"] - y
+            self.check("Arrow rests right beside the mouse", 12 <= right <= 24 and abs(down) <= 1,
+                       f"{right:.0f} to the right, {down:.0f} down")
             self.desktop.evaluate(f"test.circle({x}, {y}, {half_width}, {half_height}, 900); 1")
             time.sleep(1)
             self.check("Line follows the mouse", self.desktop.state()["hasTrail"])

@@ -101,6 +101,7 @@ globalThis.test = {
             phase: buddy._phase,
             isPointing: buddy._isPointing,
             isVisible: buddy._buddy.visible,
+            tip: buddy._tip,
             target: buddy._target ?? null,
             label: buddy._bubble.visible ? buddy._bubble.text : null,
             caption: buddy._subtitles?._caption?.text ?? null,

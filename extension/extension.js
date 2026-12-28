@@ -64,8 +64,8 @@ const INTERFACE = `
 </node>`;
 
 const BUDDY_SIZE = 28;
-// Resting place, below and right of the pointer.
-const FOLLOW_OFFSET = 18;
+// Distance to the pointer, as a share of its size.
+const FOLLOW_DISTANCE = 0.6;
 const MAX_LABEL_LENGTH = 60;
 // How long the arrow and the marks stay after the answer has been read.
 const LINGER_SECONDS = 4;
@@ -107,6 +107,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._isPointing = false;
         this._tip = {x: 0, y: 0};
         this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
 
         // reactive: false lets clicks fall through to the app below.
         this._buddy = new St.DrawingArea({reactive: false, visible: false});
@@ -178,6 +179,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._bubble.destroy();
         this._buddy = null;
         this._bubble = null;
+        this._interface = null;
         this._client = null;
     }
 
@@ -567,8 +569,7 @@ export default class LinuxBuddyExtension extends Extension {
         if (this._isPointing || this._client === null)
             return;
         const [x, y] = global.get_pointer();
-        const offset = FOLLOW_OFFSET * this._scale;
-        this._moveTip(x + offset, y + offset);
+        this._moveTip(x + FOLLOW_DISTANCE * this._interface.get_int('cursor-size') * this._scale, y);
     }
 
     _returnToPointer() {
