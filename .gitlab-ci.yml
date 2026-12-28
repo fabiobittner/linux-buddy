@@ -7,11 +7,17 @@ stages:
 - build
 - release
 
+# After `just update`, compare the versions of gitlint and glab below with `nix develop`.
 .nix:
   image: docker.io/nixos/nix:2.34.9
   needs: []
   variables:
     NIX_CONFIG: experimental-features = nix-command flakes
+
+# Has just, Git and uv, https://github.com/painless-software/debian-build
+.debian:
+  image: ghcr.io/painless-software/debian-build-django:trixie-slim
+  needs: []
 
 .rules:
   only:
@@ -43,6 +49,7 @@ stages:
     - src/**/*
     - tests/**/*
 
+# With Nix, so that the hooks use the same tools as before a commit.
 precommit:
   stage: codestyle
   extends: [.nix, .rules]
@@ -51,28 +58,34 @@ precommit:
 
 messages:
   stage: codestyle
-  extends: .nix
+  extends: .debian
   only:
   - merge_requests
   variables:
     GIT_DEPTH: 0
   script:
-  - nix develop .#lint --command gitlint --commits "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD"
+  - uvx gitlint@0.19.1 --commits "$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD"
 
 gitleaks:
   stage: safety
-  extends: [.nix, .rules]
+  image:
+    name: docker.io/zricethezav/gitleaks:v8.30.1
+    entrypoint: ['']
+  extends: .rules
+  needs: []
   variables:
     GIT_DEPTH: 0  # scan the whole history, not a shallow clone
   script:
-  - nix develop .#lint --command gitleaks git --platform gitlab --redact --verbose .
+  - gitleaks git --platform gitlab --redact --verbose .
 
 audit:
   stage: safety
-  extends: [.nix, .rules]
+  image: ghcr.io/painless-software/debian-build-rust:trixie-slim
+  extends: .rules
+  needs: []
   allow_failure: true
   script:
-  - nix develop .#lint --command just audit
+  - just audit
 
 # Always runs on main, because the coverage badge shows the result of the newest pipeline there, or
 # "unknown". The next merge stops it, which saves minutes. Clippy only runs in the merge request.
@@ -98,7 +111,7 @@ build:
   stage: build
   extends: .compile
   script:
-  - nix develop .#lint --command just build
+  - nix shell --inputs-from . nixpkgs#gnused nixpkgs#just --command just build
 
 # For systems without Nix. Debian's libraries are older than those of Ubuntu and Fedora, so that
 # the app runs there, too. Only for a version tag, because it compiles everything once more.
@@ -123,9 +136,15 @@ packages:
 
 release:
   stage: release
-  extends: [.nix, .tag]
+  extends: [.debian, .tag]
   needs: [packages]
   variables:
     GLAB_ENABLE_CI_AUTOLOGIN: 'true'
+    GLAB_URL: https://gitlab.com/gitlab-org/cli/-/releases/v1.131.0/downloads
+    GLAB_SHA256: e9e841f4bc62dfb0d6c30ada0aa70e22d9bb4879eba7571ef54998912cebe9ed
+  before_script:
+  - curl -fsSLo /tmp/glab.deb "$GLAB_URL/glab_1.131.0_linux_amd64.deb"
+  - echo "$GLAB_SHA256  /tmp/glab.deb" | sha256sum --check
+  - dpkg --install /tmp/glab.deb
   script:
-  - nix develop .#lint --command just release "$CI_COMMIT_TAG"
+  - just release "$CI_COMMIT_TAG"

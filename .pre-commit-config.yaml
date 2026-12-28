@@ -26,6 +26,15 @@ repos:
     language: system
     pass_filenames: false
     entry: gitleaks git --pre-commit --redact --staged --verbose
+  - id: gitleaks-image
+    name: Keep gitleaks image version in sync with development shell
+    language: system
+    files: ^(flake\.lock|\.gitlab-ci\.yml)$
+    pass_filenames: false
+    entry: >-
+      sh -c 'version=$(gitleaks version) && test -n "$version" || exit 1;
+      sed -i "s|zricethezav/gitleaks:[^ ]*|zricethezav/gitleaks:v$version|"
+      .gitlab-ci.yml'
   - id: markdownlint-cli2
     name: Check Markdown
     language: system
