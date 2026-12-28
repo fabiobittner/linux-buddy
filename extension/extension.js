@@ -14,7 +14,7 @@ import {Hold} from './hold.js';
 import {Indicator} from './indicator.js';
 import {insertText, stop as stopInserting} from './insert.js';
 import {allowInMenus, restore as restoreKeys} from './keys.js';
-import {drawRing, drawShape, getLook, setLook} from './look.js';
+import {drawShape, getLook, setLook} from './look.js';
 import {Subtitles} from './subtitles.js';
 import {Trail} from './trail.js';
 
@@ -82,16 +82,15 @@ const CLICK_CHECK_MS = 30;
 // A new window needs a moment to open and to show its content.
 const NEW_WINDOW_MS = 500;
 
-// Each phase differs in more than its colour, so it can be told apart without seeing colours. Phases
-// without a colour use the one that the user picked.
+// Without a colour, the arrow has the one that the user picked.
 const PHASES = {
-    idle: {color: null, ring: false, pulse: false},
-    listening: {color: [0.75, 0.11, 0.16], ring: true, pulse: false},
-    thinking: {color: null, ring: true, pulse: true},
-    speaking: {color: null, ring: true, pulse: false},
-    waiting: {color: null, ring: false, pulse: true},
-    dictating: {color: [0.10, 0.42, 0.20], ring: true, pulse: false},
-    writing: {color: null, ring: true, pulse: true},
+    idle: {},
+    listening: {color: [0.75, 0.11, 0.16]},
+    thinking: {pulse: true},
+    speaking: {},
+    waiting: {pulse: true},
+    dictating: {color: [0.10, 0.42, 0.20]},
+    writing: {pulse: true},
 };
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
@@ -528,11 +527,7 @@ export default class LinuxBuddyExtension extends Extension {
         const [surfaceWidth] = area.get_surface_size();
         const width = surfaceWidth / (1 + 2 * BUDDY_MARGIN);
         cr.translate(width * BUDDY_MARGIN, width * BUDDY_MARGIN);
-        const {color, ring} = PHASES[this._phase];
-        const rgb = color ?? getLook().rgb;
-        drawShape(cr, width, rgb);
-        if (ring)
-            drawRing(cr, width, rgb);
+        drawShape(cr, width, PHASES[this._phase].color ?? getLook().rgb);
         cr.$dispose();
     }
 

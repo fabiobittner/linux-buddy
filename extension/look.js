@@ -78,15 +78,6 @@ export function drawShape(cr, width, rgb) {
     cr.scale(width, width);
     SHAPES[current.shape](cr);
     cr.restore();
-    paint(cr, width, rgb);
-}
-
-export function drawRing(cr, width, rgb) {
-    cr.arc(width * 0.76, width * 0.76, width * 0.17, 0, 2 * Math.PI);
-    paint(cr, width, rgb);
-}
-
-function paint(cr, width, rgb) {
     cr.setSourceRGBA(...rgb, 1);
     cr.fillPreserve();
     // A white edge keeps the shape visible on a background of the same colour.
