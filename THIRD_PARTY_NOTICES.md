@@ -2,7 +2,7 @@
 
 ## Clicky
 
-The arrow's flight path and timing in `extension/extension.js` and `prototypes/gnome-probe/extension/extension.js` are adapted from `OverlayWindow.swift` in [farzaa/clicky](https://github.com/farzaa/clicky).
+The arrow's flight path and timing in `extension/extension.js` are adapted from `OverlayWindow.swift` in [farzaa/clicky](https://github.com/farzaa/clicky).
 
 ```text
 MIT License

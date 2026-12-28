@@ -1,7 +1,0 @@
-{
-  "uuid": "buddy-probe@linux-buddy",
-  "name": "Buddy Probe",
-  "description": "Prototype: draws a click-through buddy next to the pointer and lets a test program move it.",
-  "shell-version": ["48", "49", "50", "51"],
-  "version-name": "0.1"
-}

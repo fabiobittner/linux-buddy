@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Icon=preferences-desktop-accessibility
-Categories=Utility;
-Name=Buddy Probe
-Comment=Checks what this desktop allows an on-screen helper to do
-Exec=@EXEC@
