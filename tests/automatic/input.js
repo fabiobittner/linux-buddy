@@ -40,6 +40,26 @@ globalThis.test = {
             keyboard.notify_keyval(now(), value, isDown ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
     },
 
+    /** Clicks on an entry in the open menu of the top bar icon, or in the answer that is open there. */
+    chooseInMenu(text) {
+        const {menu, _recent: recent} = this.buddy()._indicator;
+        const answer = recent._getMenuItems().find(entry => entry.menu?.isOpen);
+        const entries = [...menu._getMenuItems(), ...answer?.menu._getMenuItems() ?? []];
+        const item = entries.find(entry => entry.label?.text === text);
+        const [x, y] = item.get_transformed_position();
+        this.click(x + item.width / 2, y + item.height / 2);
+    },
+
+    /** The last questions in the menu of the top bar icon. */
+    recent() {
+        return this.buddy()._recent;
+    },
+
+    /** Shows the answer of the newest question in the open menu. */
+    openRecent() {
+        this.buddy()._indicator._recent._getMenuItems().find(item => item.menu)?.menu.open(false);
+    },
+
     /** Scrolls down. */
     scroll(x, y, steps) {
         this.move(x, y);

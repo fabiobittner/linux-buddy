@@ -24,6 +24,7 @@ use crate::look::Look;
 use crate::{
     APP_ID,
     drawing::{Drawing, Surface},
+    history::Entry,
     page::{self, Page},
     screen::{Monitor, Screen, Target, Trace, split_by_monitor},
     session::Command,
@@ -32,7 +33,7 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 9;
+const OVERLAY_VERSION: u32 = 10;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
@@ -63,6 +64,7 @@ trait Overlay {
         is_always_visible: bool,
         has_icon: bool,
     ) -> zbus::Result<()>;
+    fn set_recent(&self, entries: &[(u64, String, String, bool)]) -> zbus::Result<()>;
     fn open_board(&self, title: &str) -> zbus::Result<()>;
     fn close_board(&self) -> zbus::Result<()>;
     fn caption(&self, text: &str) -> zbus::Result<()>;
@@ -79,7 +81,7 @@ trait Overlay {
     #[zbus(signal)]
     fn suggestion_chosen(&self, question: String) -> zbus::Result<()>;
     #[zbus(signal)]
-    fn menu_chosen(&self, choice: String) -> zbus::Result<()>;
+    fn menu_chosen(&self, choice: String, entry: u64) -> zbus::Result<()>;
     fn draw(
         &self,
         monitor: i32,
@@ -134,7 +136,11 @@ struct OverlayState {
 /// What the menu in the top bar offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuChoice {
-    Open,
+    Settings,
+    Usage,
+    About,
+    /// Show the picture of this answer again.
+    Picture(u64),
     Stop,
     ToggleArrow,
     Quit,
@@ -142,9 +148,12 @@ pub enum MenuChoice {
 
 impl MenuChoice {
     /// The names are those in indicator.js.
-    fn from_name(name: &str) -> Option<Self> {
+    fn from_name(name: &str, entry: u64) -> Option<Self> {
         match name {
-            "open" => Some(Self::Open),
+            "settings" => Some(Self::Settings),
+            "usage" => Some(Self::Usage),
+            "about" => Some(Self::About),
+            "picture" => Some(Self::Picture(entry)),
             "stop" => Some(Self::Stop),
             "arrow" => Some(Self::ToggleArrow),
             "quit" => Some(Self::Quit),
@@ -264,6 +273,17 @@ impl Gnome {
             .context("could not change the look of the arrow")
     }
 
+    /// Lists the last answers in the menu of the top bar, newest first.
+    pub async fn set_recent(&self, entries: &[&Entry]) -> Result<()> {
+        let entries: Vec<_> = entries
+            .iter()
+            .map(|entry| {
+                (entry.id, entry.question.clone(), entry.text(), !entry.picture().is_empty())
+            })
+            .collect();
+        self.overlay.set_recent(&entries).await.context("could not show the last questions")
+    }
+
     pub async fn ask_apps_to_share(&self) -> Result<()> {
         page::ask_apps_to_share(&self.connection)
             .await
@@ -292,7 +312,8 @@ impl Gnome {
         let mut chosen = self.overlay.receive_menu_chosen().await?;
         tokio::spawn(async move {
             while let Some(signal) = chosen.next().await {
-                match signal.args().ok().and_then(|args| MenuChoice::from_name(&args.choice)) {
+                let choice = signal.args().ok();
+                match choice.and_then(|args| MenuChoice::from_name(&args.choice, args.entry)) {
                     Some(choice) => on_choice(choice),
                     None => tracing::warn!("the menu sent something unknown"),
                 }
@@ -534,9 +555,12 @@ mod tests {
     #[test]
     fn knows_every_choice_of_the_menu() {
         let menu = include_str!("../../extension/indicator.js");
-        let choices = menu.split("onChoice('").skip(1).filter_map(|rest| rest.split('\'').next());
-        let known = choices.map(|name| MenuChoice::from_name(name).is_some()).collect::<Vec<_>>();
-        assert_eq!(known, [true; 4]);
-        assert_eq!(MenuChoice::from_name("explode"), None);
+        let mut known = Vec::new();
+        for call in ["onChoice('", "_addDialog('"] {
+            let choices = menu.split(call).skip(1).filter_map(|rest| rest.split('\'').next());
+            known.extend(choices.map(|name| MenuChoice::from_name(name, 1).is_some()));
+        }
+        assert_eq!(known, [true; 7]);
+        assert_eq!(MenuChoice::from_name("explode", 1), None);
     }
 }

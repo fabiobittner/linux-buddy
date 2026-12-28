@@ -222,10 +222,9 @@ class Test:
         self.check("App, extension and top bar icon", True)
         self.command()
         time.sleep(2)
-        self.desktop.picture("window-home")
+        self.desktop.picture("window-setup")
         # The window would lie on top of the made-up picture's place only by chance, so it goes.
-        self.desktop.evaluate("global.get_window_actors().forEach(a => a.meta_window.delete(global.get_current_time())); 1")
-        time.sleep(1)
+        self.close_windows()
 
     def test_question(self):
         recorder, recording = self.start_recording()
@@ -351,6 +350,17 @@ class Test:
         self.check("Labels on the board don't cover each other", not covered, ", ".join(covered))
         self.say(f"     {self.last_times()}")
         self.check_sync(entry["answer"], recording, recording_began)
+        self.show_board_again(drawn)
+
+    def show_board_again(self, drawn):
+        self.desktop.evaluate("test.buddy()._closeBoard(); 1")
+        self.open_menu()
+        self.desktop.evaluate("test.openRecent(); 1")
+        time.sleep(1)
+        self.desktop.evaluate("test.chooseInMenu('Show the picture again'); 1")
+        time.sleep(2)
+        state = self.desktop.state()
+        self.check("The menu shows the picture again", state["hasBoard"] and state["drawings"] == drawn)
 
     def check_sync(self, answer, recording, began):
         """Compares when words were really heard with when their drawings really appeared."""
@@ -516,19 +526,48 @@ class Test:
         self.desktop.picture("nothing-left")
 
     def test_window(self):
-        self.command()
-        time.sleep(2)
-        frame = self.desktop.evaluate(
-            "const w = global.get_window_actors().map(a => a.meta_window).find(w => w.get_wm_class()?.includes('linuxbuddy')).get_frame_rect(); ({x: w.x, y: w.y, width: w.width})")
-        for page, place in (("history", 0.397), ("usage", 0.613), ("settings", 0.813)):
-            self.desktop.evaluate(f"test.click({frame['x'] + frame['width'] * place}, {frame['y'] + 23}); 1")
-            time.sleep(1.5)
-            self.desktop.picture(f"window-{page}")
-        # Far down, where the version is.
-        self.desktop.evaluate(f"test.scroll({frame['x'] + frame['width'] / 2}, {frame['y'] + 300}, 60); 1")
-        time.sleep(2)
-        self.desktop.picture("window-about")
+        self.open_menu()
+        self.desktop.picture("menu")
+        recent = self.desktop.evaluate("test.recent()")
+        self.check("Last questions in the menu", [entry["question"] for entry in recent]
+                   == [entry["question"] for entry in self.history()[:-4:-1]], f"{len(recent)} questions")
+        self.desktop.evaluate("test.openRecent(); 1")
+        time.sleep(1)
+        self.desktop.picture("menu-answer")
+        for entry in ("Usage", "Settings", "About Linux Buddy"):
+            self.open_menu()
+            self.desktop.evaluate(f"test.chooseInMenu({json.dumps(entry)}); 1")
+            time.sleep(2)
+            self.desktop.picture(f"window-{entry.split()[0].lower()}")
+            title = self.front_window()
+            # GNOME translates the title of the about dialog.
+            is_about = title not in (None, "Linux Buddy Settings")
+            self.check(f"{entry} in the menu", title and is_about == entry.startswith("About"), title or "no window")
+            self.close_windows()
         self.check("History", len(self.history()) >= 8, f"{len(self.history())} answers")
+
+    def test_deleting(self):
+        self.command("settings")
+        time.sleep(2)
+        for keys in ([0xffe9, 0x64], [0xff0d]):  # Alt and D, then Enter for the question whether it is meant
+            self.desktop.evaluate(f"test.keys({keys}, true); test.keys({keys[::-1]}, false); 1")
+            time.sleep(1)
+            self.desktop.picture(f"deleting-{len(keys)}")
+        self.check("Delete All", not self.history() and not self.desktop.evaluate("test.recent()"))
+        self.close_windows()
+
+    def open_menu(self):
+        self.desktop.evaluate("test.buddy()._indicator.menu.open(); 1")
+        time.sleep(1)
+
+    def front_window(self):
+        """The title of the window in front, if it belongs to Linux Buddy."""
+        return self.desktop.evaluate(
+            "const w = global.display.focus_window; w?.get_wm_class()?.includes('linuxbuddy') ? w.title : null")
+
+    def close_windows(self):
+        self.desktop.evaluate("global.get_window_actors().forEach(a => a.meta_window.delete(global.get_current_time())); 1")
+        time.sleep(1)
 
     def cost(self):
         answers = {"input": 0, "stored": 0, "recalled": 0, "output": 0, "answers": 0}
@@ -566,6 +605,7 @@ class Test:
         self.step("Voice", self.test_flow)
         self.step("Hiding", self.test_hiding)
         self.step("Window", self.test_window)
+        self.step("Deleting", self.test_deleting)
         self.cost()
 
 

@@ -4,7 +4,7 @@ What [HeyClicky](https://www.heyclicky.com/changelog) had on 27 December 2026 an
 
 ## Like HeyClicky
 
-- **Typed chat** in the window. Today: `linux-buddy ask "…"` in a terminal.
+- **Typed chat.** Today: `linux-buddy ask "…"` in a terminal.
 - **Whole documents:** files that are not open, and pictures further down a page. Today: only the text of the open page.
 - **Memory** about you. Today: only how you like your answers.
 - **Dictation:** a personal dictionary, and tidying up the text with Claude (off by default, because it costs credit)

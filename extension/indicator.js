@@ -2,6 +2,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -14,6 +15,8 @@ const APP = 'org.linuxbuddy.App.desktop';
 const MICROPHONE_CLASS = 'privacy-indicator';
 // By volume, in the same steps as GNOME.
 const MICROPHONE_LEVELS = ['muted', 'low', 'medium', 'high'];
+// Of a question and its answer in the menu.
+const RECENT_WIDTH = '20em';
 const POP_SCALE = 1.5;
 const POP_MS = 150;
 const SETTLE_MS = 900;
@@ -56,23 +59,54 @@ export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends
             'default-source-changed', () => this._followMicrophone(), this);
         this._followMicrophone();
 
+        this._onChoice = onChoice;
         this._status = new PopupMenu.PopupMenuItem('', {reactive: false});
         this.menu.addMenuItem(this._status);
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this.menu.addAction('Open Linux Buddy', () => {
-            // GNOME lets a window come to the front only if the Shell itself starts the app.
-            const app = Shell.AppSystem.get_default().lookup_app(APP);
-            if (app)
-                app.activate();
-            else
-                onChoice('open');
-        });
         this._stop = this.menu.addAction('Stop', () => onChoice('stop'));
+        this._recent = new PopupMenu.PopupMenuSection();
+        this.menu.addMenuItem(this._recent);
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._arrow = new PopupMenu.PopupSwitchMenuItem('Always show the arrow', false);
         this._arrow.connect('toggled', () => onChoice('arrow'));
         this.menu.addMenuItem(this._arrow);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        this._addDialog('settings', 'Settings');
+        this._addDialog('usage', 'Usage');
+        this._addDialog('about', 'About Linux Buddy');
         this.menu.addAction('Quit', () => onChoice('quit'));
+    }
+
+    /** `choice` is also the name of the action in the desktop file. */
+    _addDialog(choice, title) {
+        this.menu.addAction(title, () => {
+            // GNOME lets a window come to the front only if the Shell itself starts the app.
+            const app = Shell.AppSystem.get_default().lookup_app(APP);
+            if (app?.app_info.list_actions().includes(choice))
+                app.launch_action(choice, 0, -1);
+            else
+                this._onChoice(choice);
+        });
+    }
+
+    /** Lists the last questions. Each one opens to show its answer. */
+    showRecent(entries) {
+        this._recent.removeAll();
+        if (entries.length > 0)
+            this._recent.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Last questions'));
+        for (const {id, question, answer, hasPicture} of entries) {
+            const item = new PopupMenu.PopupSubMenuMenuItem(question);
+            item.label.style = `max-width: ${RECENT_WIDTH};`;
+            item.label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            const text = new PopupMenu.PopupMenuItem(answer, {reactive: false, can_focus: true});
+            // As readable as the rest, although it can't be clicked.
+            text.remove_style_pseudo_class('insensitive');
+            text.label.style = `width: ${RECENT_WIDTH};`;
+            text.label.clutter_text.set({line_wrap: true, ellipsize: Pango.EllipsizeMode.NONE});
+            item.menu.addMenuItem(text);
+            if (hasPicture)
+                item.menu.addAction('Show the picture again', () => this._onChoice('picture', id));
+            this._recent.addMenuItem(item);
+        }
     }
 
     showPhase(phase) {

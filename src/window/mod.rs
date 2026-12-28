@@ -1,7 +1,6 @@
-//! The window: the conversation with the remaining setup, the history, the usage, and the settings.
+//! The settings, with the setup and the usage, and the about dialog.
 
 mod checks;
-mod history;
 mod test;
 
 use std::{cell::Cell, rc::Rc};
@@ -10,15 +9,12 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use tokio::sync::mpsc;
 
-use self::{checks::ChecksPart, history::HistoryPage, test::TestWindow};
+use self::{checks::ChecksPart, test::TestWindow};
 use crate::{
     APP_ID,
     backend::{Change, LANGUAGES, Request, Status, Update},
     config::SpeechMode,
-    desktop::{
-        Phase,
-        gnome::{Keys, MenuChoice},
-    },
+    desktop::gnome::{Keys, MenuChoice},
     look::{CursorShape, Look},
     secrets::Service,
     session::{Command, Event},
@@ -41,42 +37,28 @@ const SIZES: [(f64, &str); 5] =
     [(0.75, "Small"), (1.0, "Normal"), (1.5, "Large"), (2.0, "Very large"), (3.0, "Huge")];
 /// The highest monthly limit in dollars that can be set in the window.
 const MAX_LIMIT: f64 = 1_000.0;
+const WEBSITE: &str = "https://gitlab.com/fabio-totti-05/linux-buddy";
 const BILLING: &str = "https://platform.claude.com/spending/billing";
 
 pub struct Window {
     window: adw::ApplicationWindow,
+    pages: adw::ViewStack,
+    /// The last problem, above everything else.
+    problem: gtk::Label,
     requests: mpsc::Sender<Request>,
-    conversation: Conversation,
     setup: Setup,
-    keys: [gtk::Box; 4],
-    history: HistoryPage,
+    keys: [gtk::Box; 2],
     usage: UsagePage,
     settings: Rc<Settings>,
     checks: ChecksPart,
     test: Rc<TestWindow>,
     claude_key: adw::PreferencesGroup,
-    is_ready: Cell<bool>,
-}
-
-struct Conversation {
-    picture: gtk::Image,
-    hint: gtk::Label,
-    /// The last question with its answer.
-    card: gtk::Box,
-    phase: gtk::Label,
-    stop: gtk::Button,
-    question: gtk::Label,
-    answer: gtk::Label,
-    problem: gtk::Label,
-    suggestions: gtk::Box,
 }
 
 /// The steps before the first question. Each one disappears once it is done.
 struct Setup {
     area: gtk::Box,
     steps: adw::PreferencesGroup,
-    /// Shown instead, once everything is done.
-    keys: adw::PreferencesGroup,
     models: Step,
     download: gtk::ProgressBar,
     claude: adw::PreferencesGroup,
@@ -243,99 +225,8 @@ fn scrolled(sections: &[&gtk::Widget]) -> gtk::ScrolledWindow {
     gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).build()
 }
 
-impl Conversation {
-    fn new(requests: &mpsc::Sender<Request>) -> Self {
-        let picture =
-            gtk::Image::builder().icon_name(APP_ID).pixel_size(96).height_request(96).build();
-        let centered = |label: &gtk::Label| {
-            label.set_xalign(0.5);
-            label.set_justify(gtk::Justification::Center);
-        };
-        let phase = text_label("Starting…");
-        phase.add_css_class("title-1");
-        centered(&phase);
-        let hint = text_label("");
-        hint.add_css_class("hint");
-        centered(&hint);
-        let question = text_label("");
-        question.add_css_class("heading");
-        let answer = text_label("");
-        answer.set_selectable(true);
-        let problem = alert_label();
-        problem.add_css_class("error");
-        for label in [&question, &answer, &problem] {
-            label.set_visible(false);
-        }
-        let stop = gtk::Button::with_mnemonic("_Stop");
-        stop.add_css_class("pill");
-        stop.set_halign(gtk::Align::Center);
-        stop.set_visible(false);
-        on_click(&stop, requests, || Request::Conversation(Command::Cancel));
-        let suggestions = vertical(SPACING / 2);
-        suggestions.set_visible(false);
-        let card = vertical(SPACING);
-        card.add_css_class("card");
-        card.add_css_class("answer");
-        card.append(&question);
-        card.append(&answer);
-        card.append(&suggestions);
-        card.set_visible(false);
-        Self { picture, hint, card, phase, stop, question, answer, problem, suggestions }
-    }
-
-    fn widget(&self) -> gtk::Box {
-        let state = vertical(SPACING / 2);
-        state.append(&self.picture);
-        state.append(&self.phase);
-        state.append(&self.hint);
-        let area = vertical(SPACING * 2);
-        area.append(&state);
-        area.append(&self.stop);
-        area.append(&self.problem);
-        area.append(&self.card);
-        area
-    }
-
-    fn clear(&self) {
-        self.problem.set_visible(false);
-        self.card.set_visible(false);
-    }
-
-    fn hear(&self, question: &str) {
-        self.problem.set_visible(false);
-        self.question.set_text(question);
-        self.question.set_visible(true);
-        self.card.set_visible(true);
-        self.answer.set_text("");
-    }
-
-    fn say(&self, sentence: &str) {
-        let text = format!("{} {sentence}", self.answer.text());
-        self.answer.set_text(text.trim());
-        self.answer.set_visible(true);
-        self.card.set_visible(true);
-    }
-
-    fn suggest(&self, requests: &mpsc::Sender<Request>, questions: Vec<String>) {
-        while let Some(old) = self.suggestions.first_child() {
-            self.suggestions.remove(&old);
-        }
-        self.suggestions.set_visible(!questions.is_empty());
-        for question in questions {
-            let button = gtk::Button::with_label(&question);
-            button.set_halign(gtk::Align::Start);
-            button.add_css_class("pill-small");
-            let requests = requests.clone();
-            button.connect_clicked(move |_| {
-                send_command(&requests, Command::Ask(question.clone()));
-            });
-            self.suggestions.append(&button);
-        }
-    }
-}
-
 impl Setup {
-    fn new(requests: &mpsc::Sender<Request>, talk: &gtk::Box, dictate: &gtk::Box) -> Self {
+    fn new(requests: &mpsc::Sender<Request>) -> Self {
         let models = Step::new(
             "Offline speech",
             "Needs a one-time download of 620 MB. After that, your voice stays on this computer.",
@@ -361,22 +252,15 @@ impl Setup {
         download.set_visible(false);
 
         let area = vertical(SPACING * 2);
-        let steps = group("", &[]);
+        let steps = group("Almost There", &[]);
+        steps.set_description(Some("Please finish these steps."));
         for step in [&models, &screenshots, &shortcut] {
             steps.add(&step.row);
         }
         area.append(&steps);
         area.append(&download);
         area.append(&claude);
-        let keys = group(
-            "",
-            &[
-                fact("Ask about anything on your screen", talk),
-                fact("Write into the app you are using", dictate),
-            ],
-        );
-        keys.set_visible(false);
-        Self { area, steps, keys, models, download, claude, screenshots, shortcut }
+        Self { area, steps, models, download, claude, screenshots, shortcut }
     }
 
     fn refresh(&self) {
@@ -390,11 +274,6 @@ impl Setup {
         self.area.set_visible(has_open_step);
         let rows = [&self.models.row, &self.screenshots.row, &self.shortcut.row];
         self.steps.set_visible(rows.iter().any(|row| row.get_visible()));
-        self.keys.set_visible(!has_open_step);
-    }
-
-    fn is_done(&self) -> bool {
-        !self.area.get_visible()
     }
 }
 
@@ -641,8 +520,8 @@ impl Settings {
 
     fn widget(
         &self,
-        talk: &gtk::Box,
-        dictate: &gtk::Box,
+        top: &[&gtk::Widget],
+        [talk, dictate]: &[gtk::Box; 2],
         key: &adw::PreferencesGroup,
         checks: &adw::PreferencesGroup,
     ) -> gtk::ScrolledWindow {
@@ -724,14 +603,10 @@ impl Settings {
              right away.",
         ));
 
-        let version = gtk::Label::builder()
-            .label(env!("CARGO_PKG_VERSION"))
-            .css_classes(["dim-label"])
-            .selectable(true)
-            .build();
-        let about = group("About", &[fact("Linux Buddy version", &version)]);
-
-        scrolled(&[
+        let clear = self.clear_history();
+        privacy.add(&clear);
+        let mut sections = top.to_vec();
+        sections.extend::<[&gtk::Widget; 7]>([
             answers.upcast_ref(),
             speech.upcast_ref(),
             look.upcast_ref(),
@@ -739,8 +614,27 @@ impl Settings {
             privacy.upcast_ref(),
             key.upcast_ref(),
             checks.upcast_ref(),
-            about.upcast_ref(),
-        ])
+        ]);
+        scrolled(&sections)
+    }
+
+    /// Asks again, because deleted answers cannot be brought back.
+    fn clear_history(&self) -> adw::ActionRow {
+        let confirm = gtk::Button::with_label("Delete everything for good");
+        confirm.add_css_class("destructive-action");
+        on_click(&confirm, &self.requests, || Request::ClearHistory);
+        let popover = gtk::Popover::builder().child(&confirm).build();
+        let shown = popover.clone();
+        confirm.connect_clicked(move |_| shown.popdown());
+        let button = gtk::MenuButton::builder()
+            .label("_Delete All…")
+            .use_underline(true)
+            .css_classes(["flat"])
+            .popover(&popover)
+            .build();
+        let row = fact("Past questions", &button);
+        row.set_subtitle("The last three are in the menu of the top bar icon");
+        row
     }
 
     fn show_style(&self, style: &str) {
@@ -805,7 +699,7 @@ fn hex(color: &gdk::RGBA) -> String {
 impl Window {
     pub fn new(app: &adw::Application, requests: mpsc::Sender<Request>) -> Rc<Self> {
         load_style();
-        let keys = [(); 4].map(|()| {
+        let keys = [(); 2].map(|()| {
             let keys = gtk::Box::new(gtk::Orientation::Horizontal, 4);
             show_keys(&keys, "Not set up yet");
             keys
@@ -817,7 +711,7 @@ impl Window {
         );
         let window = adw::ApplicationWindow::builder()
             .application(app)
-            .title("Linux Buddy")
+            .title("Linux Buddy Settings")
             .default_width(600)
             .default_height(720)
             .hide_on_close(true)
@@ -825,68 +719,78 @@ impl Window {
         let this = Rc::new(Self {
             test: TestWindow::new(&window, &requests),
             window,
-            conversation: Conversation::new(&requests),
-            setup: Setup::new(&requests, &keys[0], &keys[1]),
-            history: HistoryPage::new(requests.clone()),
+            pages: adw::ViewStack::new(),
+            problem: alert_label(),
+            setup: Setup::new(&requests),
             usage: UsagePage::new(),
             settings: Settings::new(requests.clone()),
             checks: ChecksPart::new(&requests, &claude_key),
             claude_key,
             keys,
             requests,
-            is_ready: Cell::new(false),
         });
         this.build();
         this
     }
 
-    pub fn present(&self) {
+    pub fn present_settings(&self) {
+        self.present("settings");
+    }
+
+    pub fn present_usage(&self) {
         // The day may have changed since the last answer.
         submit(&self.requests, Request::ShowUsage);
+        self.present("usage");
+    }
+
+    pub fn present_about(&self) {
+        let about = adw::AboutDialog::builder()
+            .application_name("Linux Buddy")
+            .application_icon(APP_ID)
+            .version(env!("CARGO_PKG_VERSION"))
+            .comments(env!("CARGO_PKG_DESCRIPTION"))
+            .website(WEBSITE)
+            .issue_url(format!("{WEBSITE}/-/issues"))
+            .copyright("© 2026 Fabio Bittner")
+            .license_type(gtk::License::Gpl30)
+            .build();
+        about.add_acknowledgement_section(
+            Some("Inspired by"),
+            &["Clicky by Farza https://github.com/farzaa/clicky"],
+        );
+        // Without a parent, it gets a window of its own.
+        about.present(None::<&gtk::Widget>);
+    }
+
+    fn present(&self, page: &str) {
+        self.pages.set_visible_child_name(page);
         self.window.present();
     }
 
     fn build(&self) {
         let test = Rc::clone(&self.test);
         self.checks.test.connect_clicked(move |_| test.present());
-        let home = scrolled(&[
-            self.conversation.widget().upcast_ref(),
-            self.setup.area.upcast_ref(),
-            self.setup.keys.upcast_ref(),
-        ]);
+        self.problem.add_css_class("error");
+        self.problem.set_visible(false);
         let settings = self.settings.widget(
-            &self.keys[2],
-            &self.keys[3],
+            &[self.problem.upcast_ref(), self.setup.area.upcast_ref()],
+            &self.keys,
             &self.claude_key,
             &self.checks.widget(),
         );
         let usage = self.usage.widget(&self.settings.limit);
-        let pages = adw::ViewStack::new();
-        for (page, name, icon) in [
-            (&home, "Home", "user-home-symbolic"),
-            (&self.history.widget(), "History", "document-open-recent-symbolic"),
-            (&usage, "Usage", "power-profile-performance-symbolic"),
-            (&settings, "Settings", "emblem-system-symbolic"),
+        for (page, name, title, icon) in [
+            (&settings, "settings", "Settings", "emblem-system-symbolic"),
+            (&usage, "usage", "Usage", "power-profile-performance-symbolic"),
         ] {
-            pages.add_titled_with_icon(page, Some(name), name, icon);
+            self.pages.add_titled_with_icon(page, Some(name), title, icon);
         }
         let switcher = adw::ViewSwitcher::builder()
-            .stack(&pages)
+            .stack(&self.pages)
             .policy(adw::ViewSwitcherPolicy::Wide)
             .build();
-        let bar = adw::HeaderBar::builder().title_widget(&switcher).build();
-        // GTK selects the whole answer when its page gets the focus.
-        let answer = self.conversation.answer.downgrade();
-        pages.connect_visible_child_notify(move |_| {
-            let answer = answer.clone();
-            glib::idle_add_local_once(move || {
-                if let Some(answer) = answer.upgrade() {
-                    answer.select_region(0, 0);
-                }
-            });
-        });
-        let view = adw::ToolbarView::builder().content(&pages).build();
-        view.add_top_bar(&bar);
+        let view = adw::ToolbarView::builder().content(&self.pages).build();
+        view.add_top_bar(&adw::HeaderBar::builder().title_widget(&switcher).build());
         self.window.set_content(Some(&view));
     }
 
@@ -900,14 +804,13 @@ impl Window {
             }
             Update::ScreenshotsAllowed => {
                 self.setup.screenshots.row.set_visible(false);
-                self.refresh_setup();
+                self.setup.refresh();
             }
             Update::Shortcuts(keys) => self.show_keys(&keys),
             Update::Usage(summary) => {
                 self.usage.set_limit(self.settings.limit());
                 self.usage.show(&summary);
             }
-            Update::History(entries) => self.history.show(&entries),
             Update::Checked(check, problem) => self.checks.show(check, problem.as_deref()),
             Update::Test(update) => self.test.update(update),
             Update::AnswerStyle(style) => self.settings.show_style(&style),
@@ -924,7 +827,10 @@ impl Window {
 
     fn obey(&self, choice: MenuChoice) {
         match choice {
-            MenuChoice::Open => self.present(),
+            MenuChoice::Settings => self.present_settings(),
+            MenuChoice::Usage => self.present_usage(),
+            MenuChoice::About => self.present_about(),
+            MenuChoice::Picture(id) => submit(&self.requests, Request::ShowPicture(id)),
             MenuChoice::Stop => send_command(&self.requests, Command::Cancel),
             MenuChoice::ToggleArrow => {
                 let list = &self.settings.visibility;
@@ -939,103 +845,45 @@ impl Window {
     }
 
     fn show_keys(&self, keys: &Keys) {
-        for (label, key) in self.keys.iter().zip([&keys.talk, &keys.dictate].into_iter().cycle()) {
+        for (label, key) in self.keys.iter().zip([&keys.talk, &keys.dictate]) {
             show_keys(label, if key.is_empty() { "None" } else { key });
         }
         self.setup.shortcut.row.set_visible(false);
-        self.refresh_setup();
+        self.setup.refresh();
     }
 
     fn show_status(&self, status: &Status) {
         self.settings.show(status);
         self.usage.set_limit(status.config.monthly_limit);
-        self.conversation.problem.set_visible(false);
+        self.problem.set_visible(false);
         let needs_models = status.config.speech == SpeechMode::Offline && !status.has_models;
         self.setup.models.row.set_visible(needs_models);
         if status.has_models {
             self.setup.download.set_visible(false);
         }
         self.setup.claude.set_visible(!status.has_claude_key);
-        self.is_ready.set(status.is_ready);
-        self.refresh_setup();
-    }
-
-    fn refresh_setup(&self) {
         self.setup.refresh();
-        // The stop button is there while Linux Buddy is busy.
-        if !self.conversation.stop.get_visible() {
-            self.show_resting();
-        }
-    }
-
-    fn show_resting(&self) {
-        let is_ready = self.is_ready.get() && self.setup.is_done();
-        self.conversation.picture.set_icon_name(Some(APP_ID));
-        self.conversation.picture.set_pixel_size(96);
-        self.conversation.picture.remove_css_class("accent");
-        self.conversation.phase.set_text(if is_ready { "Ready" } else { "Almost There" });
-        self.conversation.hint.set_text(if is_ready {
-            "Hold a key, speak, and let go."
-        } else {
-            "Please finish these steps."
-        });
     }
 
     fn show_event(&self, event: Event) {
         match event {
-            Event::Phase(phase) => self.show_phase(phase),
-            Event::Heard(question) => self.conversation.hear(&question),
-            Event::Said(sentence) => self.conversation.say(&sentence),
-            Event::Suggestions(questions) => self.conversation.suggest(&self.requests, questions),
+            Event::Heard(_) => self.problem.set_visible(false),
             Event::Problem(problem) => self.show_problem(&problem),
             Event::Style(style) => {
                 submit(&self.requests, Request::Change(Change::AnswerStyle(style)));
             }
-            // The backend keeps these.
-            Event::Answered(_) | Event::Timed(_) => (),
+            // The extension shows these, and the backend keeps them.
+            Event::Phase(_)
+            | Event::Said(_)
+            | Event::Suggestions(_)
+            | Event::Answered(_)
+            | Event::Timed(_) => (),
         }
-    }
-
-    fn show_phase(&self, phase: Phase) {
-        if matches!(phase, Phase::Listening | Phase::Thinking | Phase::Dictating | Phase::Writing) {
-            self.conversation.suggest(&self.requests, Vec::new());
-        }
-        if matches!(phase, Phase::Listening | Phase::Dictating) {
-            self.conversation.clear();
-        }
-        self.conversation.stop.set_visible(phase != Phase::Idle);
-        let (icon, text, hint) = match phase {
-            Phase::Idle => {
-                self.show_resting();
-                return;
-            }
-            Phase::Listening => {
-                ("audio-input-microphone-symbolic", "Listening", "Let go when you are done.")
-            }
-            Phase::Thinking => {
-                ("content-loading-symbolic", "Thinking", "Claude looks at your screen.")
-            }
-            Phase::Speaking => ("audio-volume-high-symbolic", "Speaking", "Tap your key to stop."),
-            Phase::Waiting => {
-                ("input-mouse-symbolic", "Your Turn", "Click where the arrow points.")
-            }
-            Phase::Dictating => {
-                ("audio-input-microphone-symbolic", "Dictating", "Let go when you are done.")
-            }
-            Phase::Writing => {
-                ("document-edit-symbolic", "Writing", "The text appears in a moment.")
-            }
-        };
-        self.conversation.picture.set_icon_name(Some(icon));
-        self.conversation.picture.set_pixel_size(64);
-        self.conversation.picture.add_css_class("accent");
-        self.conversation.phase.set_text(text);
-        self.conversation.hint.set_text(hint);
     }
 
     fn show_problem(&self, problem: &str) {
-        self.conversation.problem.set_text(problem);
-        self.conversation.problem.set_visible(true);
+        self.problem.set_text(problem);
+        self.problem.set_visible(true);
         // Most questions are asked from another app, where this window can't be seen.
         if !self.window.is_active() {
             self.notify("There is a problem", problem);
@@ -1060,9 +908,6 @@ const STYLE: &str = "
         background: alpha(currentColor, 0.08);
         box-shadow: inset 0 -2px alpha(currentColor, 0.14);
     }
-    .answer { padding: 18px; }
-    .hint { font-size: 1.1em; }
-    .pill-small { border-radius: 99px; padding: 6px 14px; }
 ";
 
 fn load_style() {

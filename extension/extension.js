@@ -39,6 +39,7 @@ const INTERFACE = `
       <arg type="b" direction="in" name="isAlwaysVisible"/>
       <arg type="b" direction="in" name="hasIcon"/>
     </method>
+    <method name="SetRecent"><arg type="a(tssb)" direction="in" name="entries"/></method>
     <method name="OpenBoard"><arg type="s" direction="in" name="title"/></method>
     <method name="CloseBoard"/>
     <method name="Caption"><arg type="s" direction="in" name="text"/></method>
@@ -50,7 +51,10 @@ const INTERFACE = `
     <method name="IsHeld"><arg type="b" direction="out" name="held"/></method>
     <signal name="KeysReleased"/>
     <signal name="TargetClicked"/>
-    <signal name="MenuChosen"><arg type="s" name="choice"/></signal>
+    <signal name="MenuChosen">
+      <arg type="s" name="choice"/>
+      <arg type="t" name="entry"/>
+    </signal>
     <signal name="SuggestionChosen"><arg type="s" name="question"/></signal>
     <method name="Draw">
       <arg type="i" direction="in" name="monitor"/>
@@ -95,7 +99,7 @@ const PHASES = {
 };
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 9;
+const VERSION = 10;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -105,6 +109,7 @@ export default class LinuxBuddyExtension extends Extension {
     enable() {
         this._client = null;
         this._indicator = null;
+        this._recent = [];
         this._phase = 'idle';
         this._isPointing = false;
         this._tip = {x: 0, y: 0};
@@ -196,6 +201,7 @@ export default class LinuxBuddyExtension extends Extension {
 
     _clientVanished() {
         this._client = null;
+        this._recent = [];
         this._removeIndicator();
         this._stopWatching();
         this._closeBoard();
@@ -279,6 +285,14 @@ export default class LinuxBuddyExtension extends Extension {
             // Shows the new look for a moment, even if the arrow hides itself.
             this._showBuddy();
             this._hideLater();
+        });
+    }
+
+    // The last questions with their answers, newest first.
+    SetRecentAsync([entries], invocation) {
+        this._answer(invocation, () => {
+            this._recent = entries.map(([id, question, answer, hasPicture]) => ({id, question, answer, hasPicture}));
+            this._indicator?.showRecent(this._recent);
         });
     }
 
@@ -458,7 +472,8 @@ export default class LinuxBuddyExtension extends Extension {
         }
         if (!this._indicator) {
             this._indicator = new Indicator(this.path,
-                choice => this._emit('MenuChosen', new GLib.Variant('(s)', [choice])));
+                (choice, entry = 0) => this._emit('MenuChosen', new GLib.Variant('(st)', [choice, entry])));
+            this._indicator.showRecent(this._recent);
             Main.panel.addToStatusArea(this.uuid, this._indicator);
         }
         this._indicator.showPhase(this._phase);

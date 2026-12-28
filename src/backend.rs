@@ -19,7 +19,7 @@ use crate::{
         gnome::{Gnome, Keys, MenuChoice, Shortcuts},
     },
     drawing::Cue,
-    history::{Entry, History, history_file, now},
+    history::{History, history_file, now},
     look::Look,
     secrets::{self, Service},
     selftest::{self, Bench, ClaudeBench},
@@ -45,6 +45,8 @@ pub const LANGUAGES: [(&str, &str); 8] = [
     ("nl", "Dutch"),
     ("pl", "Polish"),
 ];
+/// How many questions the menu in the top bar lists.
+const RECENT: usize = 3;
 const VOICE_SAMPLE: &str = "Hello, this is how I sound now.";
 
 /// What the window asks for.
@@ -58,7 +60,6 @@ pub enum Request {
     StartAtLogin(bool),
     ShowUsage,
     ShowPicture(u64),
-    DeleteEntry(u64),
     ClearHistory,
     RunChecks,
     OpenSoundSettings,
@@ -110,8 +111,6 @@ pub enum Update {
     ScreenshotsAllowed,
     Shortcuts(Keys),
     Usage(Summary),
-    /// The oldest entry comes first.
-    History(Vec<Entry>),
     /// `None` means that it works.
     Checked(Check, Option<String>),
     /// Something to know that is not a problem yet.
@@ -131,7 +130,6 @@ pub struct Status {
     pub starts_at_login: bool,
     pub has_models: bool,
     pub has_claude_key: bool,
-    pub is_ready: bool,
 }
 
 /// Answers of which the durations are kept, for the test report.
@@ -287,10 +285,10 @@ impl Backend {
         };
         backend.style.set(&backend.config.answer_style);
         backend.show_usage().await;
-        backend.show_history().await;
         if let Err(error) = backend.gnome.start_overlay().await {
             report(&backend.updates, Update::Problem(format!("{error:#}"))).await;
         }
+        backend.show_history().await;
         if let Err(error) = backend.gnome.set_look(&backend.config.look).await {
             tracing::warn!("{error:#}");
         }
@@ -379,11 +377,6 @@ impl Backend {
                 Ok(())
             }
             Request::ShowPicture(id) => self.show_picture(id).await,
-            Request::DeleteEntry(id) => {
-                self.history.delete(id)?;
-                self.show_history().await;
-                Ok(())
-            }
             Request::ClearHistory => {
                 self.history.clear()?;
                 self.session
@@ -454,7 +447,10 @@ impl Backend {
     }
 
     async fn show_history(&self) {
-        report(&self.updates, Update::History(self.history.entries().to_vec())).await;
+        let newest: Vec<_> = self.history.entries().iter().rev().take(RECENT).collect();
+        if let Err(error) = self.gnome.set_recent(&newest).await {
+            tracing::warn!("{error:#}");
+        }
     }
 
     async fn show_picture(&self, id: u64) -> Result<()> {
@@ -594,14 +590,13 @@ impl Backend {
         let has_models =
             models::RECOGNITION.is_installed(&data) && models::VOICE.is_installed(&data);
         let claude_key = secrets::load(Service::Claude).await;
-        let mut status = Status {
+        let status = Status {
             config: self.config.clone(),
             starts_at_login: autostart_file().exists(),
             has_models,
             has_claude_key: matches!(claude_key, Ok(Some(_))),
-            is_ready: false,
         };
-        report(&self.updates, Update::Status(status.clone())).await;
+        report(&self.updates, Update::Status(status)).await;
         let Some(key) = claude_key? else {
             return Ok(());
         };
@@ -634,8 +629,6 @@ impl Backend {
         let parts = Arc::new(parts);
         self.parts = Some(Arc::clone(&parts));
         self.session.send(Command::Use(parts)).await.ok().context("no conversation")?;
-        status.is_ready = true;
-        report(&self.updates, Update::Status(status)).await;
         self.set_up_shortcut().await
     }
 

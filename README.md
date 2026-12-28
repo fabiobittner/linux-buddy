@@ -16,7 +16,7 @@ With flakes, import `linux-buddy.nixosModules.default`. Don't let the input foll
 
 ## Set up
 
-Open "Linux Buddy" and follow the steps in the window. You need a [Claude API key](https://platform.claude.com), which is stored in your keyring, and 620 MB for the speech models.
+Open "Linux Buddy" and follow the steps at the top of the settings. You need a [Claude API key](https://platform.claude.com), which is stored in your keyring, and 620 MB for the speech models.
 
 ## Use
 
@@ -28,7 +28,7 @@ Open "Linux Buddy" and follow the steps in the window. You need a [Claude API ke
 - **Drawings:** Linux Buddy marks things on your screen, or explains how something works on a picture board.
 - **Your style:** say "shorter answers from now on", and it stays that way.
 
-The window has the history, the usage with a monthly limit, all common settings, and a test of every feature. Closing it doesn't quit the app. The menu of the icon in the top bar does. While the microphone is on, that icon is orange, and the arrow is red for a question and green for a dictation.
+The menu of the icon in the top bar has your last three questions with their answers, the settings with a test of every feature, the usage with a monthly limit, and Quit. Closing the settings doesn't quit the app. While the microphone is on, that icon is orange, and the arrow is red for a question and green for a dictation.
 
 `linux-buddy --help` lists the commands, for example to ask in writing or to use keys that your desktop manages.
 

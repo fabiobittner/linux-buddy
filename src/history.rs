@@ -100,11 +100,6 @@ impl History {
         self.save()
     }
 
-    pub fn delete(&mut self, id: u64) -> Result<()> {
-        self.entries.retain(|entry| entry.id != id);
-        self.save()
-    }
-
     pub fn clear(&mut self) -> Result<()> {
         self.entries.clear();
         self.save()
@@ -159,18 +154,17 @@ mod tests {
     }
 
     #[test]
-    fn keeps_deletes_and_forgets() {
+    fn keeps_and_forgets() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("new/history.json");
         let mut history = History::load(path.clone());
         for question in ["a", "b", "c"] {
             history.add(exchange(question), "2026-12-27 14:00".into()).unwrap();
         }
-        history.delete(2).unwrap();
         let questions = |history: &History| {
             history.entries().iter().map(|entry| entry.question.clone()).collect::<String>()
         };
-        assert_eq!(questions(&History::load(path.clone())), "ac");
+        assert_eq!(questions(&History::load(path.clone())), "abc");
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, PRIVATE);
         history.clear().unwrap();
         assert_eq!(questions(&History::load(path)), "");

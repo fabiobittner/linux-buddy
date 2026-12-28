@@ -33,6 +33,12 @@ enum Action {
     Dictate { step: Step },
     /// Ask a question in writing
     Ask { question: Vec<String> },
+    /// Open the settings
+    Settings,
+    /// Show how much you have used
+    Usage,
+    /// Show the version
+    About,
     /// Stop the current answer
     Cancel,
     /// Close Linux Buddy
@@ -64,6 +70,8 @@ fn main() -> Result<glib::ExitCode> {
     // Answers --help and mistakes right here, before anything starts.
     Cli::parse();
 
+    // GNOME recognizes the about dialog by this name.
+    glib::set_prgname(Some(APP_ID));
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -108,7 +116,7 @@ fn start(app: &adw::Application, runtime: &tokio::runtime::Handle) -> Running {
 fn act(app: &adw::Application, running: &Running, cli: Cli) {
     match cli.action {
         None if cli.background => (),
-        None => running.window.present(),
+        None => running.window.present_settings(),
         Some(Action::Listen { step }) => {
             let command = match step {
                 Step::Start => Command::StartListening,
@@ -128,6 +136,9 @@ fn act(app: &adw::Application, running: &Running, cli: Cli) {
         Some(Action::Ask { question }) => {
             send_command(&running.requests, Command::Ask(question.join(" ")));
         }
+        Some(Action::Settings) => running.window.present_settings(),
+        Some(Action::Usage) => running.window.present_usage(),
+        Some(Action::About) => running.window.present_about(),
         Some(Action::Cancel) => send_command(&running.requests, Command::Cancel),
         Some(Action::Quit) => app.quit(),
     }
