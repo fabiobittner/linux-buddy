@@ -24,6 +24,7 @@ just clean    # delete what builds and tests leave behind
 The hooks in [`.pre-commit-config.yaml`](.pre-commit-config.yaml) run before each commit. If one changes a file, add the file and commit again. Never skip them with `--no-verify`. GitLab repeats the checks for each merge request.
 
 - **Extension:** when its interface to the app changes, count up `VERSION` in `extension/extension.js` and `OVERLAY_VERSION` in `src/desktop/gnome.rs`. They must be the same.
+- **Licenses:** new files are under the license of the project. If you add something from others, name its author and license in `REUSE.toml`, and get the license text with `reuse download --all`.
 - **Security:** API keys belong in the keyring only. Claude's answers are untrusted: check coordinates, show text as plain text, and never run anything from them.
 - **Tool versions:** some GitLab jobs name them in `.gitlab-ci.yml`. After `just update`, compare them with those in `nix develop`.
 - **More tests:** the [automatic test](docs/automatic-test.md) of every feature, and [`tests/offline_speech.rs`](tests/offline_speech.rs) with the real speech models

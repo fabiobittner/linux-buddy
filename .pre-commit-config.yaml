@@ -26,6 +26,12 @@ repos:
     language: system
     pass_filenames: false
     entry: gitleaks git --pre-commit --redact --staged --verbose
+  - id: reuse
+    name: Check that every file states its copyright and license
+    language: system
+    pass_filenames: false
+    always_run: true
+    entry: reuse lint
   - id: gitleaks-image
     name: Keep gitleaks image version in sync with development shell
     language: system

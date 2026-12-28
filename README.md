@@ -51,4 +51,4 @@ Copyright (C) 2026 Fabio Bittner
 
 Linux Buddy is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes without any warranty.
 
-The parts from other projects keep their own licenses, see the [third-party notices](THIRD_PARTY_NOTICES.md).
+The parts from other projects keep their own licenses, see the [third-party notices](THIRD_PARTY_NOTICES.md). [`REUSE.toml`](REUSE.toml) says which license applies to which file, following the [REUSE](https://reuse.software) specification.

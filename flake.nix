@@ -40,6 +40,7 @@
             markdownlint-cli2
             nixfmt
             prek
+            reuse
             rustfmt
             yamllint
           ];

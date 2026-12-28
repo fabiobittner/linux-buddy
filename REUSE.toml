@@ -1,0 +1,20 @@
+# Copyright and licenses of all files, https://reuse.software/spec-3.3/#reusetoml
+# A file that states its own in a header keeps those instead.
+version = 1
+
+[[annotations]]
+path = "**"
+SPDX-FileCopyrightText = "2026 Fabio Bittner"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+# The flight path of the arrow comes from Clicky, see THIRD_PARTY_NOTICES.md.
+[[annotations]]
+path = "extension/extension.js"
+SPDX-FileCopyrightText = ["2026 Fabio Bittner", "2026 Farza"]
+SPDX-License-Identifier = "GPL-3.0-or-later AND MIT"
+
+# Contains the license text of Clicky.
+[[annotations]]
+path = "THIRD_PARTY_NOTICES.md"
+SPDX-FileCopyrightText = ["2026 Fabio Bittner", "2026 Farza"]
+SPDX-License-Identifier = "GPL-3.0-or-later AND MIT"
