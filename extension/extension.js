@@ -63,11 +63,12 @@ const INTERFACE = `
   </interface>
 </node>`;
 
-const BUDDY_SIZE = 28;
+const BUDDY_SIZE = 20;
 // Room for what reaches beyond the tip, as a share of the shape's size.
 const BUDDY_MARGIN = 0.15;
-// Distance to the pointer, as a share of its size.
-const FOLLOW_DISTANCE = 0.7;
+// Distance to the pointer, as shares of its size.
+const FOLLOW_RIGHT = 0.75;
+const FOLLOW_DOWN = 0.2;
 const MAX_LABEL_LENGTH = 60;
 // How long the arrow and the marks stay after the answer has been read.
 const LINGER_SECONDS = 4;
@@ -568,7 +569,8 @@ export default class LinuxBuddyExtension extends Extension {
         if (this._isPointing || this._client === null)
             return;
         const [x, y] = global.get_pointer();
-        this._moveTip(x + FOLLOW_DISTANCE * this._interface.get_int('cursor-size') * this._scale, y);
+        const pointerSize = this._interface.get_int('cursor-size') * this._scale;
+        this._moveTip(x + FOLLOW_RIGHT * pointerSize, y + FOLLOW_DOWN * pointerSize);
     }
 
     _returnToPointer() {
