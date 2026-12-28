@@ -5,6 +5,7 @@ arch: amd64
 version: ${VERSION}
 section: utils
 homepage: https://gitlab.com/fabio-totti-05/linux-buddy
+license: GPL-3.0-or-later
 maintainer: Linux Buddy <https://gitlab.com/fabio-totti-05/linux-buddy>
 description: |
   Hold a key, ask out loud, and an arrow shows you where to click
@@ -31,6 +32,8 @@ contents:
   type: tree
 - dst: /usr/share/doc/linux-buddy
   type: dir
+- src: LICENSE
+  dst: /usr/share/doc/linux-buddy/
 - src: THIRD_PARTY_NOTICES.md
   dst: /usr/share/doc/linux-buddy/
 - src: target/licenses

@@ -68,6 +68,7 @@ rustPlatform.buildRustPackage {
 
   meta = {
     description = "Hold a key, ask out loud, and an arrow shows you where to click";
+    license = lib.licenses.gpl3Plus;
     mainProgram = "linux-buddy";
     platforms = [
       "x86_64-linux"

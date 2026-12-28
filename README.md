@@ -43,6 +43,12 @@ Speech was tested in German and English. The voice knows 31 languages, but not N
 
 ## More
 
-[Missing features](FEATURES.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Missing features](FEATURES.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
-No license has been chosen for this project yet.
+## License
+
+Copyright (C) 2026 Fabio Bittner
+
+Linux Buddy is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes without any warranty.
+
+The parts from other projects keep their own licenses, see the [third-party notices](THIRD_PARTY_NOTICES.md).
