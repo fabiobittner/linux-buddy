@@ -30,7 +30,7 @@ stages:
   only:
     refs:
     - merge_requests
-    changes:
+    changes: &app
     - .gitlab-ci.yml
     - Cargo.*
     - clippy.toml
@@ -74,11 +74,25 @@ audit:
   script:
   - nix develop .#lint --command just audit
 
+# Always runs on main, because the coverage badge shows the result of the newest pipeline there, or
+# "unknown". The next merge stops it, which saves minutes. Clippy only runs in the merge request.
 test:
   stage: test
-  extends: .compile
+  extends: .nix
+  rules:
+  - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    changes: *app
+  - if: $CI_COMMIT_BRANCH == "main"
+  interruptible: true
   script:
-  - nix develop --command just check test
+  - nix develop --command just ${CI_MERGE_REQUEST_IID:+check} coverage
+  # The third percentage of the last line counts the lines of code.
+  coverage: /^TOTAL(?:\s+\S+){8}\s+(\d+\.\d+%)/
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
 
 build:
   stage: build

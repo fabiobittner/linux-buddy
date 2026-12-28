@@ -38,6 +38,13 @@ check:
 test *names:
     cargo test --locked {{ names }}
 
+# Run the tests and show how much of the code they reach
+[group('test')]
+coverage:
+    cargo llvm-cov --locked --no-report
+    cargo llvm-cov report --cobertura --output-path coverage.xml
+    cargo llvm-cov report
+
 # Build the package, as it gets installed
 [group('build')]
 build:

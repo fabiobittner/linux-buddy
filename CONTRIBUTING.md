@@ -16,6 +16,7 @@ nix develop
 just setup    # once: install the Git hooks
 just check    # look for mistakes in the Rust code
 just test     # run the tests, or e.g. `just test history`
+just coverage # run the tests and show how much of the code they reach
 just lint     # run all hooks on all files
 just build    # build the package, as it gets installed
 ```
@@ -24,7 +25,7 @@ Run `just` to see all recipes.
 
 [prek](https://prek.j178.dev) runs the hooks in [`.pre-commit-config.yaml`](.pre-commit-config.yaml) before each commit. They check the format of the files and the commit message, and look for passwords and keys. When a hook changes a file, the commit stops: add the file and commit again. Never skip the hooks with `--no-verify`.
 
-GitLab runs the same checks for each merge request, scans the whole history for passwords and keys, and reports known vulnerabilities in the Rust packages. If the app changes, it also runs the tests and builds the package. A commit that changes only documents can be pushed without a pipeline: `git push -o ci.skip`.
+GitLab runs the same checks for each merge request, scans the whole history for passwords and keys, and reports known vulnerabilities in the Rust packages. If the app changes, it also runs the tests and builds the package. On `main` it runs the tests again and measures how much of the code they reach, for the coverage badge. The [automatic test](docs/automatic-test.md) doesn't count there, so the parts that need a real desktop show a low number. A commit that changes only documents can be pushed without a pipeline: `git push -o ci.skip`.
 
 Whenever the interface between the app and the GNOME extension changes, count up `VERSION` in `extension/extension.js` and `OVERLAY_VERSION` in `src/desktop/gnome.rs`. They must be the same.
 

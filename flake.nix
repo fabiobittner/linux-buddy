@@ -47,8 +47,14 @@
         {
           default = pkgs.mkShell {
             inputsFrom = [ self.packages.${pkgs.stdenv.hostPlatform.system}.default ];
-            packages = tools ++ [ pkgs.clippy ];
+            packages = tools ++ [
+              pkgs.cargo-llvm-cov
+              pkgs.clippy
+            ];
             SHERPA_ONNX_LIB_DIR = "${pkgs.lib.getLib pkgs.sherpa-onnx}/lib";
+            # The coverage tools have to match the compiler.
+            LLVM_COV = "${pkgs.rustc.llvmPackages.llvm}/bin/llvm-cov";
+            LLVM_PROFDATA = "${pkgs.rustc.llvmPackages.llvm}/bin/llvm-profdata";
           };
           # Without the libraries of the app, so that the pipeline downloads less.
           lint = pkgs.mkShellNoCC { packages = tools; };

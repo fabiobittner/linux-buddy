@@ -5,6 +5,9 @@ result-*
 # Rust
 target/
 
+# Report of `just coverage`
+coverage.xml
+
 # Files of `just packages`
 linux-buddy-*.rpm
 linux-buddy_*.deb
