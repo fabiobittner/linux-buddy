@@ -157,8 +157,11 @@ function traceHead(cr, path, size) {
     cr.lineTo(x - size * Math.cos(angle + 0.5), y - size * Math.sin(angle + 0.5));
 }
 
-/** One line or outline that is drawn as if by hand. The actor is only as large as the shape. */
-function sketch({shape, color, isFilled, points, colors, hasEdge, scale}) {
+/**
+ * One line or outline that is drawn as if by hand. The actor is only as large as the shape.
+ * It asks for the colors each time it is painted, because they can change.
+ */
+function sketch({shape, color, isFilled, points, getColors, hasEdge, scale}) {
     const path = pathOf(shape, points);
     const sums = lengths(path);
     const total = sums.at(-1);
@@ -174,13 +177,13 @@ function sketch({shape, color, isFilled, points, colors, hasEdge, scale}) {
         width: Math.ceil(Math.max(...xs) + margin) - left,
         height: Math.ceil(Math.max(...ys) + margin) - top,
     });
-    const rgb = colors[color].map(value => value / 255);
     const hasHead = shape === 'arrow' || shape === 'flow';
     const isFlow = shape === 'flow';
     let progress = 1;
     let shift = 0;
 
     area.connect('repaint', () => {
+        const rgb = getColors()[color].map(value => value / 255);
         const cr = area.get_context();
         cr.translate(-left, -top);
         cr.setLineCap(1);
@@ -247,7 +250,7 @@ function css(color, colors = COLORS) {
 }
 
 function textLabel(text, style, maxWidth) {
-    const label = new St.Label({text, reactive: false, style: `${style} text-align: center;`});
+    const label = new St.Label({text, reactive: false, style});
     label.clutter_text.line_wrap = true;
     label.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
     label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
@@ -310,14 +313,14 @@ export class ScreenMarks {
         const points = mark.points.map(([x, y]) =>
             [monitor.x + x * (monitor.width - 1), monitor.y + y * (monitor.height - 1)]);
         if (mark.shape !== 'text')
-            this._layer.add_child(sketch({...mark, points, colors: COLORS, hasEdge: true, scale: this._scale}));
+            this._layer.add_child(sketch({...mark, points, getColors: () => COLORS, hasEdge: true, scale: this._scale}));
         if (mark.label)
             this._addLabel(monitor, mark, points);
     }
 
     _addLabel(monitor, {shape, color, label: text}, points) {
         const {label, measure} = textLabel(text,
-            `background-color: ${css(color)}; color: white; border-radius: 99px; padding: 5px 13px; font-weight: 600;`,
+            `background-color: ${css(color)}; color: white; border-radius: 99px; padding: 5px 13px; font-weight: 600; text-align: center;`,
             monitor.width / 3);
         const [width, height] = measure(this._layer);
         const isOutline = ['circle', 'box', 'area'].includes(shape);
@@ -363,6 +366,8 @@ export class PictureBoard {
     constructor(title, monitor, pointerX, scale, onClosed) {
         this._scale = scale;
         this._glass = isDark() ? DARK_GLASS : LIGHT_GLASS;
+        // Everything with a style that depends on the glass, and how to get that style.
+        this._styles = new Map();
         this._width = Math.round(Math.min(monitor.width * 0.46, MAX_BOARD_WIDTH * scale));
         this._height = Math.round(this._width * BOARD_RATIO);
         const header = HEADER_HEIGHT * scale;
@@ -373,12 +378,12 @@ export class PictureBoard {
         this._actor = new St.Widget({
             reactive: true,
             accessible_name: title,
-            style: `background-color: ${this._glass.pane}; border-radius: ${CORNER}px;`,
             width: this._width,
             height: this._height + header,
             x: isPointerLeft ? monitor.x + monitor.width - this._width - gap : monitor.x + gap,
             y: Math.round(monitor.y + (monitor.height - this._height - header) / 2),
         });
+        this._setStyle(this._actor, glass => `background-color: ${glass.pane}; border-radius: ${CORNER}px;`);
         this._addGlass();
         this._addHeader(title, header, onClosed);
         this._sheet = new St.Widget({y: header, width: this._width, height: this._height, clip_to_allocation: true});
@@ -386,6 +391,7 @@ export class PictureBoard {
         // What the next label should not cover.
         this._labels = [];
         this._lines = [];
+        St.Settings.get().connectObject('notify::color-scheme', () => this._changeGlass(), this._actor);
         // Top chrome receives clicks, unlike everything else that Linux Buddy draws.
         Main.layoutManager.addTopChrome(this._actor);
         if (animationsEnabled()) {
@@ -395,6 +401,22 @@ export class PictureBoard {
             this._actor.ease({
                 opacity: 255, scale_x: 1, scale_y: 1, duration: 260, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             });
+        }
+    }
+
+    _setStyle(actor, styleOn) {
+        actor.style = styleOn(this._glass);
+        this._styles.set(actor, styleOn);
+    }
+
+    // What is already drawn changes too, or it would be hard to read on the other glass.
+    _changeGlass() {
+        this._glass = isDark() ? DARK_GLASS : LIGHT_GLASS;
+        for (const [actor, styleOn] of this._styles)
+            actor.style = styleOn(this._glass);
+        for (const drawing of this._sheet.get_children()) {
+            if (drawing instanceof St.DrawingArea)
+                drawing.queue_repaint();
         }
     }
 
@@ -411,34 +433,31 @@ export class PictureBoard {
             this._actor.add_child(blur);
         }
         // Above the blur, which would wash it out.
-        this._actor.add_child(new St.Widget({
-            reactive: false,
-            style: `border: 1px solid ${this._glass.edge}; border-radius: ${CORNER}px;`,
-            width: this._actor.width,
-            height: this._actor.height,
-        }));
+        const edge = new St.Widget({reactive: false, width: this._actor.width, height: this._actor.height});
+        this._setStyle(edge, glass => `border: 1px solid ${glass.edge}; border-radius: ${CORNER}px;`);
+        this._actor.add_child(edge);
     }
 
     _addHeader(title, height, onClosed) {
         const bar = new St.Widget({reactive: true, width: this._width, height});
         const label = new St.Label({
             text: title,
-            style: `color: ${this._glass.text}; font-weight: 700; font-size: 18px;`,
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
         });
+        this._setStyle(label, glass => `color: ${glass.text}; font-weight: 700; font-size: 18px;`);
         label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         // The same room on both sides, so that the title is centred on the board.
         bar.add_child(new St.Bin({child: label, x: 1.5 * height, width: this._width - 3 * height, height}));
         const close = new St.Button({
             accessible_name: 'Close',
-            style: `color: ${this._glass.text}; border-radius: 99px; background-color: ${this._glass.button};`,
             width: height * 0.56,
             height: height * 0.56,
             x: this._width - height * 0.8,
             y: height * 0.22,
             child: new St.Icon({icon_name: 'window-close-symbolic', icon_size: 16}),
         });
+        this._setStyle(close, glass => `color: ${glass.text}; border-radius: 99px; background-color: ${glass.button};`);
         close.connect('clicked', onClosed);
         this._actor.add_child(bar);
         // Not inside the bar, which would take the click to be moved.
@@ -481,7 +500,9 @@ export class PictureBoard {
         const points = mark.points.map(([x, y]) => [x * this._width, y * this._height]);
         if (mark.shape !== 'text') {
             this._lines.push(pathOf(mark.shape, points));
-            this._sheet.add_child(sketch({...mark, points, colors: this._glass.colors, hasEdge: false, scale: this._scale}));
+            this._sheet.add_child(sketch({
+                ...mark, points, getColors: () => this._glass.colors, hasEdge: false, scale: this._scale,
+            }));
         }
         if (mark.label)
             this._addLabel(mark, points);
@@ -495,10 +516,11 @@ export class PictureBoard {
         const room = (right - left) * (shape === 'box' ? 1 : 0.8) - 2 * gap;
         // The style is in units that grow with the scale by themselves.
         const size = Math.round(this._width / this._scale * 0.024);
-        const backing = `background-color: ${this._glass.backing}; border-radius: 99px; padding: 2px 10px;`;
-        const make = maxWidth => textLabel(text,
-            `color: ${css(color, this._glass.colors)}; font-weight: 600; font-size: ${size}px;${isOutline ? '' : backing}`,
-            maxWidth);
+        const styleOn = glass => {
+            const backing = `background-color: ${glass.backing}; border-radius: 99px; padding: 2px 10px;`;
+            return `color: ${css(color, glass.colors)}; font-weight: 600; font-size: ${size}px; text-align: center; ${isOutline ? '' : backing}`;
+        };
+        const make = maxWidth => textLabel(text, styleOn(this._glass), maxWidth);
 
         let {label, measure} = make(isOutline ? Math.max(room, 1) : this._width * 0.35);
         let [width, height] = measure(this._sheet);
@@ -524,6 +546,7 @@ export class PictureBoard {
             sheet: [this._width, this._height], gap, labels: this._labels, lines: this._lines,
         });
         this._labels.push(place);
+        this._setStyle(label, styleOn);
         label.set_position(place[0], place[1]);
         fadeIn(label, 300);
     }
