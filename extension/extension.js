@@ -36,7 +36,6 @@ const INTERFACE = `
       <arg type="s" direction="in" name="label"/>
     </method>
     <method name="SetLook">
-      <arg type="s" direction="in" name="color"/>
       <arg type="d" direction="in" name="size"/>
       <arg type="s" direction="in" name="shape"/>
       <arg type="b" direction="in" name="isAlwaysVisible"/>
@@ -88,7 +87,7 @@ const CLICK_CHECK_MS = 30;
 const NEW_WINDOW_MS = 500;
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 11;
+const VERSION = 12;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -275,9 +274,9 @@ export default class LinuxBuddyExtension extends Extension {
         });
     }
 
-    SetLookAsync([color, size, shape, isAlwaysVisible, hasIcon], invocation) {
+    SetLookAsync([size, shape, isAlwaysVisible, hasIcon], invocation) {
         this._answer(invocation, () => {
-            setLook(color, size, shape, isAlwaysVisible, hasIcon);
+            setLook(size, shape, isAlwaysVisible, hasIcon);
             this._applyLook();
             this._updateIndicator();
             // Shows the new look for a moment, even if the arrow hides itself.
@@ -538,13 +537,13 @@ export default class LinuxBuddyExtension extends Extension {
     }
 
     _applyLook() {
-        const {color, size, textColor} = getLook();
+        const {color, size} = getLook();
         const pixels = Math.round(BUDDY_SIZE * size * this._scale);
         this._margin = pixels * BUDDY_MARGIN;
         this._buddy.set_size(pixels + 2 * this._margin, pixels + 2 * this._margin);
         this._moveTip(this._tip.x, this._tip.y);
         this._buddy.queue_repaint();
-        this._bubble.style = `background-color: ${color}; color: ${textColor}; border-radius: 99px; padding: 6px 14px; font-weight: 600;`;
+        this._bubble.style = `background-color: ${color}; color: white; border-radius: 99px; padding: 6px 14px; font-weight: 600;`;
     }
 
     _showBubble(label, monitor) {

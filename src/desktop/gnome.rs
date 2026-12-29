@@ -33,7 +33,7 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 11;
+const OVERLAY_VERSION: u32 = 12;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
@@ -58,7 +58,6 @@ trait Overlay {
     fn set_phase(&self, phase: &str) -> zbus::Result<()>;
     fn set_look(
         &self,
-        color: &str,
         size: f64,
         shape: &str,
         is_always_visible: bool,
@@ -262,13 +261,7 @@ impl Gnome {
 
     pub async fn set_look(&self, look: &Look) -> Result<()> {
         self.overlay
-            .set_look(
-                look.color.as_deref().unwrap_or_default(),
-                look.size,
-                look.shape.name(),
-                look.always_visible,
-                look.top_bar_icon,
-            )
+            .set_look(look.size, look.shape.name(), look.always_visible, look.top_bar_icon)
             .await
             .context("could not change the look of the arrow")
     }

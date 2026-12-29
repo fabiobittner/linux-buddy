@@ -128,6 +128,13 @@ mod tests {
     }
 
     #[test]
+    fn ignores_the_former_color_of_the_arrow() {
+        let config: Config = toml::from_str("[look]\ncolor = \"#1a5fd6\"\nsize = 2.0").unwrap();
+        assert_eq!(config.look.size, 2.0);
+        assert!(!toml::to_string(&config).unwrap().contains("color"));
+    }
+
+    #[test]
     fn reports_a_misspelled_setting() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("config.toml");

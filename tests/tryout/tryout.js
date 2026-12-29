@@ -44,7 +44,7 @@ function show() {
     GRADIENT.tip = value('gradient') / 100;
     SPRING.eagerness = MOVEMENTS[get('movement').value];
     desktop.accent = ACCENTS[get('accent').value];
-    setLook('', value('size'), get('shapes').value, true, true);
+    setLook(value('size'), get('shapes').value, true, true);
 
     const canvas = get('shape');
     canvas.width = canvas.height = CANVAS_SIZE * devicePixelRatio;

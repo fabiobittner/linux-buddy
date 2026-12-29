@@ -1,4 +1,4 @@
-// The shapes of the arrow. The user picks shape, colour and size in the Linux Buddy window.
+// The shapes of the arrow. The user picks shape and size in the Linux Buddy window.
 import Cairo from 'cairo';
 import St from 'gi://St';
 
@@ -49,48 +49,32 @@ export const SHADOW = {drop: 0.03, spread: 0.075, steps: 6, outline: 0.104, fill
 export const GRADIENT = {tip: 0.6};
 
 // Kept here because GNOME switches extensions off while the screen is locked.
-let current = checkLook('', 1, 'arrow', false, true);
+let current = checkLook(1, 'arrow', false, true);
 
 function polygon(cr, points) {
     points.forEach(([x, y], i) => i === 0 ? cr.moveTo(x, y) : cr.lineTo(x, y));
     cr.closePath();
 }
 
-function luminance(rgb) {
-    const [r, g, b] = rgb.map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function accentColor() {
-    return St.ThemeContext.get_for_stage(global.stage).get_accent_color()[0].to_string().slice(0, 7);
-}
-
-function checkLook(color, size, shape, isAlwaysVisible, hasIcon) {
-    const isAccent = color === '';
-    color ||= accentColor();
-    if (!/^#[0-9a-f]{6}$/i.test(color))
-        throw new Error('unknown color');
+function checkLook(size, shape, isAlwaysVisible, hasIcon) {
     if (!(size >= MIN_SIZE && size <= MAX_SIZE))
         throw new Error('the size is out of range');
     if (!Object.hasOwn(SHAPES, shape))
         throw new Error('unknown shape');
+    const color = St.ThemeContext.get_for_stage(global.stage).get_accent_color()[0].to_string().slice(0, 7);
     const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255);
-    const light = luminance(rgb);
-    // Like GNOME, white on accent colours. On others, black or white, whichever is easier to read.
-    const textColor = isAccent || 1.05 / (light + 0.05) >= (light + 0.05) / 0.05 ? 'white' : 'black';
-    return {color, isAccent, size, shape, isAlwaysVisible, hasIcon, rgb, textColor};
+    return {color, size, shape, isAlwaysVisible, hasIcon, rgb};
 }
 
 export const getLook = () => current;
 
-export function setLook(color, size, shape, isAlwaysVisible, hasIcon) {
-    current = checkLook(color, size, shape, isAlwaysVisible, hasIcon);
+export function setLook(size, shape, isAlwaysVisible, hasIcon) {
+    current = checkLook(size, shape, isAlwaysVisible, hasIcon);
 }
 
-/** Takes over a new accent colour of the desktop, unless the user picked a colour. */
+/** Takes over a new accent colour of the desktop. */
 export function followAccent() {
-    if (current.isAccent)
-        setLook('', current.size, current.shape, current.isAlwaysVisible, current.hasIcon);
+    setLook(current.size, current.shape, current.isAlwaysVisible, current.hasIcon);
 }
 
 /** Draws the chosen shape. `rgb` overrides its colour while a phase has one of its own. */

@@ -1,6 +1,6 @@
 //! How the arrow on the screen looks.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::IgnoredAny};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -45,8 +45,9 @@ impl CursorShape {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Look {
-    /// Like `#1a5fd6`. Without it, the arrow has the accent color of the desktop.
-    pub color: Option<String>,
+    /// Settings from before version 0.6 can have a color. Now it is the accent color of the desktop.
+    #[serde(skip_serializing)]
+    pub color: IgnoredAny,
     /// 1 is the normal size.
     pub size: f64,
     pub shape: CursorShape,
@@ -59,7 +60,7 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Self {
-            color: None,
+            color: IgnoredAny,
             size: 1.0,
             shape: CursorShape::Arrow,
             always_visible: false,

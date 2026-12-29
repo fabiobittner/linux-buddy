@@ -14,5 +14,5 @@ export const PHASES = {
 // GNOME's orange for a microphone that is on.
 const MICROPHONE_COLOR = [0.90, 0.38, 0];
 
-/** The colour of the arrow: the user's, unless the microphone is on. */
+/** The colour of the arrow: the desktop's, unless the microphone is on. */
 export const colorOf = (phase, look) => PHASES[phase].isMicrophoneOn ? MICROPHONE_COLOR : look.rgb;

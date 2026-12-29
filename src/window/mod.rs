@@ -88,9 +88,6 @@ struct Settings {
     language: gtk::DropDown,
     style: adw::EntryRow,
     limit: gtk::SpinButton,
-    color: gtk::ColorDialogButton,
-    /// Goes back to the accent color of the desktop. Shown once the user has picked a color.
-    accent: gtk::Button,
     size: gtk::DropDown,
     shape: gtk::DropDown,
     visibility: gtk::DropDown,
@@ -399,16 +396,6 @@ impl Settings {
                 .build(),
             language: gtk::DropDown::from_strings(&languages),
             limit,
-            color: gtk::ColorDialogButton::new(Some(
-                gtk::ColorDialog::builder().title("Color of the arrow").with_alpha(false).build(),
-            )),
-            accent: gtk::Button::builder()
-                .icon_name("edit-undo-symbolic")
-                .tooltip_text("Use the accent color of the desktop")
-                .valign(gtk::Align::Center)
-                .css_classes(["flat"])
-                .visible(false)
-                .build(),
             size: gtk::DropDown::from_strings(&SIZES.map(|(_, name)| name)),
             top_bar_icon: gtk::Switch::builder().halign(gtk::Align::Start).build(),
             visibility: gtk::DropDown::from_strings(&["Only while I use it", "Always"]),
@@ -473,30 +460,6 @@ impl Settings {
                 this.change(Change::Look(this.look()));
             }
         });
-        let this = Rc::downgrade(self);
-        self.color.connect_rgba_notify(move |_| {
-            if let Some(this) = this.upgrade().filter(|this| !this.is_updating.get()) {
-                this.accent.set_visible(true);
-                this.change(Change::Look(this.look()));
-            }
-        });
-        let this = Rc::downgrade(self);
-        self.accent.connect_clicked(move |_| {
-            if let Some(this) = this.upgrade() {
-                this.is_updating.set(true);
-                this.show_color(None);
-                this.is_updating.set(false);
-                this.change(Change::Look(this.look()));
-            }
-        });
-    }
-
-    /// Without a color, shows the accent color of the desktop.
-    fn show_color(&self, color: Option<&str>) {
-        let own = color.and_then(|color| gdk::RGBA::parse(color).ok());
-        self.accent.set_visible(own.is_some());
-        let accent = || adw::StyleManager::default().accent_color_rgba();
-        self.color.set_rgba(&own.unwrap_or_else(accent));
     }
 
     /// Passes on what the user picked.
@@ -515,11 +478,11 @@ impl Settings {
     fn look(&self) -> Look {
         let (size, shape) = (self.size.selected() as usize, self.shape.selected() as usize);
         Look {
-            color: self.accent.get_visible().then(|| hex(&self.color.rgba())),
             size: SIZES.get(size).map_or(1.0, |(size, _)| *size),
             shape: CursorShape::ALL.get(shape).copied().unwrap_or_default(),
             always_visible: self.visibility.selected() == 1,
             top_bar_icon: self.top_bar_icon.is_active(),
+            ..Look::default()
         }
     }
 
@@ -605,13 +568,9 @@ impl Settings {
         );
         general.set_header_suffix(Some(&change));
 
-        let color = setting("_Color", &self.accent);
-        color.add_suffix(&self.color);
-        color.set_activatable_widget(Some(&self.color));
         let look = group(
             "Arrow",
             &[
-                color,
                 setting("Si_ze", &self.size),
                 setting("S_hape", &self.shape),
                 setting("Show it _next to the mouse", &self.visibility),
@@ -695,7 +654,6 @@ impl Settings {
         self.show_style(&config.answer_style);
         self.limit.set_value(config.monthly_limit.unwrap_or(0.0));
         let look = &config.look;
-        self.show_color(look.color.as_deref());
         self.size.set_selected(nearest(&SIZES.map(|(size, _)| size), look.size));
         let shape = CursorShape::ALL.iter().position(|shape| *shape == look.shape);
         self.shape.set_selected(shape.unwrap_or(0) as u32);
@@ -717,11 +675,6 @@ impl Settings {
 fn nearest(choices: &[f64], value: f64) -> u32 {
     let distance = |index: &usize| (choices[*index] - value).abs();
     (0..choices.len()).min_by(|a, b| distance(a).total_cmp(&distance(b))).unwrap_or(0) as u32
-}
-
-fn hex(color: &gdk::RGBA) -> String {
-    let byte = |share: f32| (share.clamp(0.0, 1.0) * 255.0).round() as u8;
-    format!("#{:02x}{:02x}{:02x}", byte(color.red()), byte(color.green()), byte(color.blue()))
 }
 
 impl Window {
@@ -969,12 +922,6 @@ pub fn send_command(requests: &mpsc::Sender<Request>, command: Command) {
 mod tests {
     use super::*;
     use rstest::rstest;
-
-    #[test]
-    fn writes_colors_like_the_settings_file() {
-        let color = gdk::RGBA::parse("#1a5fd6").unwrap();
-        assert_eq!(hex(&color), "#1a5fd6");
-    }
 
     #[rstest]
     #[case(0.1, 0)]
