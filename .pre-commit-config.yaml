@@ -21,6 +21,11 @@ repos:
     language: system
     files: ^\.gitlab-ci\.yml$
     entry: check-jsonschema --builtin-schema vendor.gitlab-ci --data-transform gitlab-ci
+  - id: check-github-workflows
+    name: Check the GitHub workflows against the schema of GitHub
+    language: system
+    files: ^\.github/workflows/
+    entry: check-jsonschema --builtin-schema vendor.github-workflows
   - id: gitleaks
     name: Look for passwords and keys in the changes
     language: system

@@ -82,3 +82,13 @@ release tag:
       --use-package-registry --package-name linux-buddy \
       --name "$(sed -n 's/^## \({{ tag }} .*\)/\1/p' CHANGELOG.md)" \
       --notes "$(sed -n '/^## {{ tag }} /,/^## /{/^## /!p}' CHANGELOG.md)"
+
+# Create the same release on GitHub
+[group('release')]
+[no-quiet]
+release-github tag:
+    grep '^version = "{{ tag }}"$' Cargo.toml
+    grep '^## {{ tag }} ' CHANGELOG.md
+    gh release create {{ tag }} *.deb *.rpm --verify-tag \
+      --title "$(sed -n 's/^## \({{ tag }} .*\)/\1/p' CHANGELOG.md)" \
+      --notes "$(sed -n '/^## {{ tag }} /,/^## /{/^## /!p}' CHANGELOG.md)"

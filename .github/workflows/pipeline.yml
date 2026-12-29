@@ -1,0 +1,131 @@
+# GitHub Actions, https://docs.github.com/actions/reference/workflows-and-actions/workflow-syntax
+# Does the same as .gitlab-ci.yml, so change both together.
+---
+name: Pipeline
+
+'on':
+  push:
+    branches: [main]
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+  # By hand, it also builds the packages. It only releases them if you pick a version tag.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+# GitHub only gets main, so what GitLab does in a merge request runs there, too.
+jobs:
+  precommit:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    steps:
+    - &checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - &nix
+      uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+    - run: nix develop .#lint --command just lint
+
+  messages:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+    - &checkout-history
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - *nix
+    - run: nix develop .#lint --command gitlint --commits "$BASE..$HEAD"
+      env:
+        BASE: ${{ github.event.pull_request.base.sha }}
+        HEAD: ${{ github.event.pull_request.head.sha }}
+
+  gitleaks:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    steps:
+    - *checkout-history
+    - *nix
+    - run: nix develop .#lint --command gitleaks git --platform github --redact --verbose .
+
+  audit:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+    - *checkout
+    - *nix
+    - run: nix develop .#lint --command just audit
+
+  test:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    steps:
+    - *checkout
+    - *nix
+    - run: nix develop --command just check coverage | tee "$RUNNER_TEMP/coverage.txt"
+      shell: bash # stops if a command before the pipe fails
+    - name: Show the coverage on the page of the run
+      run: |
+        {
+          echo '```'
+          sed -n '/^Filename/,$p' "$RUNNER_TEMP/coverage.txt"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    steps:
+    - *checkout
+    - *nix
+    - run: nix develop .#lint --command just build
+
+  # For systems without Nix, see .gitlab-ci.yml.
+  packages:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    container: docker.io/library/rust:1.99-trixie
+    env:
+      NFPM_URL: https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_amd64.deb
+      NFPM_SHA256: e0bdebb4da741c4aa36a807543769fef350f0c9c444e4838b57477162af75456
+    steps:
+    - *checkout
+    - name: Install the tools
+      run: |
+        curl -fsSLo /tmp/nfpm.deb "$NFPM_URL"
+        echo "$NFPM_SHA256  /tmp/nfpm.deb" | sha256sum --check
+        apt-get update
+        apt-get install --yes --no-install-recommends just libadwaita-1-dev patchelf /tmp/nfpm.deb
+    - run: just packages
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: packages
+        path: |
+          *.deb
+          *.rpm
+        if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: packages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - *checkout
+    - *nix
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: packages
+    - run: nix shell --inputs-from . nixpkgs#gh nixpkgs#just --command just release-github "$TAG"
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ github.ref_name }}
