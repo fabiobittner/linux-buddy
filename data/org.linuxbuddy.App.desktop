@@ -7,16 +7,3 @@ Icon=org.linuxbuddy.App
 Categories=Utility;Accessibility;
 Keywords=assistant;help;voice;speech;
 StartupNotify=true
-Actions=settings;usage;about;
-
-[Desktop Action settings]
-Name=Settings
-Exec=linux-buddy settings
-
-[Desktop Action usage]
-Name=Usage
-Exec=linux-buddy usage
-
-[Desktop Action about]
-Name=About Linux Buddy
-Exec=linux-buddy about

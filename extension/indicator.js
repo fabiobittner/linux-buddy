@@ -1,6 +1,7 @@
 // The icon in the top bar, which shows what Linux Buddy is doing, and its menu.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
@@ -78,15 +79,19 @@ export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends
         this.menu.addAction('Quit', () => onChoice('quit'));
     }
 
-    /** `choice` is also the name of the action in the desktop file. */
+    /** `choice` is also a command of the app. */
     _addDialog(choice, title) {
         this.menu.addAction(title, () => {
             // GNOME lets a window come to the front only if the Shell itself starts the app.
             const app = Shell.AppSystem.get_default().lookup_app(APP);
-            if (app?.app_info.list_actions().includes(choice))
-                app.launch_action(choice, 0, -1);
-            else
+            if (app) {
+                const program = GLib.shell_quote(app.app_info.get_executable());
+                Gio.AppInfo.create_from_commandline(
+                    `${program} ${choice}`, app.get_name(), Gio.AppInfoCreateFlags.SUPPORTS_STARTUP_NOTIFICATION,
+                ).launch([], global.create_app_launch_context(0, -1));
+            } else {
                 this._onChoice(choice);
+            }
         });
     }
 
