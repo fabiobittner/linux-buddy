@@ -15,6 +15,8 @@ const ACCENTS = {
     Blue: '#3584e4', Teal: '#2190a4', Green: '#3a944a', Yellow: '#c88800', Orange: '#ed5b00',
     Red: '#e62d42', Pink: '#d56199', Purple: '#9141ac', Slate: '#6f8396',
 };
+// The accent colour that is set in GNOME. The page follows it until another one is picked.
+const SYSTEM = 'As in GNOME';
 // Machado, Oliveira and Fernandes: A Physiologically-based Model for Simulation of Color Vision Deficiency, 2009.
 const GRAY = [0.2126, 0.7152, 0.0722];
 const VISIONS = {
@@ -28,6 +30,15 @@ const VISIONS = {
 const get = id => document.getElementById(id);
 const app = {shadow: {...SHADOW}, tip: GRADIENT.tip};
 let phase = 'listening';
+let systemAccent = await askForAccent();
+
+async function askForAccent() {
+    try {
+        return await (await fetch('/accent')).text();
+    } catch {
+        return '';
+    }
+}
 
 function fill(id, names, chosen = names[0]) {
     get(id).replaceChildren(...names.map(name => new Option(name, name, name === chosen, name === chosen)));
@@ -43,7 +54,7 @@ function show() {
     SHADOW.spread = value('softness') / 100;
     GRADIENT.tip = value('gradient') / 100;
     SPRING.eagerness = MOVEMENTS[get('movement').value];
-    desktop.accent = ACCENTS[get('accent').value];
+    desktop.accent = ACCENTS[get('accent').value] ?? systemAccent;
     setLook(value('size'), true, true);
 
     const canvas = get('shape');
@@ -73,7 +84,16 @@ for (const [name, {text}] of Object.entries(PHASES)) {
     get('phases').append(button);
 }
 fill('movement', Object.keys(MOVEMENTS), Object.keys(MOVEMENTS).find(name => MOVEMENTS[name] === SPRING.eagerness));
-fill('accent', Object.keys(ACCENTS));
+fill('accent', systemAccent ? [SYSTEM, ...Object.keys(ACCENTS)] : Object.keys(ACCENTS));
+if (systemAccent) {
+    setInterval(async () => {
+        const accent = document.hidden ? '' : await askForAccent();
+        if (accent && accent !== systemAccent) {
+            systemAccent = accent;
+            show();
+        }
+    }, 1000);
+}
 fill('vision', Object.keys(VISIONS));
 // As the default values, so that the reset button brings them back.
 get('softness').defaultValue = SHADOW.spread * 100;

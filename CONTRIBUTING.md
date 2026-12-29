@@ -29,7 +29,7 @@ The hooks in [`.pre-commit-config.yaml`](.pre-commit-config.yaml) run before eac
 - **Security:** API keys belong in the keyring only. Claude's answers are untrusted: check coordinates, show text as plain text, and never run anything from them.
 - **Tool versions:** some GitLab jobs name them in `.gitlab-ci.yml`. After `just update`, compare them with those in `nix develop`.
 - **More tests:** the [automatic test](docs/automatic-test.md) of every feature, and [`tests/offline_speech.rs`](tests/offline_speech.rs) with the real speech models
-- **Look and movement of the arrow:** `just tryout` opens a page with controls for them. It runs the code of the extension, so changes there show after a reload. To keep what you like, press "Copy the values" and put them into `extension/look.js` and `extension/chase.js`.
+- **Look and movement of the arrow:** `just tryout` opens a page with controls for them. It runs the code of the extension, so changes there show after a reload, and it follows the accent color of GNOME. To keep what you like, press "Copy the values" and put them into `extension/look.js` and `extension/chase.js`.
 
 ## Releases
 
