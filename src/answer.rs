@@ -430,7 +430,9 @@ fn read_page_tool() -> Tool {
 fn read_part(page: Option<&Page>, input: &serde_json::Value) -> String {
     let Some(page) = page else {
         return "This app does not let Linux Buddy read its text, so you only have the screenshots. \
-                If they are not enough, say that, and ask them to scroll there and ask again."
+                If they are not enough, say that, and ask them to scroll there and ask again. If it \
+                is a browser such as Brave, Chrome or Chromium, also tell them to quit it completely \
+                and open it again once, because it only starts to share its pages when it opens."
             .to_owned();
     };
     let number = input["part"].as_u64().and_then(|number| usize::try_from(number).ok());

@@ -603,6 +603,12 @@ impl Backend {
         if self.config.speech == SpeechMode::Offline && !has_models {
             return Ok(());
         }
+        // Before the speech models are loaded, because some browsers look only once, at their start.
+        if self.config.whole_pages
+            && let Err(error) = self.gnome.ask_apps_to_share().await
+        {
+            tracing::warn!("{error:#}");
+        }
         let (ears, voice) = self.engines().await?;
         let mut brain = Claude::with_key(&key, self.config.claude_model.as_str())?
             .reporting_to(self.reports.clone())
@@ -621,11 +627,6 @@ impl Backend {
             has_captions: self.config.captions,
             reads_pages: self.config.whole_pages,
         };
-        if parts.reads_pages
-            && let Err(error) = self.gnome.ask_apps_to_share().await
-        {
-            tracing::warn!("{error:#}");
-        }
         let parts = Arc::new(parts);
         self.parts = Some(Arc::clone(&parts));
         self.session.send(Command::Use(parts)).await.ok().context("no conversation")?;

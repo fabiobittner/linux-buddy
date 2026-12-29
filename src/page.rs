@@ -1,6 +1,7 @@
 //! Reads the whole text of a window through the interface for screen readers, without scrolling.
 
 use std::{
+    collections::HashMap,
     sync::atomic::{AtomicUsize, Ordering},
     time::Duration,
 };
@@ -23,6 +24,10 @@ const MAX_ROUNDS: usize = 4;
 const ROUND_PAUSE: Duration = Duration::from_millis(150);
 /// An app that hangs must not hold up the search for the right window.
 const MAX_SEARCH_TIME: Duration = Duration::from_secs(1);
+/// Chromium and its relatives build the text of a page only after an app has asked for it.
+const MAX_WAKE_TIME: Duration = Duration::from_secs(4);
+const WAKE_PAUSE: Duration = Duration::from_millis(50);
+const CHROMIUM: &str = "Chromium";
 const MAX_ELEMENTS: usize = 30_000;
 /// Questions to the app that are on their way at the same time.
 const MAX_CALLS: usize = 64;
@@ -140,12 +145,16 @@ pub async fn read(desktop: &Connection, title: &str) -> Result<Page> {
         elements: AtomicUsize::new(0),
     };
     let window = reader.find_window(title).await.context("this app does not share its text")?;
-    let document = reader.find_document(&window).await.unwrap_or(window);
+    let document = if reader.is_chromium(&window).await {
+        reader.wake_document(&window).await.context("the browser does not share its page")?
+    } else {
+        reader.find_document(&window).await.unwrap_or(window)
+    };
     let lines = reader.read_all(document).await;
     let elements = reader.elements.load(Ordering::Relaxed);
     let seconds = start.elapsed().as_secs_f64();
     tracing::debug!("read {elements} elements of the page in {seconds:.2} s");
-    // Some browsers name their window, but keep quiet about the page in it.
+    // Some apps name their window, but keep quiet about what is in it.
     let has_text = lines.iter().any(|line| line.text != title);
     anyhow::ensure!(has_text, "this app does not share its text");
     let mut text = write(&lines);
@@ -170,6 +179,8 @@ mod role {
     pub const DOCUMENTS: [u32; 6] = [82, 92, 93, 94, 95, 96];
     /// Labels, buttons, links and pieces of text, which can stand in the middle of a sentence.
     pub const INLINE: [u32; 6] = [26, 27, 29, 43, 88, 116];
+    /// A piece of plain text.
+    pub const STATIC: u32 = 116;
 }
 
 /// Bits from `AtspiStateType`.
@@ -190,6 +201,7 @@ struct Line {
 #[derive(Debug, Default)]
 struct Content {
     is_inline: bool,
+    is_plain: bool,
     lines: Vec<Line>,
 }
 
@@ -244,11 +256,14 @@ impl Reader {
         Some(words.iter().rev().fold(0, |state, word| state << 32 | u64::from(*word)))
     }
 
+    async fn property(&self, element: &Element, interface: &str, name: &str) -> String {
+        let value: Option<OwnedVariant> =
+            self.call(element, "org.freedesktop.DBus.Properties", "Get", &(interface, name)).await;
+        value.and_then(|value| String::try_from(value).ok()).unwrap_or_default()
+    }
+
     async fn name(&self, element: &Element) -> String {
-        let property = ("org.a11y.atspi.Accessible", "Name");
-        let name: Option<OwnedVariant> =
-            self.call(element, "org.freedesktop.DBus.Properties", "Get", &property).await;
-        name.and_then(|name| String::try_from(name).ok()).unwrap_or_default()
+        self.property(element, "org.a11y.atspi.Accessible", "Name").await
     }
 
     async fn text(&self, element: &Element) -> String {
@@ -274,6 +289,35 @@ impl Reader {
         let found = join_all(searches).await.into_iter().filter_map(Result::ok).flatten().flatten();
         // Two windows can have the same title. Not every app says which of them is active.
         found.max_by_key(|(is_active, _)| *is_active).map(|(_, window)| window)
+    }
+
+    /// True for Chromium and what is built on it, such as Brave and Chrome.
+    async fn is_chromium(&self, window: &Element) -> bool {
+        let Ok(path) = OwnedObjectPath::try_from("/org/a11y/atspi/accessible/root") else {
+            return false;
+        };
+        let app = Element(window.0.clone(), path);
+        self.property(&app, "org.a11y.atspi.Application", "ToolkitName").await == CHROMIUM
+    }
+
+    /// Finds the page in a window of Chromium, which starts to share its pages when an app asks for
+    /// the attributes of a window. No other question does that.
+    async fn wake_document(&self, window: &Element) -> Option<Element> {
+        let _: Option<HashMap<String, String>> =
+            self.call(window, "org.a11y.atspi.Accessible", "GetAttributes", &()).await;
+        let ends = Instant::now() + MAX_WAKE_TIME;
+        loop {
+            // A page that is still being prepared is empty at first.
+            let document = self.find_document(window).await;
+            let is_ready = match &document {
+                Some(document) => !self.children(document).await.is_empty(),
+                None => false,
+            };
+            if is_ready || Instant::now() >= ends {
+                return document;
+            }
+            tokio::time::sleep(WAKE_PAUSE).await;
+        }
     }
 
     /// The document that can be seen now. Those in other tabs can't.
@@ -350,7 +394,11 @@ impl Reader {
                 let name = self.name(&element).await;
                 name_lines(role, name.trim(), is_showing, &mut lines);
             }
-            Content { is_inline: role::INLINE.contains(&role), lines }
+            Content {
+                is_inline: role::INLINE.contains(&role),
+                is_plain: role == role::STATIC,
+                lines,
+            }
         }
         .boxed()
     }
@@ -375,11 +423,13 @@ fn assemble(role: u32, text: &str, is_showing: bool, children: Vec<Content>) -> 
         );
     };
     if has_own_text {
-        let mut children = children.into_iter();
+        // Chromium lists the plain pieces of the text once more, without a place for them.
+        let has_place = text.matches(EMBEDDED).count() >= children.len();
+        let mut children = children.into_iter().filter(|child| has_place || !child.is_plain);
         for (index, piece) in text.split(EMBEDDED).enumerate() {
             if index > 0 {
                 match children.next() {
-                    Some(Content { is_inline: true, lines }) => current.push_str(&join(lines)),
+                    Some(Content { is_inline: true, lines, .. }) => current.push_str(&join(lines)),
                     Some(Content { lines: block, .. }) => {
                         finish(&mut current, &mut lines);
                         lines.extend(block);
@@ -454,7 +504,8 @@ mod tests {
     }
 
     fn content(is_inline: bool, texts: &[&str]) -> Content {
-        Content { is_inline, lines: texts.iter().map(|text| line(text, true)).collect() }
+        let lines = texts.iter().map(|text| line(text, true)).collect();
+        Content { is_inline, is_plain: false, lines }
     }
 
     fn texts(lines: Vec<Line>) -> Vec<String> {
@@ -467,6 +518,18 @@ mod tests {
         let lines =
             assemble(PARAGRAPH, "Use \u{fffc} for returns. \u{fffc}Then wait.", true, children);
         assert_eq!(texts(lines), ["Use the form for returns.", "One", "Two", "Then wait."]);
+    }
+
+    #[test]
+    fn leaves_out_plain_pieces_that_the_text_already_has() {
+        let plain = |text| Content { is_plain: true, ..content(true, &[text]) };
+        let children = vec![plain("See "), content(true, &["the form"]), plain(" first.")];
+        assert_eq!(
+            texts(assemble(PARAGRAPH, "See \u{fffc} first.", true, children)),
+            ["See the form first."]
+        );
+        let lines = assemble(PARAGRAPH, "See \u{fffc} first.", true, vec![plain("this")]);
+        assert_eq!(texts(lines), ["See this first."]);
     }
 
     #[test]

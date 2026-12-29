@@ -23,7 +23,7 @@ Open "Linux Buddy" and follow the steps at the top of the settings. You need a [
 - **Ask:** hold Ctrl+Alt+Space, speak, and let go. A short tap stops the answer or a guide, and closes the picture board.
 - **Dictate:** hold Ctrl+Alt+V, speak for up to three minutes, and let go. The text appears at your cursor. Linux Buddy never presses Enter.
 - **Circle** something with the mouse while you ask, and Claude gets a close-up of it.
-- **Whole pages:** if the answer isn't on the screen, Linux Buddy reads the text of the page without scrolling it, and tells you where to look. Start Chromium, and probably Chrome and Brave, with `--force-renderer-accessibility` for this.
+- **Whole pages:** if the answer isn't on the screen, Linux Buddy reads the text of the page without scrolling it, and tells you where to look. Quit and reopen Brave, Chrome or Chromium once after you install Linux Buddy, because they only notice at their start that they may share their pages.
 - **Step by step:** say "Guide me through it". The arrow waits for your click, then shows the next step, up to 15.
 - **Drawings:** Linux Buddy marks things on your screen, or explains how something works on a picture board.
 - **Your style:** say "shorter answers from now on", and it stays that way.

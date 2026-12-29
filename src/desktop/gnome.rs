@@ -444,6 +444,8 @@ impl Desktop for Gnome {
     }
 
     async fn read_page(&self, window: &str) -> Result<Page> {
+        // Another app may have switched it off. A browser that is opened again needs it.
+        self.ask_apps_to_share().await?;
         page::read(&self.connection, window).await
     }
 

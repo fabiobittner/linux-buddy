@@ -91,6 +91,22 @@ const VERSION = 13;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
+// GNOME saves whether apps may share their text, but at-spi2-core 2.62 does not read that again at
+// login. Brave and Chrome only look when they start, so this has to come before the first app.
+const restoreSharing = settings => {
+    if (!settings.get_boolean('toolkit-accessibility'))
+        return;
+    const parameters = new GLib.Variant('(ssv)', ['org.a11y.Status', 'IsEnabled', new GLib.Variant('b', true)]);
+    Gio.DBus.session.call('org.a11y.Bus', '/org/a11y/bus', 'org.freedesktop.DBus.Properties', 'Set', parameters,
+        null, Gio.DBusCallFlags.NONE, -1, null, (bus, result) => {
+            try {
+                bus.call_finish(result);
+            } catch (error) {
+                console.warn(`Linux Buddy could not ask apps to share their text: ${error.message}`);
+            }
+        });
+};
+
 const shorten = text => [...text].slice(0, MAX_LABEL_LENGTH).join('');
 
 export default class LinuxBuddyExtension extends Extension {
@@ -105,6 +121,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._tip = {x: 0, y: 0};
         this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+        restoreSharing(this._interface);
 
         // reactive: false lets clicks fall through to the app below.
         this._buddy = new St.DrawingArea({reactive: false, visible: false});
