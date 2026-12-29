@@ -9,14 +9,15 @@ import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {Chase} from './chase.js';
+import {BESIDE, Chase} from './chase.js';
 import {PictureBoard, ScreenMarks} from './drawing.js';
 import {Hold} from './hold.js';
-import {Indicator, PHASES, startPulse} from './indicator.js';
+import {Indicator, startPulse} from './indicator.js';
 import {insertText, stop as stopInserting} from './insert.js';
 import {allowInMenus, restore as restoreKeys} from './keys.js';
 import {drawShape, followAccent, getLook, setLook} from './look.js';
 import {mayMove} from './motion.js';
+import {colorOf, PHASES} from './phases.js';
 import {Subtitles} from './subtitles.js';
 import {Trail} from './trail.js';
 
@@ -72,9 +73,6 @@ const INTERFACE = `
 const BUDDY_SIZE = 20;
 // Room for what reaches beyond the tip, as a share of the shape's size.
 const BUDDY_MARGIN = 0.2;
-// Distance to the pointer, as shares of its size.
-const FOLLOW_RIGHT = 0.9;
-const FOLLOW_DOWN = 0.4;
 const MAX_LABEL_LENGTH = 60;
 // How long the arrow and the marks stay after the answer has been read.
 const LINGER_SECONDS = 4;
@@ -88,9 +86,6 @@ const TARGET_RADIUS = 160;
 const CLICK_CHECK_MS = 30;
 // A new window needs a moment to open and to show its content.
 const NEW_WINDOW_MS = 500;
-
-// GNOME's orange for a microphone that is on.
-const MICROPHONE_COLOR = [0.90, 0.38, 0];
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
 const VERSION = 11;
@@ -538,7 +533,7 @@ export default class LinuxBuddyExtension extends Extension {
         const [surfaceWidth] = area.get_surface_size();
         const width = surfaceWidth / (1 + 2 * BUDDY_MARGIN);
         cr.translate(width * BUDDY_MARGIN, width * BUDDY_MARGIN);
-        drawShape(cr, width, PHASES[this._phase].isMicrophoneOn ? MICROPHONE_COLOR : getLook().rgb);
+        drawShape(cr, width, colorOf(this._phase, getLook()));
         cr.$dispose();
     }
 
@@ -592,7 +587,7 @@ export default class LinuxBuddyExtension extends Extension {
     _restingPlace() {
         const [x, y] = global.get_pointer();
         const pointerSize = this._interface.get_int('cursor-size') * this._scale;
-        return {x: x + FOLLOW_RIGHT * pointerSize, y: y + FOLLOW_DOWN * pointerSize};
+        return {x: x + BESIDE.right * pointerSize, y: y + BESIDE.down * pointerSize};
     }
 
     _returnToPointer() {

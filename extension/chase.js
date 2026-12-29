@@ -1,10 +1,11 @@
 // Lets the arrow run after the pointer, pulled as by a spring.
 import Clutter from 'gi://Clutter';
 
-// A higher number brings the arrow to the pointer sooner.
-const EAGERNESS = 9;
-// Below 1, the arrow swings past its place before it settles.
-const CALM = 0.7;
+// More eagerness brings the arrow to the pointer sooner. With less calm than 1, it swings past its place
+// before it settles. The tryout page changes these, see tests/tryout.
+export const SPRING = {eagerness: 9, calm: 0.7};
+// Where the arrow rests next to the pointer, as shares of the pointer's size.
+export const BESIDE = {right: 0.9, down: 0.4};
 // Small steps keep the movement the same at every frame rate.
 const STEP_MS = 4;
 const LONGEST_FRAME_MS = 100;
@@ -37,11 +38,12 @@ export class Chase {
     _tick(milliseconds) {
         const goal = this._getGoal();
         const [place, speed] = [this._place, this._speed];
+        const {eagerness, calm} = SPRING;
         for (let left = Math.min(milliseconds, LONGEST_FRAME_MS); left > 0; left -= STEP_MS) {
             const seconds = Math.min(left, STEP_MS) / 1000;
             for (const axis of ['x', 'y']) {
-                const pull = EAGERNESS * (goal[axis] - place[axis]);
-                speed[axis] += EAGERNESS * (pull - 2 * CALM * speed[axis]) * seconds;
+                const pull = eagerness * (goal[axis] - place[axis]);
+                speed[axis] += eagerness * (pull - 2 * calm * speed[axis]) * seconds;
                 place[axis] += speed[axis] * seconds;
             }
         }

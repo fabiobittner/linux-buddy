@@ -12,6 +12,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 
 import {mayMove} from './motion.js';
+import {PHASES} from './phases.js';
 
 const APP = 'org.linuxbuddy.App.desktop';
 // GNOME's orange style for a microphone that is on.
@@ -23,17 +24,6 @@ const RECENT_WIDTH = '20em';
 const POP_SCALE = 1.5;
 const POP_MS = 150;
 const SETTLE_MS = 900;
-
-// `null` stands for the icon of Linux Buddy, and `microphone` for the one that fits the volume.
-export const PHASES = {
-    idle: {text: 'Ready', icon: null},
-    listening: {text: 'Listening', icon: 'microphone', isMicrophoneOn: true},
-    thinking: {text: 'Thinking', icon: 'content-loading-symbolic', pulse: true},
-    speaking: {text: 'Speaking', icon: 'audio-volume-high-symbolic'},
-    waiting: {text: 'Waiting for your click', icon: 'input-mouse-symbolic', pulse: true},
-    dictating: {text: 'Listening to your dictation', icon: 'document-edit-symbolic', isMicrophoneOn: true},
-    writing: {text: 'Writing it down', icon: 'input-keyboard-symbolic', pulse: true},
-};
 
 /** Lets an actor fade in and out until its transition is removed. */
 export function startPulse(actor) {

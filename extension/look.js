@@ -3,7 +3,7 @@ import Cairo from 'cairo';
 import St from 'gi://St';
 
 // Every shape has its tip at 0, 0.
-const SHAPES = {
+export const SHAPES = {
     // Equilateral, and leaning 22.5 degrees to the left like GNOME's pointer.
     arrow(cr) {
         polygon(cr, [[0, 0], [0.635, 0.487], [-0.104, 0.793]]);
@@ -41,11 +41,12 @@ const SHAPES = {
 const MIN_SIZE = 0.5;
 const MAX_SIZE = 3;
 
+// The tryout page changes these, see tests/tryout.
 // As shares of the shape's size. Cairo has no blur, so faint outlines around a filled shape add up to a
 // soft shadow.
-const SHADOW = {drop: 0.03, spread: 0.075, steps: 6, outline: 0.104, fill: 0.63};
+export const SHADOW = {drop: 0.03, spread: 0.075, steps: 6, outline: 0.104, fill: 0.63};
 // How far the tip is on the way to white.
-const TIP_LIGHT = 0.6;
+export const GRADIENT = {tip: 0.6};
 
 // Kept here because GNOME switches extensions off while the screen is locked.
 let current = checkLook('', 1, 'arrow', false, true);
@@ -110,7 +111,7 @@ export function drawShape(cr, width, rgb) {
     SHAPES[current.shape](cr);
     // Lighter at the tip, which keeps the shape visible on a background of the same colour.
     const gradient = new Cairo.LinearGradient(0, 0, 0.35, 0.75);
-    gradient.addColorStopRGBA(0, ...rgb.map(v => v + (1 - v) * TIP_LIGHT), 1);
+    gradient.addColorStopRGBA(0, ...rgb.map(v => v + (1 - v) * GRADIENT.tip), 1);
     gradient.addColorStopRGBA(1, ...rgb, 1);
     cr.setSource(gradient);
     cr.fill();

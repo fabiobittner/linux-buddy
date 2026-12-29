@@ -51,6 +51,11 @@ coverage:
     cargo llvm-cov report --cobertura --output-path coverage.xml
     cargo llvm-cov report
 
+# Try the arrow in the browser, with controls for its look and its movement
+[group('test')]
+tryout:
+    python3 tests/tryout/serve.py
+
 # Build the package, as it gets installed
 [group('build')]
 build:
