@@ -20,6 +20,7 @@ pub enum Phase {
     Speaking,
     /// The arrow stays where it is until the user has clicked there.
     Waiting,
+    WaitingForScroll,
     Dictating,
     /// The dictation is over, and its text will appear in a moment.
     Writing,
@@ -33,6 +34,7 @@ impl Phase {
             Self::Thinking => "thinking",
             Self::Speaking => "speaking",
             Self::Waiting => "waiting",
+            Self::WaitingForScroll => "waitingForScroll",
             Self::Dictating => "dictating",
             Self::Writing => "writing",
         }
@@ -63,6 +65,9 @@ pub trait Desktop: Send + Sync {
     /// Returns once the user has clicked at the spot that the arrow points to. A click since the
     /// arrow set off counts as well.
     async fn wait_for_click(&self) -> Result<()>;
+    /// Returns once the user has scrolled the window in front or under the mouse and has stopped.
+    /// Scrolling since the last picture counts as well.
+    async fn wait_for_scroll(&self) -> Result<()>;
     /// Gives menus and windows time to open after a click.
     async fn settle(&self);
     /// Puts text into the app that the user is working in.

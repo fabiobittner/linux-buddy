@@ -33,7 +33,7 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 13;
+const OVERLAY_VERSION: u32 = 14;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
@@ -64,6 +64,11 @@ trait Overlay {
     fn suggest(&self, questions: &[String]) -> zbus::Result<()>;
     fn keys_changed(&self) -> zbus::Result<()>;
     fn watch_target(&self) -> zbus::Result<()>;
+    /// Remembers what the windows show now, to notice later that the user has scrolled.
+    fn remember_windows(&self) -> zbus::Result<()>;
+    fn watch_scroll(&self) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn scrolled(&self) -> zbus::Result<()>;
     fn is_settled(&self) -> zbus::Result<bool>;
     fn is_held(&self) -> zbus::Result<bool>;
     #[zbus(signal)]
@@ -431,6 +436,9 @@ impl Desktop for Gnome {
         // A task of its own, so that the file is deleted even if the question is cancelled.
         let start = Instant::now();
         let bytes = tokio::spawn(take_screenshot(self.connection.clone())).await??;
+        if let Err(error) = self.overlay.remember_windows().await {
+            tracing::warn!("scrolling will go unnoticed: {error}");
+        }
         tracing::debug!("GNOME took {:.2} s for the picture", start.elapsed().as_secs_f64());
         tokio::task::spawn_blocking(move || {
             let picture = image::load_from_memory(&bytes).context("the screenshot is damaged")?;
@@ -501,6 +509,13 @@ impl Desktop for Gnome {
         let mut clicked = self.overlay.receive_target_clicked().await?;
         self.overlay.watch_target().await?;
         clicked.next().await.context("the Linux Buddy extension stopped")?;
+        Ok(())
+    }
+
+    async fn wait_for_scroll(&self) -> Result<()> {
+        let mut scrolled = self.overlay.receive_scrolled().await?;
+        self.overlay.watch_scroll().await?;
+        scrolled.next().await.context("the Linux Buddy extension stopped")?;
         Ok(())
     }
 

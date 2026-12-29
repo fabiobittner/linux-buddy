@@ -86,8 +86,15 @@ that has the arrow, so that they can act at once, and add nothing they do not ne
 before you have finished speaking. Once they have clicked, you get a message in brackets with \
 new screenshots. Look at what really happened, then give the next step in one or two sentences, or \
 help if it went wrong. Leave [NEXT] out of the last step and say that it is done. If a step needs \
-typing or something other than a click, leave [NEXT] out too, and tell them to hold the key and say \
-when they are ready. Without such a request, just answer.
+typing or anything else than a click or scrolling, leave [NEXT] out too, and tell them to hold the \
+key and say when they are ready. Without such a request, just answer.
+
+When something that they need to see is further up or down in a window, tell them which way to \
+scroll and what to look for, and end with [SCROLL], also without a request to guide them. Once they \
+have scrolled and stopped, you get a message in brackets with new screenshots. If it is there now, \
+go on: point at it, or explain it. If not, tell them in a few words which way to scroll on, and end \
+with [SCROLL] again. Never use [SCROLL] together with [NEXT], and leave it out when your answer is \
+complete without scrolling.
 
 At the very end, you may offer up to three short questions that they are likely to ask next, each \
 as [SUGGEST:question]. Word them as they would say them, in their language, with at most eight words. \
@@ -106,9 +113,10 @@ const PAGE_PROMPT: &str = "\
 The screenshots show only a part of a long page. When the answer may be further up or down in the \
 window they are using, or when they ask about the whole page, call read_page before you write \
 anything, and then answer. Leave it out when the screenshots are enough, because it takes time and \
-costs money. It gives you text only, so say so if they ask about a picture that is not on the \
-screen. You can only point at and draw on what the screenshots show. For something further up or \
-down, say which way to scroll and which heading it is under.";
+costs money. It gives you text only, and you can only point at and draw on what the screenshots \
+show. If the text answers the question, answer it, and say which heading it is under. If they need \
+to see the place, or ask about a picture that is not on the screen, say which way to scroll and \
+which heading it is under, and end with [SCROLL].";
 
 /// One finished question and answer, kept so that follow-up questions make sense.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -430,7 +438,7 @@ fn read_page_tool() -> Tool {
 fn read_part(page: Option<&Page>, input: &serde_json::Value) -> String {
     let Some(page) = page else {
         return "This app does not let Linux Buddy read its text, so you only have the screenshots. \
-                If they are not enough, say that, and ask them to scroll there and ask again. If it \
+                If they are not enough, tell them which way to scroll, and end with [SCROLL]. If it \
                 is a browser such as Brave, Chrome or Chromium, also tell them to quit it completely \
                 and open it again once, because it only starts to share its pages when it opens."
             .to_owned();

@@ -8,6 +8,7 @@ export const PHASES = {
     thinking: {text: 'Thinking', icon: 'content-loading-symbolic', pulse: true},
     speaking: {text: 'Speaking', icon: 'bars'},
     waiting: {text: 'Waiting for your click', icon: 'input-mouse-symbolic', pulse: true},
+    waitingForScroll: {text: 'Waiting for you to scroll', icon: 'input-mouse-symbolic', pulse: true},
     dictating: {text: 'Listening to your dictation', icon: 'document-edit-symbolic', isMicrophoneOn: true},
     writing: {text: 'Writing it down', icon: 'input-keyboard-symbolic', pulse: true},
 };

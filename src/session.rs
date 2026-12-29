@@ -38,6 +38,7 @@ const STEP_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_SUGGESTIONS: usize = 3;
 /// Tells Claude why it is asked again.
 pub const STEP_DONE: &str = "[The user clicked where the arrow pointed. This is the screen now.]";
+pub const SCROLLED: &str = "[The user scrolled. This is the screen now.]";
 /// While a key is held, GNOME reports it as pressed again every few milliseconds.
 const KEY_REPEAT: Duration = Duration::from_millis(200);
 /// Older questions are forgotten, which keeps the cost of each question flat.
@@ -118,13 +119,45 @@ struct View {
     window: Option<String>,
 }
 
+/// What the user has to do before the answer goes on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Action {
+    /// Click where the arrow points.
+    Click,
+    Scroll,
+}
+
+impl Action {
+    fn phase(self) -> Phase {
+        match self {
+            Self::Click => Phase::Waiting,
+            Self::Scroll => Phase::WaitingForScroll,
+        }
+    }
+
+    /// What Claude is told once it is done.
+    fn message(self) -> &'static str {
+        match self {
+            Self::Click => STEP_DONE,
+            Self::Scroll => SCROLLED,
+        }
+    }
+
+    async fn wait(self, desktop: &dyn Desktop) -> Result<()> {
+        match self {
+            Self::Click => desktop.wait_for_click().await,
+            Self::Scroll => desktop.wait_for_scroll().await,
+        }
+    }
+}
+
 /// How a piece of work ended.
 enum Outcome {
     Answered(Answer),
-    /// The user clicked where the arrow pointed.
-    Clicked,
-    /// The screen shows what the click did.
-    StepDone(Stopwatch),
+    /// The user did what the answer asked for.
+    Acted(Action),
+    /// The screen shows what that did.
+    StepDone(Action, Stopwatch),
     /// Nothing happened for a long time.
     GaveUp,
     Dictated(String),
@@ -134,18 +167,18 @@ enum Outcome {
 
 struct Answer {
     exchange: Exchange,
-    /// The guide goes on after the user has clicked at the spot.
-    has_next_step: bool,
+    /// The answer goes on after the user has done this.
+    next: Option<Action>,
     /// The user did not wait for the end of the sentence.
-    has_clicked: bool,
+    has_acted: bool,
     suggestions: Vec<String>,
 }
 
 enum Question {
     Spoken(Box<dyn Recording>),
     Typed(String),
-    /// Goes on with a guide. The time runs since the click.
-    StepDone(Stopwatch),
+    /// Goes on with a guide. The time runs since the click, or since the end of the scrolling.
+    StepDone(Action, Stopwatch),
 }
 
 pub struct Session {
@@ -317,8 +350,8 @@ impl Session {
     async fn go_on(&mut self, outcome: Outcome) -> Result<()> {
         match outcome {
             Outcome::Answered(answer) => self.finish_answer(answer).await,
-            Outcome::Clicked => self.go_to_next_step().await,
-            Outcome::StepDone(watch) => self.ask(Question::StepDone(watch)).await,
+            Outcome::Acted(action) => self.go_to_next_step(action).await,
+            Outcome::StepDone(action, watch) => self.ask(Question::StepDone(action, watch)).await,
             Outcome::Dictated(text) => {
                 anyhow::ensure!(!text.is_empty(), "I did not hear anything to write down.");
                 // The space lets the next dictation go on right behind this one.
@@ -337,7 +370,7 @@ impl Session {
     }
 
     async fn finish_answer(&mut self, answer: Answer) -> Result<()> {
-        let Answer { exchange, has_next_step, has_clicked, suggestions } = answer;
+        let Answer { exchange, next, has_acted, suggestions } = answer;
         send(&self.events, Event::Answered(exchange.clone())).await;
         self.history.push_back(exchange);
         // A guide keeps its beginning, where the user said what they want.
@@ -345,19 +378,19 @@ impl Session {
             self.history.pop_front();
         }
         let parts = self.parts()?;
-        if has_next_step && self.steps < MAX_STEPS {
+        if let Some(action) = next.filter(|_| self.steps < MAX_STEPS) {
             self.steps += 1;
-            if has_clicked {
-                return self.go_to_next_step().await;
+            if has_acted {
+                return self.go_to_next_step(action).await;
             }
-            announce(&parts, &self.events, Phase::Waiting).await;
+            announce(&parts, &self.events, action.phase()).await;
             let desktop = Arc::clone(&parts.desktop);
             self.state = State::Busy(Task(tokio::spawn(async move {
-                let Ok(clicked) = timeout(STEP_TIMEOUT, desktop.wait_for_click()).await else {
+                let Ok(done) = timeout(STEP_TIMEOUT, action.wait(&*desktop)).await else {
                     return Ok(Outcome::GaveUp);
                 };
-                clicked?;
-                Ok(Outcome::Clicked)
+                done?;
+                Ok(Outcome::Acted(action))
             })));
             return Ok(());
         }
@@ -372,16 +405,16 @@ impl Session {
         Ok(())
     }
 
-    async fn go_to_next_step(&mut self) -> Result<()> {
+    async fn go_to_next_step(&mut self, action: Action) -> Result<()> {
         let watch = Stopwatch::since(Instant::now());
         let parts = self.parts()?;
-        // Shows right away that the click counted.
+        // Shows right away that it was noticed.
         announce(&parts, &self.events, Phase::Thinking).await;
         let desktop = Arc::clone(&parts.desktop);
         self.state = State::Busy(Task(tokio::spawn(async move {
             desktop.settle().await;
             watch.note(Moment::Settled);
-            Ok(Outcome::StepDone(watch))
+            Ok(Outcome::StepDone(action, watch))
         })));
         Ok(())
     }
@@ -487,13 +520,17 @@ struct Reply {
     text: String,
     has_next: bool,
     has_pointed: bool,
+    has_scroll: bool,
     suggestions: Vec<String>,
 }
 
 impl Reply {
-    /// Whether a guide goes on once the user has clicked at the arrow.
-    fn is_step(&self) -> bool {
-        self.has_next && self.has_pointed
+    fn next(&self) -> Option<Action> {
+        if self.has_scroll {
+            Some(Action::Scroll)
+        } else {
+            (self.has_next && self.has_pointed).then_some(Action::Click)
+        }
     }
 }
 
@@ -565,10 +602,10 @@ impl Turn {
         let mut trail = Vec::new();
         let mut watch = Stopwatch::since(Instant::now());
         let question = match question {
-            Question::StepDone(since_click) => {
+            Question::StepDone(action, since) => {
                 is_new = false;
-                watch = since_click;
-                STEP_DONE.to_owned()
+                watch = since;
+                action.message().to_owned()
             }
             Question::Typed(text) => text.trim().to_owned(),
             Question::Spoken(recording) => {
@@ -627,28 +664,30 @@ impl Turn {
                 self.parts.audio.play(sound_out),
             )
         };
-        let clicking = async {
+        let acting = async {
             is_known.notified().await;
-            has_pointed.notified().await;
-            if !reply.get().is_some_and(Reply::is_step) {
-                std::future::pending::<()>().await;
+            let Some(action) = reply.get().and_then(Reply::next) else {
+                return std::future::pending().await;
+            };
+            if action == Action::Click {
+                has_pointed.notified().await;
             }
-            self.parts.desktop.wait_for_click().await
+            action.wait(&*self.parts.desktop).await
         };
-        let has_clicked = tokio::select! {
+        let has_acted = tokio::select! {
             result = answering => {
                 result?;
                 false
             }
             // Leaving here stops the voice.
-            Ok(()) = clicking => true,
+            Ok(()) = acting => true,
         };
         tracing::debug!("answered: {}", describe(&watch.times()));
         send(&self.events, Event::Timed(watch.times())).await;
         let reply = reply.into_inner().context("the answer got lost")?;
         Ok(Outcome::Answered(Answer {
-            has_next_step: reply.is_step(),
-            has_clicked,
+            next: reply.next(),
+            has_acted,
             exchange: Exchange { question, answer: reply.text },
             suggestions: reply.suggestions,
         }))
@@ -705,6 +744,10 @@ impl Turn {
                     }
                     ReplyPart::Next => {
                         reply.has_next = true;
+                        continue;
+                    }
+                    ReplyPart::Scroll => {
+                        reply.has_scroll = true;
                         continue;
                     }
                     ReplyPart::Style(style) => {
@@ -895,6 +938,7 @@ mod tests {
         fails: Mutex<Option<AnswerError>>,
         never_ends: bool,
         never_clicks: bool,
+        scroll_after: Duration,
         /// When the user stops speaking, counted from the start.
         quiet_since: Option<Duration>,
         is_key_held: bool,
@@ -921,6 +965,7 @@ mod tests {
                 fails: Mutex::default(),
                 never_ends: false,
                 never_clicks: false,
+                scroll_after: Duration::from_secs(30),
                 quiet_since: None,
                 is_key_held: false,
                 click_after: Duration::from_secs(30),
@@ -1001,6 +1046,11 @@ mod tests {
             }
             tokio::time::sleep(self.0.click_after).await;
             self.0.note("clicked");
+            Ok(())
+        }
+        async fn wait_for_scroll(&self) -> Result<()> {
+            tokio::time::sleep(self.0.scroll_after).await;
+            self.0.note("scrolled");
             Ok(())
         }
         async fn settle(&self) {}
@@ -1320,6 +1370,22 @@ mod tests {
         rig.until(Phase::Waiting).await;
         rig.until_idle().await;
         assert_eq!(rig.world.questions.lock().unwrap().len(), 1);
+    }
+
+    #[rstest]
+    #[case::after_the_voice(Duration::from_secs(30), true)]
+    #[case::during_the_voice(Duration::from_millis(100), false)]
+    #[tokio::test(start_paused = true)]
+    async fn goes_on_after_scrolling(#[case] scroll_after: Duration, #[case] has_waited: bool) {
+        let reply = Mutex::new(vec!["Scroll down to the refunds. [SCROLL]"]);
+        let mut rig = Rig::start(World { reply, scroll_after, ..World::default() }).await;
+        rig.send(Command::Ask("Where are the refunds?".into())).await;
+        let events = rig.until_idle().await;
+        assert_eq!(events.contains(&Event::Phase(Phase::WaitingForScroll)), has_waited);
+        let questions = rig.world.questions.lock().unwrap().clone();
+        assert_eq!(questions.len(), 1 + MAX_STEPS);
+        assert!(questions[1..].iter().all(|question| question == SCROLLED));
+        assert!(!rig.world.log().contains(&"clicked".to_owned()));
     }
 
     #[tokio::test(start_paused = true)]

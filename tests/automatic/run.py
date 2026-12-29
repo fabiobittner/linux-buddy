@@ -438,6 +438,35 @@ class Test:
         reads = re.findall(r"read \d+ elements of the page in [\d.]+ s", self.app_log())
         self.say(f"     {reads[-1] if reads else 'nothing was read'}")
 
+    def test_scroll(self):
+        """Linux Buddy asks to scroll, and goes on by itself once that has happened."""
+        page = self.desktop.folder / "prices.txt"
+        # Lines of different lengths, as in a real text.
+        page.write_text("".join(f"{number} " + "goods " * (number * 7 % 13) + "\n" for number in range(1, 301)))
+        window = self.desktop.start("prices", ["zenity", "--text-info", "--title=Prices", "--width=1200",
+                                               "--height=900", f"--filename={page}"])
+        self.desktop.evaluate("test.hidePicture(); test.move(960, 600); 1")
+        time.sleep(2.5)
+        self.command("ask", "Show me the prices on this page.")
+        try:
+            wait_until(lambda: self.phase() == "waitingForScroll", 40, "Asking to scroll")
+            self.next_answer(5)
+            self.desktop.picture("asks-to-scroll")
+            self.desktop.evaluate("test.move(900, 500); 1")
+            time.sleep(3)
+            self.check("Moving the mouse is not scrolling", self.phase() == "waitingForScroll", self.phase())
+            self.desktop.evaluate("test.scroll(960, 600, 6); 1")
+            start = time.monotonic()
+            wait_until(lambda: self.phase() == "thinking", 10, "Noticing the scrolling")
+            self.check("Notices the scrolling", True, f"after {time.monotonic() - start:.1f} s")
+            self.arrow_at(ROWS["guide"])
+            self.desktop.picture("scrolled")
+            self.next_answer()
+            self.check("Goes on after the scrolling", self.history()[-1]["question"] == "After scrolling")
+        finally:
+            window.terminate()
+            self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
+
     def test_stop(self):
         self.command("ask", "Tell me in detail what every setting on this page does.")
         wait_until(lambda: self.phase() == "speaking", 40, "The voice")
@@ -611,6 +640,7 @@ class Test:
         self.step("Picture board", self.test_board)
         self.step("Typed question", self.test_typed)
         self.step("Whole page", self.test_page)
+        self.step("Scrolling", self.test_scroll)
         self.step("Stopping", self.test_stop)
         self.step("Letting go", self.test_release)
         self.step("Silence", self.test_silence)

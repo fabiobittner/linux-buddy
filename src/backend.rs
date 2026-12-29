@@ -23,7 +23,7 @@ use crate::{
     look::Look,
     secrets::{self, Service},
     selftest::{self, Bench, ClaudeBench},
-    session::{Command, Event, Parts, STEP_DONE, Session},
+    session::{Command, Event, Parts, SCROLLED, STEP_DONE, Session},
     speech::{
         SpeechToText, TextToSpeech,
         cloud::{AssemblyAi, ElevenLabs},
@@ -438,8 +438,10 @@ impl Backend {
         if !self.config.history {
             return Ok(());
         }
-        if exchange.question == STEP_DONE {
-            "Next step".clone_into(&mut exchange.question);
+        match exchange.question.as_str() {
+            STEP_DONE => "Next step".clone_into(&mut exchange.question),
+            SCROLLED => "After scrolling".clone_into(&mut exchange.question),
+            _ => (),
         }
         self.history.add(exchange, now())?;
         self.show_history().await;

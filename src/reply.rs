@@ -13,7 +13,8 @@ pub const MAX_LABEL_CHARS: usize = 60;
 /// A bracket that stays open longer than this is ordinary text.
 const MAX_TAG_CHARS: usize = 500;
 const MAX_STYLE_CHARS: usize = 300;
-const TAG_NAMES: [&str; 7] = ["STYLE:", "POINT:", "LANG:", "DRAW:", "BOARD:", "SUGGEST:", "NEXT]"];
+const TAG_NAMES: [&str; 8] =
+    ["STYLE:", "POINT:", "LANG:", "DRAW:", "BOARD:", "SUGGEST:", "NEXT]", "SCROLL]"];
 
 /// A spot on one of the screenshots, in pixels of that screenshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +41,8 @@ pub enum ReplyPart {
     Style(String),
     /// Another step of a guide follows after this one.
     Next,
+    /// The answer goes on once the user has scrolled.
+    Scroll,
 }
 
 /// Incremental parser. Feed it text as it arrives and call [`ReplyParser::finish`] at the end.
@@ -161,6 +164,9 @@ fn parse_tag(tag: &str) -> Option<ReplyPart> {
     }
     if body == "NEXT" {
         return Some(ReplyPart::Next);
+    }
+    if body == "SCROLL" {
+        return Some(ReplyPart::Scroll);
     }
     if let Some(question) = body.strip_prefix("SUGGEST:") {
         let question = clean_label(question);
@@ -324,10 +330,14 @@ mod tests {
     #[case(1000)]
     fn reads_the_end_of_a_guide_and_suggestions(#[case] size: usize) {
         assert_eq!(
-            parse_in_chunks("Click [Next] there now. [NEXT][SUGGEST:And then?][SUGGEST: ]", size),
+            parse_in_chunks(
+                "Click [Next] there now. [NEXT][SCROLL][SUGGEST:And then?][SUGGEST: ]",
+                size
+            ),
             vec![
                 sentence("Click [Next] there now."),
                 ReplyPart::Next,
+                ReplyPart::Scroll,
                 ReplyPart::Suggestion("And then?".into()),
             ]
         );

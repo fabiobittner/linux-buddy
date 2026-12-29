@@ -24,6 +24,7 @@ Open "Linux Buddy" and follow the steps at the top of the settings. You need a [
 - **Dictate:** hold Ctrl+Alt+V, speak for up to three minutes, and let go. The text appears at your cursor. Linux Buddy never presses Enter.
 - **Circle** something with the mouse while you ask, and Claude gets a close-up of it.
 - **Whole pages:** if the answer isn't on the screen, Linux Buddy reads the text of the page without scrolling it, and tells you where to look. Quit and reopen Brave, Chrome or Chromium once after you install Linux Buddy, because they only notice at their start that they may share their pages.
+- **Scrolling:** if you need to see something further up or down, Linux Buddy asks you to scroll. When you stop, it looks again by itself and goes on.
 - **Step by step:** say "Guide me through it". The arrow waits for your click, then shows the next step, up to 15.
 - **Drawings:** Linux Buddy marks things on your screen, or explains how something works on a picture board.
 - **Your style:** say "shorter answers from now on", and it stays that way.
@@ -34,10 +35,10 @@ The menu of the icon in the top bar has your last three questions with their ans
 
 ## Privacy and cost
 
-- **Sent to Claude with each question:** your question, the last six questions and answers, a picture of each screen, the position of the mouse, what you circled, and how you like your answers. During a guide, a new picture follows after each click.
+- **Sent to Claude with each question:** your question, the last six questions and answers, a picture of each screen, the position of the mouse, what you circled, and how you like your answers. During a guide, a new picture follows after each click. If Linux Buddy asked you to scroll, one follows when you stop.
 - **Sent only if the answer isn't on the screen:** all text of the window you are using, for example a web page or an email, but not password fields. You can switch this off in the settings. It uses GNOME's interface for screen readers, which stays on until you run `gsettings set org.gnome.desktop.interface toolkit-accessibility false`.
 - **Stays on your computer:** your voice, dictated text, the history and the usage. Screenshots are deleted as soon as they are read, and dictated text is never stored.
-- **Cost:** you pay Claude through your own key, an estimated $0.01 per question with Claude Sonnet. Each step of a guide counts as a question. Reading a whole page adds one to three cents, and up to about 20 cents if it is very long. Speech is free.
+- **Cost:** you pay Claude through your own key, an estimated $0.01 per question with Claude Sonnet. Each step of a guide, and each look after scrolling, counts as a question. Reading a whole page adds one to three cents, and up to about 20 cents if it is very long. Speech is free.
 
 Speech was tested in German and English. The voice knows 31 languages, but not Norwegian. If you choose AssemblyAI and ElevenLabs instead, your voice and the answers go to them, and you pay them with your own keys. That also needs `elevenlabs_voice = "<voice ID>"` in `~/.config/linux-buddy/config.toml` and a restart.
 

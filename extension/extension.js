@@ -19,6 +19,7 @@ import {drawArrow, followAccent, getLook, setLook} from './look.js';
 import {mayMove} from './motion.js';
 import {Pen} from './pen.js';
 import {colorOf, PHASES} from './phases.js';
+import {ScrollWatch} from './scroll.js';
 import {Subtitles} from './subtitles.js';
 import {Trail} from './trail.js';
 
@@ -48,6 +49,9 @@ const INTERFACE = `
     <method name="Suggest"><arg type="as" direction="in" name="questions"/></method>
     <method name="KeysChanged"/>
     <method name="WatchTarget"/>
+    <method name="RememberWindows"/>
+    <method name="WatchScroll"/>
+    <signal name="Scrolled"/>
     <method name="IsSettled"><arg type="b" direction="out" name="settled"/></method>
     <method name="Insert"><arg type="s" direction="in" name="text"/></method>
     <method name="IsHeld"><arg type="b" direction="out" name="held"/></method>
@@ -87,7 +91,7 @@ const CLICK_CHECK_MS = 30;
 const NEW_WINDOW_MS = 500;
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 13;
+const VERSION = 14;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -149,6 +153,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._subtitles = new Subtitles(this._scale, question => this._emit('SuggestionChosen', new GLib.Variant('(s)', [question])));
         this._hold = new Hold(() => this._emit('KeysReleased', null));
         this._trail = new Trail(this._scale);
+        this._scroll = new ScrollWatch(() => this._emit('Scrolled', null));
         this._board = null;
         // Whether the current answer uses the board, and whether the user closed it meanwhile.
         this._isBoardInUse = false;
@@ -201,6 +206,8 @@ export default class LinuxBuddyExtension extends Extension {
         this._hold = null;
         this._trail.destroy();
         this._trail = null;
+        this._scroll.forget();
+        this._scroll = null;
         stopInserting();
         restoreKeys();
         this._subtitles = null;
@@ -234,6 +241,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._subtitles?.clear();
         this._hold?.stop();
         this._trail?.clear();
+        this._scroll?.forget();
         this._returnToPointer();
         this._cancelHiding();
         this._chase?.stop();
@@ -287,6 +295,8 @@ export default class LinuxBuddyExtension extends Extension {
             // While it speaks and waits, a click at the arrow counts.
             if (phase !== 'speaking' && phase !== 'waiting')
                 this._stopWatching();
+            if (phase !== 'speaking' && phase !== 'waitingForScroll')
+                this._scroll.stop();
             if (['listening', 'thinking', 'dictating', 'writing'].includes(phase)) {
                 this._isBoardInUse = false;
                 this._isBoardUnwanted = false;
@@ -297,6 +307,7 @@ export default class LinuxBuddyExtension extends Extension {
             if (phase === 'idle') {
                 // The answer is over, so a picture from the history may open again.
                 this._isBoardUnwanted = false;
+                this._scroll.forget();
                 if (this._isPointing || !this._marks.isEmpty || !this._subtitles.isEmpty)
                     this._returnLater();
                 if (!this._pen.isDrawing)
@@ -415,6 +426,15 @@ export default class LinuxBuddyExtension extends Extension {
             this._isClickWanted = true;
             this._reportClick();
         });
+    }
+
+    // The app has just taken the picture that Claude gets.
+    RememberWindowsAsync(_params, invocation) {
+        this._answer(invocation, () => this._scroll.remember());
+    }
+
+    WatchScrollAsync(_params, invocation) {
+        this._answer(invocation, () => this._scroll.start());
     }
 
     // Whether nothing is opening any more.

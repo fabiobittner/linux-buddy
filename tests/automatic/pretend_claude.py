@@ -11,6 +11,8 @@ import time
 
 ANSWERS = [
     ("clicked", "[LANG:en][POINT:830,462:Headphones:screen1]Well done. Now click on Headphones."),
+    ("scrolled", "[LANG:en][POINT:960,600:Prices:screen1]Here are the prices."),
+    ("prices", "[LANG:en]The prices are further down. Please scroll down until you see them. [SCROLL]"),
     ("volume", "[LANG:en][POINT:530,461:Sound:screen1]Click on Sound in the list on the left. There you can "
                "change the volume. [SUGGEST:How do I mute it?]"),
     ("mute", "[LANG:en]Click on the small loudspeaker next to the volume."),
