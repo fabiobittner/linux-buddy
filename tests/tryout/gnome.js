@@ -4,9 +4,8 @@
 export class Cairo {
     constructor(canvas) {
         this._cr = canvas.getContext('2d');
-        for (const name of ['scale', 'translate', 'moveTo', 'lineTo', 'arc', 'closePath'])
+        for (const name of ['scale', 'translate', 'moveTo', 'lineTo', 'closePath'])
             this[name] = (...values) => this._cr[name](...values);
-        this.curveTo = (...values) => this._cr.bezierCurveTo(...values);
         this.newPath = () => this._cr.beginPath();
         this.fillPreserve = () => this._cr.fill();
         this.strokePreserve = () => this._cr.stroke();

@@ -33,7 +33,7 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 12;
+const OVERLAY_VERSION: u32 = 13;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
@@ -56,13 +56,7 @@ trait Overlay {
     fn get_state(&self) -> zbus::Result<String>;
     fn get_trail(&self) -> zbus::Result<Vec<(u32, f64, f64)>>;
     fn set_phase(&self, phase: &str) -> zbus::Result<()>;
-    fn set_look(
-        &self,
-        size: f64,
-        shape: &str,
-        is_always_visible: bool,
-        has_icon: bool,
-    ) -> zbus::Result<()>;
+    fn set_look(&self, size: f64, is_always_visible: bool, has_icon: bool) -> zbus::Result<()>;
     fn set_recent(&self, entries: &[(u64, String, String, bool)]) -> zbus::Result<()>;
     fn open_board(&self, title: &str) -> zbus::Result<()>;
     fn close_board(&self) -> zbus::Result<()>;
@@ -261,7 +255,7 @@ impl Gnome {
 
     pub async fn set_look(&self, look: &Look) -> Result<()> {
         self.overlay
-            .set_look(look.size, look.shape.name(), look.always_visible, look.top_bar_icon)
+            .set_look(look.size, look.always_visible, look.top_bar_icon)
             .await
             .context("could not change the look of the arrow")
     }

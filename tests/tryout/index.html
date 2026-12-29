@@ -23,7 +23,6 @@ button[aria-pressed=true] { background: var(--blue); border-color: var(--blue); 
 output { float: right; }
 input, select { display: block; width: 100%; accent-color: var(--blue); }
 input { height: 40px; margin: 0; }
-#shapes { text-transform: capitalize; }
 </style>
 <script type="importmap">{"imports": {"cairo": "./gnome.js", "gi://Clutter": "./gnome.js", "gi://St": "./gnome.js"}}</script>
 </head>
@@ -43,7 +42,6 @@ input { height: 40px; margin: 0; }
 <label>Gradient <output></output><input id="gradient" type="range" min="0" max="100" step="5" data-unit=" %"></label>
 <label>Size <output></output><input id="size" type="range" min="0.5" max="3" step="0.25" value="1" data-unit="×"></label>
 <label>Movement<select id="movement"></select></label>
-<label>Shape<select id="shapes"></select></label>
 <label>Accent color<select id="accent"></select></label>
 <label>See it as<select id="vision"></select></label>
 <div id="actions"><button type="reset">Back to the app's look</button><button type="button" id="copy">Copy the values</button></div>

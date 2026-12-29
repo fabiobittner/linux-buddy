@@ -15,7 +15,7 @@ import {Hold} from './hold.js';
 import {Indicator, startPulse} from './indicator.js';
 import {insertText, stop as stopInserting} from './insert.js';
 import {allowInMenus, restore as restoreKeys} from './keys.js';
-import {drawShape, followAccent, getLook, setLook} from './look.js';
+import {drawArrow, followAccent, getLook, setLook} from './look.js';
 import {mayMove} from './motion.js';
 import {colorOf, PHASES} from './phases.js';
 import {Subtitles} from './subtitles.js';
@@ -37,7 +37,6 @@ const INTERFACE = `
     </method>
     <method name="SetLook">
       <arg type="d" direction="in" name="size"/>
-      <arg type="s" direction="in" name="shape"/>
       <arg type="b" direction="in" name="isAlwaysVisible"/>
       <arg type="b" direction="in" name="hasIcon"/>
     </method>
@@ -70,7 +69,7 @@ const INTERFACE = `
 </node>`;
 
 const BUDDY_SIZE = 20;
-// Room for what reaches beyond the tip, as a share of the shape's size.
+// Room for what reaches beyond the tip, as a share of the arrow's size.
 const BUDDY_MARGIN = 0.2;
 const MAX_LABEL_LENGTH = 60;
 // How long the arrow and the marks stay after the answer has been read.
@@ -87,7 +86,7 @@ const CLICK_CHECK_MS = 30;
 const NEW_WINDOW_MS = 500;
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 12;
+const VERSION = 13;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -274,9 +273,9 @@ export default class LinuxBuddyExtension extends Extension {
         });
     }
 
-    SetLookAsync([size, shape, isAlwaysVisible, hasIcon], invocation) {
+    SetLookAsync([size, isAlwaysVisible, hasIcon], invocation) {
         this._answer(invocation, () => {
-            setLook(size, shape, isAlwaysVisible, hasIcon);
+            setLook(size, isAlwaysVisible, hasIcon);
             this._applyLook();
             this._updateIndicator();
             // Shows the new look for a moment, even if the arrow hides itself.
@@ -532,7 +531,7 @@ export default class LinuxBuddyExtension extends Extension {
         const [surfaceWidth] = area.get_surface_size();
         const width = surfaceWidth / (1 + 2 * BUDDY_MARGIN);
         cr.translate(width * BUDDY_MARGIN, width * BUDDY_MARGIN);
-        drawShape(cr, width, colorOf(this._phase, getLook()));
+        drawArrow(cr, width, colorOf(this._phase, getLook()));
         cr.$dispose();
     }
 

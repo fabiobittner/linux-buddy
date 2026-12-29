@@ -15,7 +15,7 @@ use crate::{
     backend::{Change, LANGUAGES, Request, Status, Update},
     config::SpeechMode,
     desktop::gnome::{Keys, MenuChoice},
-    look::{CursorShape, Look},
+    look::Look,
     secrets::Service,
     session::{Command, Event},
     usage::{Period, Summary},
@@ -89,7 +89,6 @@ struct Settings {
     style: adw::EntryRow,
     limit: gtk::SpinButton,
     size: gtk::DropDown,
-    shape: gtk::DropDown,
     visibility: gtk::DropDown,
     top_bar_icon: gtk::Switch,
     speech: gtk::DropDown,
@@ -399,7 +398,6 @@ impl Settings {
             size: gtk::DropDown::from_strings(&SIZES.map(|(_, name)| name)),
             top_bar_icon: gtk::Switch::builder().halign(gtk::Align::Start).build(),
             visibility: gtk::DropDown::from_strings(&["Only while I use it", "Always"]),
-            shape: gtk::DropDown::from_strings(&CursorShape::ALL.map(CursorShape::title)),
             speech: gtk::DropDown::from_strings(&[
                 "On this computer (free)",
                 "AssemblyAI and ElevenLabs (paid)",
@@ -446,7 +444,7 @@ impl Settings {
                 this.change(Change::MonthlyLimit(this.limit()));
             }
         });
-        for list in [&self.size, &self.shape, &self.visibility] {
+        for list in [&self.size, &self.visibility] {
             let this = Rc::downgrade(self);
             list.connect_selected_notify(move |_| {
                 if let Some(this) = this.upgrade() {
@@ -476,10 +474,9 @@ impl Settings {
 
     /// The look that the controls show.
     fn look(&self) -> Look {
-        let (size, shape) = (self.size.selected() as usize, self.shape.selected() as usize);
+        let size = self.size.selected() as usize;
         Look {
             size: SIZES.get(size).map_or(1.0, |(size, _)| *size),
-            shape: CursorShape::ALL.get(shape).copied().unwrap_or_default(),
             always_visible: self.visibility.selected() == 1,
             top_bar_icon: self.top_bar_icon.is_active(),
             ..Look::default()
@@ -522,7 +519,6 @@ impl Settings {
             &self.speed,
             &self.speech,
             &self.size,
-            &self.shape,
             &self.visibility,
         ] {
             list.add_css_class("flat");
@@ -572,7 +568,6 @@ impl Settings {
             "Arrow",
             &[
                 setting("Si_ze", &self.size),
-                setting("S_hape", &self.shape),
                 setting("Show it _next to the mouse", &self.visibility),
                 setting("Icon in the top _bar", &self.top_bar_icon),
             ],
@@ -655,8 +650,6 @@ impl Settings {
         self.limit.set_value(config.monthly_limit.unwrap_or(0.0));
         let look = &config.look;
         self.size.set_selected(nearest(&SIZES.map(|(size, _)| size), look.size));
-        let shape = CursorShape::ALL.iter().position(|shape| *shape == look.shape);
-        self.shape.set_selected(shape.unwrap_or(0) as u32);
         self.visibility.set_selected(u32::from(look.always_visible));
         self.top_bar_icon.set_active(look.top_bar_icon);
         self.speech.set_selected(u32::from(config.speech == SpeechMode::Cloud));

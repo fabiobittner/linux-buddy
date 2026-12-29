@@ -128,10 +128,12 @@ mod tests {
     }
 
     #[test]
-    fn ignores_the_former_color_of_the_arrow() {
-        let config: Config = toml::from_str("[look]\ncolor = \"#1a5fd6\"\nsize = 2.0").unwrap();
+    fn ignores_the_former_color_and_shape_of_the_arrow() {
+        let config: Config =
+            toml::from_str("[look]\ncolor = \"#1a5fd6\"\nshape = \"heart\"\nsize = 2.0").unwrap();
         assert_eq!(config.look.size, 2.0);
-        assert!(!toml::to_string(&config).unwrap().contains("color"));
+        let saved = toml::to_string(&config).unwrap();
+        assert!(!saved.contains("color") && !saved.contains("shape"));
     }
 
     #[test]

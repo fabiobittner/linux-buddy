@@ -1,6 +1,6 @@
 // The tryout page: the arrow as the extension draws and moves it, with controls.
 import {BESIDE, Chase, SPRING} from '../extension/chase.js';
-import {drawShape, getLook, GRADIENT, setLook, SHADOW, SHAPES} from '../extension/look.js';
+import {drawArrow, getLook, GRADIENT, setLook, SHADOW} from '../extension/look.js';
 import {colorOf, PHASES} from '../extension/phases.js';
 import {Cairo, desktop} from './gnome.js';
 
@@ -44,7 +44,7 @@ function show() {
     GRADIENT.tip = value('gradient') / 100;
     SPRING.eagerness = MOVEMENTS[get('movement').value];
     desktop.accent = ACCENTS[get('accent').value];
-    setLook(value('size'), get('shapes').value, true, true);
+    setLook(value('size'), true, true);
 
     const canvas = get('shape');
     canvas.width = canvas.height = CANVAS_SIZE * devicePixelRatio;
@@ -52,7 +52,7 @@ function show() {
     const cr = new Cairo(canvas);
     cr.scale(devicePixelRatio, devicePixelRatio);
     cr.translate(MARGIN, MARGIN);
-    drawShape(cr, ARROW_SIZE * getLook().size, colorOf(phase, getLook()));
+    drawArrow(cr, ARROW_SIZE * getLook().size, colorOf(phase, getLook()));
 
     get('arrow').classList.toggle('pulse', PHASES[phase].pulse ?? false);
     for (const button of get('phases').children)
@@ -73,7 +73,6 @@ for (const [name, {text}] of Object.entries(PHASES)) {
     get('phases').append(button);
 }
 fill('movement', Object.keys(MOVEMENTS), Object.keys(MOVEMENTS).find(name => MOVEMENTS[name] === SPRING.eagerness));
-fill('shapes', Object.keys(SHAPES));
 fill('accent', Object.keys(ACCENTS));
 fill('vision', Object.keys(VISIONS));
 // As the default values, so that the reset button brings them back.
