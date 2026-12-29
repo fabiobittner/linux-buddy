@@ -45,8 +45,8 @@ impl CursorShape {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Look {
-    /// Like `#1a5fd6`.
-    pub color: String,
+    /// Like `#1a5fd6`. Without it, the arrow has the accent color of the desktop.
+    pub color: Option<String>,
     /// 1 is the normal size.
     pub size: f64,
     pub shape: CursorShape,
@@ -59,7 +59,7 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Self {
-            color: "#1a5fd6".into(),
+            color: None,
             size: 1.0,
             shape: CursorShape::Arrow,
             always_visible: false,

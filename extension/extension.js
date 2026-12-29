@@ -12,10 +12,10 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Chase} from './chase.js';
 import {PictureBoard, ScreenMarks} from './drawing.js';
 import {Hold} from './hold.js';
-import {Indicator} from './indicator.js';
+import {Indicator, PHASES, startPulse} from './indicator.js';
 import {insertText, stop as stopInserting} from './insert.js';
 import {allowInMenus, restore as restoreKeys} from './keys.js';
-import {drawShape, getLook, setLook} from './look.js';
+import {drawShape, followAccent, getLook, setLook} from './look.js';
 import {mayMove} from './motion.js';
 import {Subtitles} from './subtitles.js';
 import {Trail} from './trail.js';
@@ -71,7 +71,7 @@ const INTERFACE = `
 
 const BUDDY_SIZE = 20;
 // Room for what reaches beyond the tip, as a share of the shape's size.
-const BUDDY_MARGIN = 0.15;
+const BUDDY_MARGIN = 0.2;
 // Distance to the pointer, as shares of its size.
 const FOLLOW_RIGHT = 0.9;
 const FOLLOW_DOWN = 0.4;
@@ -89,19 +89,11 @@ const CLICK_CHECK_MS = 30;
 // A new window needs a moment to open and to show its content.
 const NEW_WINDOW_MS = 500;
 
-// Without a colour, the arrow has the one that the user picked.
-const PHASES = {
-    idle: {},
-    listening: {color: [0.75, 0.11, 0.16]},
-    thinking: {pulse: true},
-    speaking: {},
-    waiting: {pulse: true},
-    dictating: {color: [0.10, 0.42, 0.20]},
-    writing: {pulse: true},
-};
+// GNOME's orange for a microphone that is on.
+const MICROPHONE_COLOR = [0.90, 0.38, 0];
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 10;
+const VERSION = 11;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -124,6 +116,10 @@ export default class LinuxBuddyExtension extends Extension {
         this._chase = new Chase(this._buddy, () => this._restingPlace(), (x, y) => this._moveTip(x, y));
         this._bubble = new St.Label({reactive: false, visible: false});
         this._applyLook();
+        St.ThemeContext.get_for_stage(global.stage).connectObject('changed', () => {
+            followAccent();
+            this._applyLook();
+        }, this);
         // Added straight to uiGroup: it stays above windows and full-screen apps.
         for (const actor of [this._bubble, this._buddy])
             Main.uiGroup.add_child(actor);
@@ -165,6 +161,7 @@ export default class LinuxBuddyExtension extends Extension {
         Gio.bus_unwatch_name(this._watch);
         Shell.AppSystem.get_default().disconnectObject(this);
         global.display.disconnectObject(this);
+        St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
         this._dbus.unexport();
         this._dbus = null;
         this._stopWatching();
@@ -532,14 +529,8 @@ export default class LinuxBuddyExtension extends Extension {
             this._hideLater();
         else
             this._showBuddy();
-        if (PHASES[phase].pulse && St.Settings.get().enable_animations) {
-            const pulse = new Clutter.PropertyTransition({
-                property_name: 'opacity', duration: 700, repeat_count: -1, auto_reverse: true,
-            });
-            pulse.set_from(255);
-            pulse.set_to(110);
-            this._buddy.add_transition('opacity', pulse);
-        }
+        if (PHASES[phase].pulse)
+            startPulse(this._buddy);
     }
 
     _draw(area) {
@@ -547,7 +538,7 @@ export default class LinuxBuddyExtension extends Extension {
         const [surfaceWidth] = area.get_surface_size();
         const width = surfaceWidth / (1 + 2 * BUDDY_MARGIN);
         cr.translate(width * BUDDY_MARGIN, width * BUDDY_MARGIN);
-        drawShape(cr, width, PHASES[this._phase].color ?? getLook().rgb);
+        drawShape(cr, width, PHASES[this._phase].isMicrophoneOn ? MICROPHONE_COLOR : getLook().rgb);
         cr.$dispose();
     }
 

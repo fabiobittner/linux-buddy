@@ -1,4 +1,6 @@
 // The shapes of the arrow. The user picks shape, colour and size in the Linux Buddy window.
+import Cairo from 'cairo';
+import St from 'gi://St';
 
 // Every shape has its tip at 0, 0.
 const SHAPES = {
@@ -39,8 +41,14 @@ const SHAPES = {
 const MIN_SIZE = 0.5;
 const MAX_SIZE = 3;
 
+// As shares of the shape's size. Cairo has no blur, so faint outlines around a filled shape add up to a
+// soft shadow.
+const SHADOW = {drop: 0.03, spread: 0.075, steps: 6, outline: 0.104, fill: 0.63};
+// How far the tip is on the way to white.
+const TIP_LIGHT = 0.6;
+
 // Kept here because GNOME switches extensions off while the screen is locked.
-let current = checkLook('#1a5fd6', 1, 'arrow', false, true);
+let current = checkLook('', 1, 'arrow', false, true);
 
 function polygon(cr, points) {
     points.forEach(([x, y], i) => i === 0 ? cr.moveTo(x, y) : cr.lineTo(x, y));
@@ -52,7 +60,13 @@ function luminance(rgb) {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+function accentColor() {
+    return St.ThemeContext.get_for_stage(global.stage).get_accent_color()[0].to_string().slice(0, 7);
+}
+
 function checkLook(color, size, shape, isAlwaysVisible, hasIcon) {
+    const isAccent = color === '';
+    color ||= accentColor();
     if (!/^#[0-9a-f]{6}$/i.test(color))
         throw new Error('unknown color');
     if (!(size >= MIN_SIZE && size <= MAX_SIZE))
@@ -61,9 +75,9 @@ function checkLook(color, size, shape, isAlwaysVisible, hasIcon) {
         throw new Error('unknown shape');
     const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16) / 255);
     const light = luminance(rgb);
-    // Black or white, whichever is easier to read on this colour. Always at least 4.5 to 1.
-    const textColor = 1.05 / (light + 0.05) >= (light + 0.05) / 0.05 ? 'white' : 'black';
-    return {color, size, shape, isAlwaysVisible, hasIcon, rgb, textColor};
+    // Like GNOME, white on accent colours. On others, black or white, whichever is easier to read.
+    const textColor = isAccent || 1.05 / (light + 0.05) >= (light + 0.05) / 0.05 ? 'white' : 'black';
+    return {color, isAccent, size, shape, isAlwaysVisible, hasIcon, rgb, textColor};
 }
 
 export const getLook = () => current;
@@ -72,16 +86,32 @@ export function setLook(color, size, shape, isAlwaysVisible, hasIcon) {
     current = checkLook(color, size, shape, isAlwaysVisible, hasIcon);
 }
 
+/** Takes over a new accent colour of the desktop, unless the user picked a colour. */
+export function followAccent() {
+    if (current.isAccent)
+        setLook('', current.size, current.shape, current.isAlwaysVisible, current.hasIcon);
+}
+
 /** Draws the chosen shape. `rgb` overrides its colour while a phase has one of its own. */
 export function drawShape(cr, width, rgb) {
-    cr.save();
     cr.scale(width, width);
+    cr.setLineJoin(1);
+    cr.translate(0, SHADOW.drop);
     SHAPES[current.shape](cr);
-    cr.restore();
-    cr.setSourceRGBA(...rgb, 1);
+    cr.setSourceRGBA(0, 0, 0, SHADOW.fill);
     cr.fillPreserve();
-    // A white edge keeps the shape visible on a background of the same colour.
-    cr.setSourceRGBA(1, 1, 1, 0.9);
-    cr.setLineWidth(width * 0.05);
-    cr.stroke();
+    cr.setSourceRGBA(0, 0, 0, SHADOW.outline);
+    for (let i = 1; i <= SHADOW.steps; i++) {
+        cr.setLineWidth(2 * SHADOW.spread * i / SHADOW.steps);
+        cr.strokePreserve();
+    }
+    cr.newPath();
+    cr.translate(0, -SHADOW.drop);
+    SHAPES[current.shape](cr);
+    // Lighter at the tip, which keeps the shape visible on a background of the same colour.
+    const gradient = new Cairo.LinearGradient(0, 0, 0.35, 0.75);
+    gradient.addColorStopRGBA(0, ...rgb.map(v => v + (1 - v) * TIP_LIGHT), 1);
+    gradient.addColorStopRGBA(1, ...rgb, 1);
+    cr.setSource(gradient);
+    cr.fill();
 }
