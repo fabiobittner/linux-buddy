@@ -1,11 +1,12 @@
 // What Linux Buddy can be doing, and how the arrow and the top bar show it.
 
-// `null` stands for the icon of Linux Buddy, and `microphone` for the one that fits the volume.
+// `null` stands for the icon of Linux Buddy, `microphone` for the one that fits the volume, and
+// `bars` for bars that move like a voice.
 export const PHASES = {
     idle: {text: 'Ready', icon: null},
     listening: {text: 'Listening', icon: 'microphone', isMicrophoneOn: true},
     thinking: {text: 'Thinking', icon: 'content-loading-symbolic', pulse: true},
-    speaking: {text: 'Speaking', icon: 'audio-volume-high-symbolic'},
+    speaking: {text: 'Speaking', icon: 'bars'},
     waiting: {text: 'Waiting for your click', icon: 'input-mouse-symbolic', pulse: true},
     dictating: {text: 'Listening to your dictation', icon: 'document-edit-symbolic', isMicrophoneOn: true},
     writing: {text: 'Writing it down', icon: 'input-keyboard-symbolic', pulse: true},

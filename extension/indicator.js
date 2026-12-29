@@ -11,6 +11,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 
+import {Bars} from './bars.js';
 import {mayMove} from './motion.js';
 import {PHASES} from './phases.js';
 
@@ -43,8 +44,13 @@ export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends
         super._init(0.5, 'Linux Buddy');
         this._ownIcon = Gio.icon_new_for_string(`${path}/linux-buddy-symbolic.svg`);
         this._icon = new St.Icon({style_class: 'system-status-icon'});
-        this._icon.set_pivot_point(0.5, 0.5);
-        this.add_child(this._icon);
+        this._bars = new Bars();
+        // Holds the icon and the bars, of which only one is visible.
+        this._symbol = new St.BoxLayout();
+        this._symbol.set_pivot_point(0.5, 0.5);
+        this._symbol.add_child(this._icon);
+        this._symbol.add_child(this._bars.actor);
+        this.add_child(this._symbol);
         this._phase = 'idle';
         this._mixer = getMixerControl();
         this._mixer.connectObject(
@@ -125,6 +131,12 @@ export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends
     _showIcon() {
         const {icon, isMicrophoneOn} = PHASES[this._phase];
         const level = this._microphoneLevel();
+        this._icon.visible = icon !== 'bars';
+        if (icon === 'bars') {
+            this._bars.show();
+            return;
+        }
+        this._bars.hide();
         if (icon === 'microphone' || isMicrophoneOn && level === 'muted')
             this._icon.icon_name = `microphone-sensitivity-${level}-symbolic`;
         else
@@ -157,9 +169,9 @@ export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends
     _pop() {
         if (!mayMove())
             return;
-        this._icon.ease({
+        this._symbol.ease({
             scale_x: POP_SCALE, scale_y: POP_SCALE, duration: POP_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            onComplete: () => this._icon.ease({
+            onComplete: () => this._symbol.ease({
                 scale_x: 1, scale_y: 1, duration: SETTLE_MS, mode: Clutter.AnimationMode.EASE_OUT_ELASTIC,
             }),
         });

@@ -139,6 +139,7 @@ globalThis.test = {
             drawings: buddy._board?._sheet.get_n_children() ?? 0,
             hasTrail: buddy._trail?.isVisible ?? false,
             hasIcon: buddy._indicator?.visible ?? false,
+            hasBars: buddy._indicator?._bars.actor.visible ?? false,
             // GNOME's own style for a microphone that is on.
             isIconOrange: buddy._indicator?._icon.has_style_class_name('privacy-indicator') ?? false,
         };

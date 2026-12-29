@@ -441,6 +441,7 @@ class Test:
     def test_stop(self):
         self.command("ask", "Tell me in detail what every setting on this page does.")
         wait_until(lambda: self.phase() == "speaking", 40, "The voice")
+        self.check("The icon shows bars while Linux Buddy speaks", self.desktop.state()["hasBars"])
         time.sleep(1)
         start = time.monotonic()
         self.desktop.evaluate(f"test.keys({list(TALK)}, true); test.later(60, () => test.keys({list(reversed(TALK))}, false)); 1")
