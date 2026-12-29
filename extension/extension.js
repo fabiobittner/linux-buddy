@@ -109,8 +109,9 @@ export default class LinuxBuddyExtension extends Extension {
         // reactive: false lets clicks fall through to the app below.
         this._buddy = new St.DrawingArea({reactive: false, visible: false});
         this._buddy.connect('repaint', area => this._draw(area));
-        this._chase = new Chase(this._buddy, () => this._restingPlace(), (x, y) => this._moveTip(x, y));
-        this._pen = new Pen(this._buddy, this._scale, {
+        // The clock comes from everything on the screen, because the arrow itself can lie outside of it.
+        this._chase = new Chase(Main.uiGroup, () => this._restingPlace(), (x, y) => this._moveTip(x, y));
+        this._pen = new Pen(Main.uiGroup, this._scale, {
             tip: () => this._tip,
             move: (x, y) => this._moveTip(x, y),
             isBusy: () => Boolean(this._flight),
@@ -700,7 +701,7 @@ export default class LinuxBuddyExtension extends Extension {
             y: (start.y + target.y) / 2 - Math.min(distance * 0.2, 80),
         };
         this._flight = new Clutter.Timeline({
-            actor: this._buddy,
+            actor: Main.uiGroup,
             duration: Math.min(Math.max(distance / 0.8, 600), 1400),
             progress_mode: Clutter.AnimationMode.EASE_IN_OUT_CUBIC,
         });
