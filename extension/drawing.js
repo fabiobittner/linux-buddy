@@ -232,6 +232,19 @@ function sketch({shape, color, isFilled, points, getColors, hasEdge, scale}) {
     return {actor: area, path, show};
 }
 
+/**
+ * GNOME usually redraws only the part of the screen that changed. The blur would then mix what lies behind
+ * the glass with the glass of the last frame, which leaves a visible block. This lasts as long as the actor.
+ */
+function redrawFully(actor) {
+    const flag = Clutter.DrawDebugFlag.DISABLE_CLIPPED_REDRAWS;
+    // Another extension may need it too, and then it has to stay.
+    if (Clutter.get_debug_flags()[1] & flag)
+        return;
+    Clutter.add_debug_flags(0, flag, 0);
+    actor.connect('destroy', () => Clutter.remove_debug_flags(0, flag, 0));
+}
+
 function css(color, colors = COLORS) {
     return `rgb(${colors[color].join(',')})`;
 }
@@ -453,6 +466,7 @@ export class PictureBoard {
             }));
             this._actor.add_child(blur);
         }
+        redrawFully(this._actor);
         // Above the blur, which would wash it out.
         const edge = new St.Widget({reactive: false, width: this._actor.width, height: this._actor.height});
         this._setStyle(edge, glass => `border: 1px solid ${glass.edge}; border-radius: ${CORNER}px;`);
