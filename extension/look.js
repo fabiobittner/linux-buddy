@@ -15,11 +15,18 @@ export const GRADIENT = {tip: 0.6};
 // Kept here because GNOME switches extensions off while the screen is locked.
 let current = checkLook(1, false, true);
 
-/** Equilateral, with the tip at 0, 0, and leaning 22.5 degrees to the left like GNOME's pointer. */
+/**
+ * The arrow of the logo, pointing to the upper left. The outermost point of its round tip is at 0, 0.
+ * Its corners are parts of circles, and it is the same on both sides of the diagonal.
+ */
 function addOutline(cr) {
-    cr.moveTo(0, 0);
-    cr.lineTo(0.635, 0.487);
-    cr.lineTo(-0.104, 0.793);
+    const [tip, near, far, notch] = [0.071, 0.280, 0.621, 0.455];
+    const angles = [-200.8, -69.2, 67.8, 22.2, 159.2].map(degrees => degrees * Math.PI / 180);
+    cr.newPath();
+    cr.arc(tip, tip, 0.1, angles[0], angles[1]);
+    cr.arc(far, near, 0.1, angles[1], angles[2]);
+    cr.lineTo(notch, notch);
+    cr.arc(near, far, 0.1, angles[3], angles[4]);
     cr.closePath();
 }
 
@@ -55,11 +62,10 @@ export function drawArrow(cr, width, rgb) {
         cr.setLineWidth(2 * SHADOW.spread * i / SHADOW.steps);
         cr.strokePreserve();
     }
-    cr.newPath();
     cr.translate(0, -SHADOW.drop);
     addOutline(cr);
     // Lighter at the tip, which keeps the arrow visible on a background of the same colour.
-    const gradient = new Cairo.LinearGradient(0, 0, 0.35, 0.75);
+    const gradient = new Cairo.LinearGradient(0, 0, 0.59, 0.59);
     gradient.addColorStopRGBA(0, ...rgb.map(v => v + (1 - v) * GRADIENT.tip), 1);
     gradient.addColorStopRGBA(1, ...rgb, 1);
     cr.setSource(gradient);

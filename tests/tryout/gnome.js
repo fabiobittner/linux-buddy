@@ -4,7 +4,7 @@
 export class Cairo {
     constructor(canvas) {
         this._cr = canvas.getContext('2d');
-        for (const name of ['scale', 'translate', 'moveTo', 'lineTo', 'closePath'])
+        for (const name of ['scale', 'translate', 'moveTo', 'lineTo', 'arc', 'closePath'])
             this[name] = (...values) => this._cr[name](...values);
         this.newPath = () => this._cr.beginPath();
         this.fillPreserve = () => this._cr.fill();
