@@ -306,18 +306,27 @@ class Test:
         entry = self.next_answer()
         self.check("Short question stays in German", bool(GERMAN.search(spoken(entry["answer"]))))
 
+    def check_rest(self):
+        """Waits until the arrow stands still, because it may still be on its way back to the mouse."""
+        places = [self.desktop.state()["tip"]]
+
+        def stands():
+            time.sleep(0.2)
+            places.append(self.desktop.state()["tip"])
+            return places[-1] == places[-2]
+        wait_until(stands, 5, "The way of the arrow to the mouse")
+        x, y, _ = self.desktop.evaluate("global.get_pointer()")
+        right, down = places[-1]["x"] - x, places[-1]["y"] - y
+        self.check("Arrow rests right beside the mouse", 18 <= right <= 25 and 7 <= down <= 12,
+                   f"{right:.0f} to the right, {down:.0f} down")
+
     def test_circle(self):
         x, y = middle(SUSPEND_ROW)
         half_width, half_height = (SUSPEND_ROW[2] - SUSPEND_ROW[0]) / 2 + 15, 42
         self.desktop.evaluate(f"test.move({x + half_width}, {y}); 1")
 
         def circle():
-            def rests():
-                tip = self.desktop.state()["tip"]
-                return 15 <= tip["x"] - x - half_width <= 28 and 6 <= tip["y"] - y <= 14
-            # It may still be on its way back from what it pointed at.
-            wait_until(rests, 3, "The way of the arrow to the mouse")
-            self.check("Arrow rests right beside the mouse", True)
+            self.check_rest()
             self.desktop.evaluate(f"test.circle({x}, {y}, {half_width}, {half_height}, 900); 1")
             time.sleep(1)
             self.check("Tail follows the mouse", self.desktop.state()["hasTrail"])
@@ -339,8 +348,11 @@ class Test:
         self.hold(TALK, "board")
         wait_until(lambda: self.desktop.state()["hasBoard"], 40, "The picture board")
         recording_began = self.start_of(recording)
+        wait_until(lambda: self.desktop.state()["isDrawing"], 30, "The arrow that draws")
+        self.desktop.picture("drawing")
         entry = self.next_answer(120)
         wait_until(lambda: self.phase() == "idle", 60, "The end")
+        self.check_rest()
         recorder.terminate()
         recorder.wait(timeout=5)
         written = entry["answer"].count("[DRAW:")

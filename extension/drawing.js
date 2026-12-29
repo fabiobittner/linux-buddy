@@ -158,7 +158,7 @@ function traceHead(cr, path, size) {
 }
 
 /**
- * One line or outline that is drawn as if by hand. The actor is only as large as the shape.
+ * One line or outline that is drawn as if by hand, for the pen. The actor is only as large as the shape.
  * It asks for the colors each time it is painted, because they can change.
  */
 function sketch({shape, color, isFilled, points, getColors, hasEdge, scale}) {
@@ -179,10 +179,12 @@ function sketch({shape, color, isFilled, points, getColors, hasEdge, scale}) {
     });
     const hasHead = shape === 'arrow' || shape === 'flow';
     const isFlow = shape === 'flow';
-    let progress = 1;
+    let progress = 0;
     let shift = 0;
 
     area.connect('repaint', () => {
+        if (progress === 0)
+            return;
         const rgb = getColors()[color].map(value => value / 255);
         const cr = area.get_context();
         cr.translate(-left, -top);
@@ -211,38 +213,23 @@ function sketch({shape, color, isFilled, points, getColors, hasEdge, scale}) {
         cr.$dispose();
     });
 
-    if (!mayMove())
-        return area;
-    progress = 0;
-    const pen = new Clutter.Timeline({
-        actor: area,
-        duration: Math.min(Math.max(total / scale * 1.2, 300), 900),
-        progress_mode: Clutter.AnimationMode.EASE_IN_OUT_QUAD,
-    });
-    pen.connect('new-frame', () => {
-        progress = pen.get_progress();
-        area.queue_repaint();
-    });
-    pen.connect('completed', () => {
-        progress = 1;
-        area.queue_repaint();
-        moving?.start();
-    });
     let moving = null;
-    if (isFlow) {
+    if (isFlow && mayMove()) {
         const pattern = (DASH[0] + DASH[1]) * scale;
         moving = new Clutter.Timeline({actor: area, duration: 700, repeat_count: -1});
         moving.connect('new-frame', () => {
             shift = moving.get_progress() * pattern;
             area.queue_repaint();
         });
+        area.connect('destroy', () => moving.stop());
     }
-    area.connect('destroy', () => {
-        pen.stop();
-        moving?.stop();
-    });
-    pen.start();
-    return area;
+    const show = share => {
+        progress = share;
+        area.queue_repaint();
+        if (share === 1)
+            moving?.start();
+    };
+    return {actor: area, path, show};
 }
 
 function css(color, colors = COLORS) {
@@ -265,11 +252,39 @@ function textLabel(text, style, maxWidth) {
     }};
 }
 
-function fadeIn(actor, delay) {
-    if (!animationsEnabled())
+function fadeIn(actor) {
+    if (animationsEnabled())
+        actor.ease({opacity: 255, duration: 250, delay: 300, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+    else
+        actor.opacity = 255;
+}
+
+/** The label appears while the pen draws the line. A text without a line is written by the pen itself. */
+function drawWith(pen, line, label, origin) {
+    if (label)
+        label.opacity = 0;
+    if (line) {
+        pen.add({...line, origin, begin: () => label && fadeIn(label)});
         return;
-    actor.opacity = 0;
-    actor.ease({opacity: 255, duration: 250, delay, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+    }
+    const {x, y, width, height} = label;
+    pen.add({
+        actor: label,
+        path: [[x, y + height], [x + width, y + height]],
+        origin,
+        begin() {
+            if (mayMove())
+                label.opacity = 255;
+            else
+                fadeIn(label);
+        },
+        show(share) {
+            if (share < 1)
+                label.set_clip(0, 0, width * share, height);
+            else
+                label.remove_clip();
+        },
+    });
 }
 
 /** Checks everything that arrives over D-Bus, even though only the app may call. */
@@ -293,8 +308,9 @@ function boundsOf(points) {
 
 /** Marks that lie over the apps. They never take a click. */
 export class ScreenMarks {
-    constructor(scale) {
+    constructor(scale, pen) {
         this._scale = scale;
+        this._pen = pen;
         this._layer = new St.Widget({reactive: false});
         Main.uiGroup.add_child(this._layer);
     }
@@ -312,10 +328,14 @@ export class ScreenMarks {
         Main.uiGroup.set_child_above_sibling(this._layer, null);
         const points = mark.points.map(([x, y]) =>
             [monitor.x + x * (monitor.width - 1), monitor.y + y * (monitor.height - 1)]);
-        if (mark.shape !== 'text')
-            this._layer.add_child(sketch({...mark, points, getColors: () => COLORS, hasEdge: true, scale: this._scale}));
-        if (mark.label)
-            this._addLabel(monitor, mark, points);
+        let line = null;
+        if (mark.shape !== 'text') {
+            line = sketch({...mark, points, getColors: () => COLORS, hasEdge: true, scale: this._scale});
+            this._layer.add_child(line.actor);
+        }
+        const label = mark.label ? this._addLabel(monitor, mark, points) : null;
+        if (line || label)
+            drawWith(this._pen, line, label, () => [0, 0]);
     }
 
     _addLabel(monitor, {shape, color, label: text}, points) {
@@ -336,7 +356,7 @@ export class ScreenMarks {
         label.set_position(
             Math.round(Math.max(monitor.x, Math.min(x, monitor.x + monitor.width - width))),
             Math.round(Math.max(monitor.y, Math.min(y, monitor.y + monitor.height - height))));
-        fadeIn(label, 300);
+        return label;
     }
 
     fadeOut() {
@@ -363,8 +383,9 @@ export class ScreenMarks {
 
 /** A pane of glass on which a picture is built up. It can be moved and closed. */
 export class PictureBoard {
-    constructor(title, monitor, pointerX, scale, onClosed) {
+    constructor(title, monitor, pointerX, scale, pen, onClosed) {
         this._scale = scale;
+        this._pen = pen;
         this._glass = isDark() ? DARK_GLASS : LIGHT_GLASS;
         // Everything with a style that depends on the glass, and how to get that style.
         this._styles = new Map();
@@ -498,14 +519,18 @@ export class PictureBoard {
         if (this._sheet.get_n_children() > MAX_DRAWINGS)
             throw new Error('too many drawings');
         const points = mark.points.map(([x, y]) => [x * this._width, y * this._height]);
+        let line = null;
         if (mark.shape !== 'text') {
-            this._lines.push(pathOf(mark.shape, points));
-            this._sheet.add_child(sketch({
+            line = sketch({
                 ...mark, points, getColors: () => this._glass.colors, hasEdge: false, scale: this._scale,
-            }));
+            });
+            this._lines.push(line.path);
+            this._sheet.add_child(line.actor);
         }
-        if (mark.label)
-            this._addLabel(mark, points);
+        const label = mark.label ? this._addLabel(mark, points) : null;
+        // The user can move the board meanwhile.
+        if (line || label)
+            drawWith(this._pen, line, label, () => [this._actor.x, this._actor.y + this._sheet.y]);
     }
 
     _addLabel({shape, color, label: text}, points) {
@@ -548,7 +573,7 @@ export class PictureBoard {
         this._labels.push(place);
         this._setStyle(label, styleOn);
         label.set_position(place[0], place[1]);
-        fadeIn(label, 300);
+        return label;
     }
 
     destroy() {

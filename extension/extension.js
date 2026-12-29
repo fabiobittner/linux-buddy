@@ -17,6 +17,7 @@ import {insertText, stop as stopInserting} from './insert.js';
 import {allowInMenus, restore as restoreKeys} from './keys.js';
 import {drawArrow, followAccent, getLook, setLook} from './look.js';
 import {mayMove} from './motion.js';
+import {Pen} from './pen.js';
 import {colorOf, PHASES} from './phases.js';
 import {Subtitles} from './subtitles.js';
 import {Trail} from './trail.js';
@@ -99,6 +100,8 @@ export default class LinuxBuddyExtension extends Extension {
         this._recent = [];
         this._phase = 'idle';
         this._isPointing = false;
+        // Whether the arrow is away from the mouse to draw.
+        this._isDrawing = false;
         this._tip = {x: 0, y: 0};
         this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
@@ -107,6 +110,13 @@ export default class LinuxBuddyExtension extends Extension {
         this._buddy = new St.DrawingArea({reactive: false, visible: false});
         this._buddy.connect('repaint', area => this._draw(area));
         this._chase = new Chase(this._buddy, () => this._restingPlace(), (x, y) => this._moveTip(x, y));
+        this._pen = new Pen(this._buddy, this._scale, {
+            tip: () => this._tip,
+            move: (x, y) => this._moveTip(x, y),
+            isBusy: () => Boolean(this._flight),
+            starts: () => this._startDrawing(),
+            stops: () => this._stopDrawing(),
+        });
         this._bubble = new St.Label({reactive: false, visible: false});
         this._applyLook();
         St.ThemeContext.get_for_stage(global.stage).connectObject('changed', () => {
@@ -117,7 +127,7 @@ export default class LinuxBuddyExtension extends Extension {
         for (const actor of [this._bubble, this._buddy])
             Main.uiGroup.add_child(actor);
 
-        this._marks = new ScreenMarks(this._scale);
+        this._marks = new ScreenMarks(this._scale, this._pen);
         this._subtitles = new Subtitles(this._scale, question => this._emit('SuggestionChosen', new GLib.Variant('(s)', [question])));
         this._hold = new Hold(() => this._emit('KeysReleased', null));
         this._trail = new Trail(this._scale);
@@ -163,6 +173,8 @@ export default class LinuxBuddyExtension extends Extension {
         this._cursorTracker.disconnect(this._cursorSignal);
         this._cursorTracker.untrack_position?.();
         this._cursorTracker = null;
+        this._pen.finish();
+        this._pen = null;
         this._closeBoard();
         this._marks.destroy();
         this._marks = null;
@@ -269,6 +281,8 @@ export default class LinuxBuddyExtension extends Extension {
                 this._isBoardUnwanted = false;
                 if (this._isPointing || !this._marks.isEmpty || !this._subtitles.isEmpty)
                     this._returnLater();
+                if (!this._pen.isDrawing)
+                    this._stopDrawing();
             }
         });
     }
@@ -305,9 +319,14 @@ export default class LinuxBuddyExtension extends Extension {
                 y: monitor.y + y * (monitor.height - 1),
             };
             this._closeOldBoard();
-            this._target = target;
+            this._target = {...target, label: shorten(label), monitor};
+            this._isPointing = true;
+            this._bubble.hide();
+            this._cancelReturn();
             this._watchClicks();
-            this._fly(target, () => this._showBubble(shorten(label), monitor));
+            // What Claude drew before comes first.
+            if (!this._pen.isDrawing)
+                this._flyToTarget();
         });
     }
 
@@ -332,6 +351,8 @@ export default class LinuxBuddyExtension extends Extension {
                     throw new Error('unknown monitor');
                 this._closeOldBoard();
                 this._marks.draw(monitor, mark);
+                // The new mark lies on top, but the arrow may still draw the one before.
+                this._raise();
             } else if (!this._isBoardUnwanted) {
                 if (!this._board)
                     this._openBoard('');
@@ -428,10 +449,12 @@ export default class LinuxBuddyExtension extends Extension {
         this._isBoardInUse = true;
         const monitor = Main.layoutManager.currentMonitor;
         const [pointerX] = global.get_pointer();
-        this._board = new PictureBoard(title, monitor, pointerX, this._scale, () => {
+        this._board = new PictureBoard(title, monitor, pointerX, this._scale, this._pen, () => {
             // Closed by hand, so the rest of this answer must not open it again.
             this._isBoardUnwanted = true;
             this._closeBoard();
+            this._pen.finish();
+            this._returnFromDrawing();
         });
     }
 
@@ -494,7 +517,7 @@ export default class LinuxBuddyExtension extends Extension {
     // The arrow keeps out of the way while nobody needs it, unless the user wants to see it.
     _hideLater() {
         this._cancelHiding();
-        if (this._phase !== 'idle' || this._isPointing || getLook().isAlwaysVisible)
+        if (this._phase !== 'idle' || this._isPointing || this._isDrawing || getLook().isAlwaysVisible)
             return;
         this._hideTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HIDE_MS, () => {
             this._hideTimer = 0;
@@ -571,7 +594,7 @@ export default class LinuxBuddyExtension extends Extension {
     _follow() {
         if (this._phase === 'listening')
             this._trail?.add(global.get_pointer());
-        if (this._isPointing || this._client === null)
+        if (this._isPointing || this._isDrawing || this._client === null)
             return;
         if (this._buddy.visible && mayMove()) {
             this._chase.run(this._tip);
@@ -590,6 +613,8 @@ export default class LinuxBuddyExtension extends Extension {
 
     _returnToPointer() {
         this._stopMoving();
+        this._pen?.finish();
+        this._isDrawing = false;
         this._bubble?.hide();
         this._isPointing = false;
         this._stopWatching();
@@ -622,14 +647,45 @@ export default class LinuxBuddyExtension extends Extension {
         this._flight = null;
     }
 
-    _fly(target, onArrived) {
-        this._stopMoving();
-        this._bubble.hide();
-        this._showBuddy();
+    _startDrawing() {
+        this._isDrawing = true;
         this._chase.stop();
-        this._isPointing = true;
+        this._showBuddy();
+        this._raise();
+    }
+
+    // Between two drawings of an answer, the arrow waits where it is, like a hand with a pen.
+    _stopDrawing() {
+        if (this._phase === 'idle' || this._isPointing)
+            this._returnFromDrawing();
+    }
+
+    _returnFromDrawing() {
+        if (!this._isDrawing)
+            return;
+        this._isDrawing = false;
+        if (this._isPointing)
+            this._flyToTarget();
+        else
+            this._follow();
+        this._hideLater();
+    }
+
+    _raise() {
         for (const actor of [this._bubble, this._buddy])
             Main.uiGroup.set_child_above_sibling(actor, null);
+    }
+
+    _flyToTarget() {
+        const {label, monitor} = this._target;
+        this._fly(this._target, () => this._showBubble(label, monitor));
+    }
+
+    _fly(target, onArrived) {
+        this._flight?.stop();
+        this._showBuddy();
+        this._chase.stop();
+        this._raise();
         if (!mayMove()) {
             this._moveTip(target.x, target.y);
             onArrived();

@@ -128,6 +128,7 @@ globalThis.test = {
         return {
             phase: buddy._phase,
             isPointing: buddy._isPointing,
+            isDrawing: buddy._pen.isDrawing,
             isVisible: buddy._buddy.visible,
             tip: buddy._tip,
             target: buddy._target ?? null,
@@ -143,6 +144,9 @@ globalThis.test = {
         };
     },
 };
+// GNOME switches animations off on a computer without a graphics card.
+if (!St.Settings.get().enable_animations)
+    St.Settings.get().uninhibit_animations();
 Main.overview.hide();
 // The hot corner holds a mouse that starts there. It lets go once the mouse has left along the edge.
 test.move(960, 0);
