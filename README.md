@@ -2,7 +2,7 @@
 
 An on-screen helper for Linux: hold a key, ask out loud, hear the answer, and watch an arrow fly to the right button. For GNOME 48 to 51 on Wayland. Based on the open-source [Clicky](https://github.com/farzaa/clicky) for macOS, but not an official HeyClicky product.
 
-It is named after Lucilius Junior, the friend to whom Seneca wrote his letters about learning and thinking for yourself.
+It is named after Lucilius Junior, the friend to whom Seneca wrote his letters about learning and thinking for yourself. Like Seneca in each letter, he greets you with "salutem" the first time and says "Vale" when you quit.
 
 ## Install
 

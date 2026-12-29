@@ -92,7 +92,7 @@ fn main() -> Result<glib::ExitCode> {
             }
         };
         let running = running.get_or_init(|| start(app, &handle));
-        act(app, running, cli);
+        act(running, cli);
         glib::ExitCode::SUCCESS
     });
     let code = app.run();
@@ -118,7 +118,7 @@ fn start(app: &adw::Application, runtime: &tokio::runtime::Handle) -> Running {
     Running { window, requests, _stays_open: app.hold() }
 }
 
-fn act(app: &adw::Application, running: &Running, cli: Cli) {
+fn act(running: &Running, cli: Cli) {
     match cli.action {
         None if cli.background => (),
         None => running.window.present_settings(),
@@ -145,6 +145,6 @@ fn act(app: &adw::Application, running: &Running, cli: Cli) {
         Some(Action::Usage) => running.window.present_usage(),
         Some(Action::About) => running.window.present_about(),
         Some(Action::Cancel) => send_command(&running.requests, Command::Cancel),
-        Some(Action::Quit) => app.quit(),
+        Some(Action::Quit) => running.window.quit(),
     }
 }

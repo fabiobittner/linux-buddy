@@ -107,7 +107,7 @@ class Test:
         self.failures += not is_right
         self.say(f"{'OK  ' if is_right else 'FAIL'} {name}{': ' if detail else ''}{detail}")
 
-    def step(self, name, action):
+    def step(self, name, action, is_last=False):
         """Runs one part. A problem in it does not stop the others."""
         self.say(f"\n{name}")
         try:
@@ -119,7 +119,9 @@ class Test:
                 self.say(f"     Lucilius Jr. says: {reason}")
             for entry in self.history()[self.seen_answers:]:
                 self.say(f"     meanwhile “{entry['question']}”, “{entry['answer']}”")
-        self.calm_down()
+        # Calming it down would start it again.
+        if not is_last:
+            self.calm_down()
 
     # Using the app
 
@@ -669,6 +671,14 @@ class Test:
         self.check("Delete All", not self.history() and not self.desktop.evaluate("test.recent()"))
         self.close_windows()
 
+    def test_quit(self):
+        self.command("quit")
+        wait_until(lambda: self.desktop.state()["caption"] == "Vale", 5, "The goodbye")
+        time.sleep(0.3)
+        self.desktop.picture("goodbye")
+        wait_until(lambda: not self.desktop.state()["hasIcon"], 5, "The end of Lucilius Jr.")
+        self.check("Says goodbye, then quits", self.desktop.state()["caption"] is None)
+
     def open_menu(self):
         self.desktop.evaluate("test.extension()._indicator.menu.open(); 1")
         time.sleep(1)
@@ -722,6 +732,7 @@ class Test:
         self.step("Hiding", self.test_hiding)
         self.step("Window", self.test_window)
         self.step("Deleting", self.test_deleting)
+        self.step("Quitting", self.test_quit, is_last=True)
         self.cost()
 
 
