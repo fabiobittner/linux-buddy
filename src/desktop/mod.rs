@@ -2,6 +2,8 @@
 
 pub mod gnome;
 
+use std::time::Duration;
+
 use anyhow::Result;
 use async_trait::async_trait;
 
@@ -21,6 +23,7 @@ pub enum Phase {
     /// The arrow stays where it is until the user has clicked there.
     Waiting,
     WaitingForScroll,
+    WaitingForKeys,
     Dictating,
     /// The dictation is over, and its text will appear in a moment.
     Writing,
@@ -35,6 +38,7 @@ impl Phase {
             Self::Speaking => "speaking",
             Self::Waiting => "waiting",
             Self::WaitingForScroll => "waitingForScroll",
+            Self::WaitingForKeys => "waitingForKeys",
             Self::Dictating => "dictating",
             Self::Writing => "writing",
         }
@@ -68,7 +72,12 @@ pub trait Desktop: Send + Sync {
     /// Returns once the user has scrolled the window in front or under the mouse and has stopped.
     /// Scrolling since the last picture counts as well.
     async fn wait_for_scroll(&self) -> Result<()>;
-    /// Gives menus and windows time to open after a click.
+    /// Returns once the user has pressed at least one key and then none for as long as `pause`.
+    /// Keys since the voice started count as well.
+    async fn wait_for_keys(&self, pause: Duration) -> Result<()>;
+    /// Returns once something new has appeared since the last picture, or after a while.
+    async fn wait_for_change(&self) -> Result<()>;
+    /// Gives menus, windows and pages time to open after a click.
     async fn settle(&self);
     /// Puts text into the app that the user is working in.
     async fn insert(&self, text: &str) -> Result<()>;

@@ -467,6 +467,75 @@ class Test:
             window.terminate()
             self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
 
+    def test_typing(self):
+        """A guide goes on by itself after typing and after a key, but not after a click."""
+        log = "name"
+        window = self.desktop.start(log, ["zenity", "--entry", "--title=Name", "--text=Your name"])
+        self.desktop.evaluate("test.hidePicture(); 1")
+        time.sleep(2.5)
+
+        def press(*keys):
+            self.desktop.evaluate(f"test.keys({list(keys)}, true); test.keys({list(keys)[::-1]}, false); 1")
+        try:
+            self.command("ask", "Guide me through it. How do I enter my name?")
+            wait_until(lambda: self.phase() == "waitingForKeys", 40, "Waiting for the typing")
+            self.next_answer(5)
+            self.check("The plan stays silent", "PLAN" not in (self.desktop.state()["caption"] or ""))
+            # A click outside of the field, whose movement and buttons are no keys.
+            self.desktop.evaluate("test.click(960, 900); 1")
+            time.sleep(3.5)
+            self.check("The mouse is not typing", self.phase() == "waitingForKeys", self.phase())
+            for letter in b"Ada":
+                press(letter)
+                time.sleep(1.5)
+                if self.phase() != "waitingForKeys":
+                    raise Problem("It did not wait for the end of the typing")
+            start = time.monotonic()
+            wait_until(lambda: self.phase() == "thinking", 5, "Noticing the typing")
+            self.check("Notices the end of the typing", True, f"{1.5 + time.monotonic() - start:.1f} s after the last key")
+            wait_until(lambda: self.phase() == "waitingForKeys", 40, "Waiting for the key")
+            self.next_answer(5)
+            self.desktop.picture("waits-for-a-key")
+            press(0xFF0D)
+            wait_until(lambda: self.phase() == "thinking", 5, "Noticing the key")
+            self.next_answer()
+            self.check("Goes on after a key", self.history()[-1]["question"] == "After pressing a key")
+            window.wait(timeout=5)
+            text = (self.desktop.folder / f"{log}.log").read_text().strip().splitlines()
+            self.check("The app gets the keys as well", text[-1:] == ["Ada"], str(text[-1:]))
+        finally:
+            window.terminate()
+            self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
+
+    def test_loading(self):
+        """A page that loads slowly after a click. The user has nothing to do until it is there."""
+        window = subprocess.Popen(["zenity", "--text-info", "--title=Slow", "--width=1200", "--height=900"],
+                                  stdin=subprocess.PIPE, text=True, env=self.desktop.environment)
+
+        def show(text):
+            window.stdin.write(text)
+            window.stdin.flush()
+        show("Link to the slow page\n")
+        self.desktop.evaluate("test.hidePicture(); 1")
+        time.sleep(2.5)
+        try:
+            self.command("ask", "Guide me through it. How do I open the slow page?")
+            wait_until(lambda: self.phase() == "waiting", 40, "Waiting for the click")
+            self.next_answer(5)
+            self.desktop.evaluate("test.click(960, 600); 1")
+            self.next_answer()
+            time.sleep(2)
+            self.check("Waits while nothing has changed", self.phase() == "thinking", self.phase())
+            show("".join(f"{number} " + "goods " * (number * 7 % 23) + "\n" for number in range(1, 80)))
+            start = time.monotonic()
+            wait_until(lambda: self.phase() == "speaking", 9, "Noticing the page")
+            self.check("Goes on once the page is there", True, f"speaks after {time.monotonic() - start:.1f} s")
+            self.next_answer()
+            self.check("Looks again by itself", self.history()[-1]["question"] == "After waiting")
+        finally:
+            window.terminate()
+            self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
+
     def test_stop(self):
         self.command("ask", "Tell me in detail what every setting on this page does.")
         wait_until(lambda: self.phase() == "speaking", 40, "The voice")
@@ -641,6 +710,8 @@ class Test:
         self.step("Typed question", self.test_typed)
         self.step("Whole page", self.test_page)
         self.step("Scrolling", self.test_scroll)
+        self.step("Typing", self.test_typing)
+        self.step("Loading", self.test_loading)
         self.step("Stopping", self.test_stop)
         self.step("Letting go", self.test_release)
         self.step("Silence", self.test_silence)

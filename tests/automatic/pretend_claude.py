@@ -10,7 +10,13 @@ import sys
 import time
 
 ANSWERS = [
+    ("time has passed", "[LANG:en]The page is there now."),
+    ("open the slow page", "[LANG:en][POINT:960,600:Link:screen1]Click on the link in the middle of the page. [NEXT]"),
     ("clicked", "[LANG:en][POINT:830,462:Headphones:screen1]Well done. Now click on Headphones."),
+    ("typed", "[LANG:en]That looks right. Now press Enter. [PRESS]"),
+    ("pressed a key", "[LANG:en]That is it, your name is saved."),
+    ("enter my name", "[LANG:en]Type your name into the field in the middle of the screen. [TYPE]"
+                      "[PLAN:1 type the name into the field. 2 press Enter.]"),
     ("scrolled", "[LANG:en][POINT:960,600:Prices:screen1]Here are the prices."),
     ("prices", "[LANG:en]The prices are further down. Please scroll down until you see them. [SCROLL]"),
     ("volume", "[LANG:en][POINT:530,461:Sound:screen1]Click on Sound in the list on the left. There you can "
@@ -59,6 +65,8 @@ class Claude(http.server.BaseHTTPRequestHandler):
         if results := [json.dumps(part["content"]) for part in content if part["type"] == "tool_result"]:
             code = re.search(r"refund code is ([A-Z]+ \d+)", results[0])
             answer = f"[LANG:en]The refund code is {code[1]}." if code else "[LANG:en]I cannot read that page."
+        if "clicked" in question and "slow page" in json.dumps(request["messages"][-3:-1]):
+            answer = "[LANG:en]The page is still loading. [WAIT]"
         if "for?" in question and not any("circled" in text for text in texts):
             answer = "[LANG:en]Nothing was circled."
         if area := re.search(r"circled the area from \d+,(\d+) to \d+,(\d+)", " ".join(texts)):

@@ -32,6 +32,11 @@ export class ScrollWatch {
         this._timer = 0;
     }
 
+    /** What the windows showed when Claude got the last picture. */
+    get before() {
+        return this._before;
+    }
+
     /** Keeps what the user sees now in the window in front and in the one under the mouse. */
     remember() {
         this._before.clear();
@@ -135,12 +140,12 @@ function usedWindows() {
 }
 
 /** What a window shows, without anything that lies over it. */
-function picture(window) {
+export function picture(window) {
     return window.get_compositor_private()?.paint_to_content(null) ?? null;
 }
 
 /** The brightness of a small version of the picture. */
-async function shrink(content) {
+export async function shrink(content) {
     const texture = content.get_texture();
     const [width, height] = [texture.get_width(), texture.get_height()];
     const stream = Gio.MemoryOutputStream.new_resizable();
@@ -164,7 +169,7 @@ async function shrink(content) {
 }
 
 /** How much of what stands on the background has changed, from 0 to 1, without what still moves. */
-function changedShare(before, after, recent) {
+export function changedShare(before, after, recent) {
     const background = [...before].sort((a, b) => a - b)[before.length >> 1];
     let used = 0;
     let changed = 0;

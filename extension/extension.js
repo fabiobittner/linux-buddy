@@ -9,6 +9,7 @@ import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {ChangeWatch} from './change.js';
 import {BESIDE, Chase} from './chase.js';
 import {PictureBoard, ScreenMarks} from './drawing.js';
 import {Hold} from './hold.js';
@@ -22,6 +23,7 @@ import {colorOf, PHASES} from './phases.js';
 import {ScrollWatch} from './scroll.js';
 import {Subtitles} from './subtitles.js';
 import {Trail} from './trail.js';
+import {TypeWatch} from './typing.js';
 
 const CLIENT_NAME = 'org.linuxbuddy.Core';
 const OBJECT_PATH = '/org/linuxbuddy/Overlay';
@@ -52,6 +54,10 @@ const INTERFACE = `
     <method name="RememberWindows"/>
     <method name="WatchScroll"/>
     <signal name="Scrolled"/>
+    <method name="WatchKeys"><arg type="u" direction="in" name="pause"/></method>
+    <signal name="Typed"/>
+    <method name="WatchChange"/>
+    <method name="HasChanged"><arg type="b" direction="out" name="changed"/></method>
     <method name="IsSettled"><arg type="b" direction="out" name="settled"/></method>
     <method name="Insert"><arg type="s" direction="in" name="text"/></method>
     <method name="IsHeld"><arg type="b" direction="out" name="held"/></method>
@@ -91,7 +97,7 @@ const CLICK_CHECK_MS = 30;
 const NEW_WINDOW_MS = 500;
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 14;
+const VERSION = 15;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -154,6 +160,8 @@ export default class LinuxBuddyExtension extends Extension {
         this._hold = new Hold(() => this._emit('KeysReleased', null));
         this._trail = new Trail(this._scale);
         this._scroll = new ScrollWatch(() => this._emit('Scrolled', null));
+        this._change = new ChangeWatch();
+        this._typing = new TypeWatch(() => this._emit('Typed', null));
         this._board = null;
         // Whether the current answer uses the board, and whether the user closed it meanwhile.
         this._isBoardInUse = false;
@@ -163,7 +171,10 @@ export default class LinuxBuddyExtension extends Extension {
         this._cursorTracker = global.backend.get_cursor_tracker();
         // Versions that stop tracking an unwatched pointer have these methods.
         this._cursorTracker.track_position?.();
-        this._cursorSignal = this._cursorTracker.connect('position-invalidated', () => this._follow());
+        this._cursorSignal = this._cursorTracker.connect('position-invalidated', () => {
+            this._typing.mouseMoved();
+            this._follow();
+        });
 
         this._startingApps = new Set();
         this._newWindowTime = 0;
@@ -208,6 +219,10 @@ export default class LinuxBuddyExtension extends Extension {
         this._trail = null;
         this._scroll.forget();
         this._scroll = null;
+        this._typing.stop();
+        this._typing = null;
+        this._change.stop();
+        this._change = null;
         stopInserting();
         restoreKeys();
         this._subtitles = null;
@@ -242,6 +257,8 @@ export default class LinuxBuddyExtension extends Extension {
         this._hold?.stop();
         this._trail?.clear();
         this._scroll?.forget();
+        this._typing?.stop();
+        this._change?.stop();
         this._returnToPointer();
         this._cancelHiding();
         this._chase?.stop();
@@ -297,6 +314,13 @@ export default class LinuxBuddyExtension extends Extension {
                 this._stopWatching();
             if (phase !== 'speaking' && phase !== 'waitingForScroll')
                 this._scroll.stop();
+            if (phase !== 'thinking' && phase !== 'speaking')
+                this._change.stop();
+            // They may type before the whole answer is there.
+            if (phase === 'speaking')
+                this._typing.start();
+            else if (phase !== 'waitingForKeys')
+                this._typing.stop();
             if (['listening', 'thinking', 'dictating', 'writing'].includes(phase)) {
                 this._isBoardInUse = false;
                 this._isBoardUnwanted = false;
@@ -437,11 +461,25 @@ export default class LinuxBuddyExtension extends Extension {
         this._answer(invocation, () => this._scroll.start());
     }
 
-    // Whether nothing is opening any more.
+    // Reports once the user has pressed a key and then none for this many milliseconds.
+    WatchKeysAsync([pause], invocation) {
+        this._answer(invocation, () => this._typing.report(pause));
+    }
+
+    // Looks out for a page that loads or anything else that appears after the last picture.
+    WatchChangeAsync(_params, invocation) {
+        this._answer(invocation, () => this._change.start(this._scroll.before));
+    }
+
+    HasChangedAsync(_params, invocation) {
+        this._answer(invocation, () => new GLib.Variant('(b)', [this._change.hasChanged]));
+    }
+
+    // Whether nothing is opening or loading any more.
     IsSettledAsync(_params, invocation) {
         this._answer(invocation, () => {
             const age = (GLib.get_monotonic_time() - this._newWindowTime) / 1000;
-            return new GLib.Variant('(b)', [this._startingApps.size === 0 && age > NEW_WINDOW_MS]);
+            return new GLib.Variant('(b)', [this._startingApps.size === 0 && age > NEW_WINDOW_MS && this._change.isSettled]);
         });
     }
 

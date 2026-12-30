@@ -33,15 +33,17 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 14;
+const OVERLAY_VERSION: u32 = 15;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
 /// Enough for a menu to open.
 const MIN_SETTLE_TIME: Duration = Duration::from_millis(350);
 const SETTLE_CHECK: Duration = Duration::from_millis(60);
-/// Some apps take long to start.
+/// Some apps and pages take long to start.
 const MAX_SETTLE_TIME: Duration = Duration::from_secs(6);
+/// Claude has already seen that something is still loading.
+const MAX_CHANGE_TIME: Duration = Duration::from_secs(10);
 const TALK: &str = "talk";
 const DICTATE: &str = "dictate";
 const CHANGE_KEYS_BY_HAND: &str =
@@ -69,6 +71,13 @@ trait Overlay {
     fn watch_scroll(&self) -> zbus::Result<()>;
     #[zbus(signal)]
     fn scrolled(&self) -> zbus::Result<()>;
+    fn watch_keys(&self, pause: u32) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn typed(&self) -> zbus::Result<()>;
+    /// Looks out for what appears after the last picture.
+    fn watch_change(&self) -> zbus::Result<()>;
+    /// Whether something new has appeared and stands still.
+    fn has_changed(&self) -> zbus::Result<bool>;
     fn is_settled(&self) -> zbus::Result<bool>;
     fn is_held(&self) -> zbus::Result<bool>;
     #[zbus(signal)]
@@ -519,11 +528,33 @@ impl Desktop for Gnome {
         Ok(())
     }
 
+    async fn wait_for_keys(&self, pause: Duration) -> Result<()> {
+        let mut typed = self.overlay.receive_typed().await?;
+        self.overlay.watch_keys(u32::try_from(pause.as_millis())?).await?;
+        typed.next().await.context("the Linux Buddy extension stopped")?;
+        Ok(())
+    }
+
     async fn is_key_held(&self) -> bool {
         self.overlay.is_held().await.unwrap_or(false)
     }
 
+    async fn wait_for_change(&self) -> Result<()> {
+        self.overlay.watch_change().await?;
+        let changed = async {
+            while !self.overlay.has_changed().await? {
+                tokio::time::sleep(SETTLE_CHECK).await;
+            }
+            anyhow::Ok(())
+        };
+        // Claude looks again even if nothing has changed, and then decides what to do.
+        tokio::time::timeout(MAX_CHANGE_TIME, changed).await.unwrap_or(Ok(()))
+    }
+
     async fn settle(&self) {
+        if let Err(error) = self.overlay.watch_change().await {
+            tracing::warn!("a page that is still loading will go unnoticed: {error}");
+        }
         tokio::time::sleep(MIN_SETTLE_TIME).await;
         let quiet = async {
             // An extension that does not answer is no reason to wait.

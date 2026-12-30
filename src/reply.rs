@@ -11,10 +11,12 @@ const MIN_SENTENCE_CHARS: usize = 24;
 /// Longest label shown next to the arrow.
 pub const MAX_LABEL_CHARS: usize = 60;
 /// A bracket that stays open longer than this is ordinary text.
-const MAX_TAG_CHARS: usize = 500;
+const MAX_TAG_CHARS: usize = 1500;
 const MAX_STYLE_CHARS: usize = 300;
-const TAG_NAMES: [&str; 8] =
-    ["STYLE:", "POINT:", "LANG:", "DRAW:", "BOARD:", "SUGGEST:", "NEXT]", "SCROLL]"];
+const TAG_NAMES: [&str; 12] = [
+    "STYLE:", "POINT:", "LANG:", "DRAW:", "BOARD:", "SUGGEST:", "PLAN:", "NEXT]", "SCROLL]",
+    "TYPE]", "PRESS]", "WAIT]",
+];
 
 /// A spot on one of the screenshots, in pixels of that screenshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +45,12 @@ pub enum ReplyPart {
     Next,
     /// The answer goes on once the user has scrolled.
     Scroll,
+    /// The answer goes on once the user has typed something.
+    Type,
+    /// The answer goes on once the user has pressed a key.
+    Press,
+    /// Something is still loading. The answer goes on once it is there.
+    Wait,
 }
 
 /// Incremental parser. Feed it text as it arrives and call [`ReplyParser::finish`] at the end.
@@ -167,6 +175,15 @@ fn parse_tag(tag: &str) -> Option<ReplyPart> {
     }
     if body == "SCROLL" {
         return Some(ReplyPart::Scroll);
+    }
+    if body == "TYPE" {
+        return Some(ReplyPart::Type);
+    }
+    if body == "PRESS" {
+        return Some(ReplyPart::Press);
+    }
+    if body == "WAIT" {
+        return Some(ReplyPart::Wait);
     }
     if let Some(question) = body.strip_prefix("SUGGEST:") {
         let question = clean_label(question);
@@ -331,13 +348,16 @@ mod tests {
     fn reads_the_end_of_a_guide_and_suggestions(#[case] size: usize) {
         assert_eq!(
             parse_in_chunks(
-                "Click [Next] there now. [NEXT][SCROLL][SUGGEST:And then?][SUGGEST: ]",
+                "Click [Next] there now. [NEXT][SCROLL][TYPE][PRESS][WAIT][PLAN:1 this. 2 that.][SUGGEST:And then?][SUGGEST: ]",
                 size
             ),
             vec![
                 sentence("Click [Next] there now."),
                 ReplyPart::Next,
                 ReplyPart::Scroll,
+                ReplyPart::Type,
+                ReplyPart::Press,
+                ReplyPart::Wait,
                 ReplyPart::Suggestion("And then?".into()),
             ]
         );

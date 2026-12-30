@@ -33,12 +33,19 @@ const MAX_QUIET: Duration = Duration::from_secs(10);
 const QUIET_CHECK: Duration = Duration::from_millis(500);
 /// Longest guide. It also limits how often Claude is asked without a new question.
 const MAX_STEPS: usize = 15;
-/// A guide ends if nothing is clicked for this long.
+/// A guide ends if nothing is done for this long.
 const STEP_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_SUGGESTIONS: usize = 3;
 /// Tells Claude why it is asked again.
 pub const STEP_DONE: &str = "[The user clicked where the arrow pointed. This is the screen now.]";
 pub const SCROLLED: &str = "[The user scrolled. This is the screen now.]";
+pub const TYPED: &str = "[The user typed and then paused. This is the screen now.]";
+pub const PRESSED: &str = "[The user pressed a key. This is the screen now.]";
+pub const WAITED: &str = "[Some time has passed. This is the screen now.]";
+/// People stop to think while they type. This long without a key means that they are done.
+const TYPING_PAUSE: Duration = Duration::from_millis(2500);
+/// Enough for shortcuts whose keys go down one after the other.
+const PRESS_PAUSE: Duration = Duration::from_millis(700);
 /// While a key is held, GNOME reports it as pressed again every few milliseconds.
 const KEY_REPEAT: Duration = Duration::from_millis(200);
 /// Older questions are forgotten, which keeps the cost of each question flat.
@@ -125,6 +132,11 @@ enum Action {
     /// Click where the arrow points.
     Click,
     Scroll,
+    Type,
+    /// Press a key or a shortcut.
+    Press,
+    /// Nothing. Something is still loading.
+    Wait,
 }
 
 impl Action {
@@ -132,6 +144,8 @@ impl Action {
         match self {
             Self::Click => Phase::Waiting,
             Self::Scroll => Phase::WaitingForScroll,
+            Self::Type | Self::Press => Phase::WaitingForKeys,
+            Self::Wait => Phase::Thinking,
         }
     }
 
@@ -140,6 +154,9 @@ impl Action {
         match self {
             Self::Click => STEP_DONE,
             Self::Scroll => SCROLLED,
+            Self::Type => TYPED,
+            Self::Press => PRESSED,
+            Self::Wait => WAITED,
         }
     }
 
@@ -147,6 +164,9 @@ impl Action {
         match self {
             Self::Click => desktop.wait_for_click().await,
             Self::Scroll => desktop.wait_for_scroll().await,
+            Self::Type => desktop.wait_for_keys(TYPING_PAUSE).await,
+            Self::Press => desktop.wait_for_keys(PRESS_PAUSE).await,
+            Self::Wait => desktop.wait_for_change().await,
         }
     }
 }
@@ -177,7 +197,7 @@ struct Answer {
 enum Question {
     Spoken(Box<dyn Recording>),
     Typed(String),
-    /// Goes on with a guide. The time runs since the click, or since the end of the scrolling.
+    /// Goes on with a guide. The time runs since the click, or since the user stopped scrolling or typing.
     StepDone(Action, Stopwatch),
 }
 
@@ -520,17 +540,14 @@ struct Reply {
     text: String,
     has_next: bool,
     has_pointed: bool,
-    has_scroll: bool,
+    /// What the user has to do instead of a click.
+    action: Option<Action>,
     suggestions: Vec<String>,
 }
 
 impl Reply {
     fn next(&self) -> Option<Action> {
-        if self.has_scroll {
-            Some(Action::Scroll)
-        } else {
-            (self.has_next && self.has_pointed).then_some(Action::Click)
-        }
+        self.action.or((self.has_next && self.has_pointed).then_some(Action::Click))
     }
 }
 
@@ -747,7 +764,19 @@ impl Turn {
                         continue;
                     }
                     ReplyPart::Scroll => {
-                        reply.has_scroll = true;
+                        reply.action = Some(Action::Scroll);
+                        continue;
+                    }
+                    ReplyPart::Type => {
+                        reply.action.get_or_insert(Action::Type);
+                        continue;
+                    }
+                    ReplyPart::Press => {
+                        reply.action.get_or_insert(Action::Press);
+                        continue;
+                    }
+                    ReplyPart::Wait => {
+                        reply.action.get_or_insert(Action::Wait);
                         continue;
                     }
                     ReplyPart::Style(style) => {
@@ -1051,6 +1080,16 @@ mod tests {
         async fn wait_for_scroll(&self) -> Result<()> {
             tokio::time::sleep(self.0.scroll_after).await;
             self.0.note("scrolled");
+            Ok(())
+        }
+        async fn wait_for_keys(&self, pause: Duration) -> Result<()> {
+            tokio::time::sleep(self.0.click_after + pause).await;
+            self.0.note(format!("typed, {} ms", pause.as_millis()));
+            Ok(())
+        }
+        async fn wait_for_change(&self) -> Result<()> {
+            tokio::time::sleep(self.0.click_after).await;
+            self.0.note("changed");
             Ok(())
         }
         async fn settle(&self) {}
@@ -1386,6 +1425,56 @@ mod tests {
         assert_eq!(questions.len(), 1 + MAX_STEPS);
         assert!(questions[1..].iter().all(|question| question == SCROLLED));
         assert!(!rig.world.log().contains(&"clicked".to_owned()));
+    }
+
+    #[rstest]
+    #[case::typing(
+        "Type your name in there. [POINT:5,5:Name:screen1][TYPE]",
+        TYPED,
+        "typed, 2500 ms"
+    )]
+    #[case::also_with_next("Type your name in there. [NEXT][TYPE]", TYPED, "typed, 2500 ms")]
+    #[case::a_key("Now press the Enter key. [PRESS]", PRESSED, "typed, 700 ms")]
+    #[tokio::test(start_paused = true)]
+    async fn a_guide_goes_on_after_typing(
+        #[case] reply: &'static str,
+        #[case] message: &str,
+        #[case] entry: &str,
+    ) {
+        let reply = Mutex::new(vec![reply]);
+        let mut rig = Rig::start(World { reply, ..World::default() }).await;
+        rig.send(Command::Ask("Guide me".into())).await;
+        let events = rig.until_idle().await;
+        assert!(events.contains(&Event::Phase(Phase::WaitingForKeys)));
+        let questions = rig.world.questions.lock().unwrap().clone();
+        assert_eq!(questions.len(), 1 + MAX_STEPS);
+        assert!(questions[1..].iter().all(|question| question == message));
+        let log = rig.world.log();
+        assert!(log.contains(&entry.to_owned()) && !log.contains(&"clicked".to_owned()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn looks_again_by_itself_while_a_page_is_loading() {
+        let reply = Mutex::new(vec!["The page is still loading. [WAIT]"]);
+        let mut rig = Rig::start(World { reply, ..World::default() }).await;
+        rig.send(Command::Ask("Guide me".into())).await;
+        rig.until_idle().await;
+        let questions = rig.world.questions.lock().unwrap().clone();
+        assert_eq!(questions.len(), 1 + MAX_STEPS);
+        assert!(questions[1..].iter().all(|question| question == WAITED));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn remembers_the_plan_of_a_guide_without_reading_it_out() {
+        let answer = "Click on the menu there please. [PLAN:1 menu, 2 refunds, further down]";
+        let mut rig =
+            Rig::start(World { reply: Mutex::new(vec![answer]), ..World::default() }).await;
+        rig.send(Command::Ask("Guide me".into())).await;
+        let events = rig.until_idle().await;
+        assert!(events.iter().any(|event| {
+            matches!(event, Event::Answered(exchange) if exchange.answer == answer)
+        }));
+        assert!(!rig.world.log().iter().any(|entry| entry.contains("refunds")));
     }
 
     #[tokio::test(start_paused = true)]
