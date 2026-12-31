@@ -30,7 +30,12 @@ const MODELS: [(&str, &str); 3] = [
     ("claude-sonnet-5-6", "Sonnet 5.6 (recommended)"),
     ("claude-opus-5-6", "Opus 5.6 (most thorough, twice the price)"),
 ];
-const VOICES: u8 = 10;
+/// The offline voices, in the order of the voice model: F1 to F5, then M1 to M5. The words come from
+/// its makers: <https://github.com/supertone-inc/supertonic-py/blob/main/docs/voices.md>
+const VOICES: [(&str, [&str; 5]); 2] = [
+    ("Female", ["Calm", "Cheerful", "Clear", "Confident", "Gentle"]),
+    ("Male", ["Lively", "Deep", "Confident", "Friendly", "Warm"]),
+];
 const SPEEDS: [(f32, &str); 4] =
     [(0.85, "Slower"), (1.0, "Normal"), (1.15, "Faster"), (1.3, "Much faster")];
 const SIZES: [(f64, &str); 5] =
@@ -92,9 +97,10 @@ struct Settings {
     visibility: gtk::DropDown,
     top_bar_icon: gtk::Switch,
     speech: gtk::DropDown,
-    voice: gtk::DropDown,
+    /// In the order of the voice model.
+    voices: Vec<gtk::ToggleButton>,
     speed: gtk::DropDown,
-    offline: [adw::ActionRow; 2],
+    offline: [adw::PreferencesRow; 2],
     cloud: gtk::Box,
     /// While the window shows a stored value, that is no choice of the user.
     is_updating: Cell<bool>,
@@ -155,6 +161,43 @@ fn fact(name: &str, value: &impl IsA<gtk::Widget>) -> adw::ActionRow {
     row
 }
 
+/// All voices side by side, female above male, and their buttons.
+fn voice_choice() -> (adw::PreferencesRow, Vec<gtk::ToggleButton>) {
+    let grid = gtk::Grid::builder()
+        .row_spacing(SPACING)
+        .column_spacing(SPACING)
+        .margin_top(SPACING)
+        .margin_bottom(SPACING)
+        .margin_start(SPACING)
+        .margin_end(SPACING)
+        .build();
+    grid.attach(&text_label("Voice"), 0, 0, 2, 1);
+    let mut buttons: Vec<gtk::ToggleButton> = Vec::new();
+    for (line, (who, voices)) in (1..).zip(VOICES) {
+        let who_label = text_label(who);
+        who_label.add_css_class("dim-label");
+        grid.attach(&who_label, 0, line, 1, 1);
+        // Takes more lines in a narrow window or with large text.
+        let choices = gtk::FlowBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .max_children_per_line(voices.len() as u32)
+            .hexpand(true)
+            .css_classes(["voices"])
+            .build();
+        for voice in voices {
+            let button = gtk::ToggleButton::with_label(voice);
+            button.set_group(buttons.first());
+            button.update_property(&[gtk::accessible::Property::Label(&format!("{who}: {voice}"))]);
+            // The keyboard should stop at the button only, not at the place around it as well.
+            choices.append(&gtk::FlowBoxChild::builder().focusable(false).child(&button).build());
+            buttons.push(button);
+        }
+        grid.attach(&choices, 1, line, 1, 1);
+    }
+    let row = adw::PreferencesRow::builder().title("Voice").activatable(false).child(&grid).build();
+    (row, buttons)
+}
+
 fn group(title: &str, rows: &[adw::ActionRow]) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::builder().title(title).build();
     for row in rows {
@@ -182,9 +225,13 @@ fn show_keys(area: &gtk::Box, text: &str) {
     }
 }
 
-fn on_click(button: &gtk::Button, requests: &mpsc::Sender<Request>, request: fn() -> Request) {
+fn on_click(
+    button: &impl IsA<gtk::Button>,
+    requests: &mpsc::Sender<Request>,
+    request: impl Fn() -> Request + 'static,
+) {
     let requests = requests.clone();
-    button.connect_clicked(move |_| submit(&requests, request()));
+    button.as_ref().connect_clicked(move |_| submit(&requests, request()));
 }
 
 /// A field for a key, which is stored in the keyring and never shown again.
@@ -371,13 +418,11 @@ fn describe(period: Period) -> String {
 impl Settings {
     fn new(requests: mpsc::Sender<Request>) -> Rc<Self> {
         let model_names = gtk::StringList::new(&MODELS.map(|(_, name)| name));
-        let voices: Vec<_> = (1..=VOICES).map(|number| format!("Voice {number}")).collect();
-        let voices: Vec<_> = voices.iter().map(String::as_str).collect();
         let languages: Vec<_> = ["The language I ask in"]
             .into_iter()
             .chain(LANGUAGES.iter().map(|(_, name)| *name))
             .collect();
-        let voice = gtk::DropDown::from_strings(&voices);
+        let (voice_row, voices) = voice_choice();
         let speed = gtk::DropDown::from_strings(&SPEEDS.map(|(_, name)| name));
         let limit = gtk::SpinButton::with_range(0.0, MAX_LIMIT, 1.0);
         limit.set_digits(2);
@@ -402,8 +447,8 @@ impl Settings {
                 "On this computer (free)",
                 "AssemblyAI and ElevenLabs (paid)",
             ]),
-            offline: [setting("_Voice", &voice), setting("S_peed", &speed)],
-            voice,
+            offline: [voice_row, setting("S_peed", &speed).upcast()],
+            voices,
             speed,
             cloud: vertical(SPACING),
             is_updating: Cell::new(false),
@@ -420,7 +465,9 @@ impl Settings {
             let mode = if index == 1 { SpeechMode::Cloud } else { SpeechMode::Offline };
             Some(Change::Speech(mode))
         });
-        self.on_select(&self.voice, |index| u8::try_from(index).ok().map(Change::Voice));
+        for (voice, button) in (0..).zip(&self.voices) {
+            on_click(button, &self.requests, move || Request::Change(Change::Voice(voice)));
+        }
         self.on_select(&self.speed, |index| {
             SPEEDS.get(index).map(|(speed, _)| Change::Speed(*speed))
         });
@@ -512,15 +559,9 @@ impl Settings {
         key: &adw::PreferencesGroup,
         checks: &adw::PreferencesGroup,
     ) -> gtk::ScrolledWindow {
-        for list in [
-            &self.model,
-            &self.language,
-            &self.voice,
-            &self.speed,
-            &self.speech,
-            &self.size,
-            &self.visibility,
-        ] {
+        for list in
+            [&self.model, &self.language, &self.speed, &self.speech, &self.size, &self.visibility]
+        {
             list.add_css_class("flat");
         }
         let captions = setting("Show the answer as _text", &self.captions);
@@ -653,7 +694,9 @@ impl Settings {
         self.visibility.set_selected(u32::from(look.always_visible));
         self.top_bar_icon.set_active(look.top_bar_icon);
         self.speech.set_selected(u32::from(config.speech == SpeechMode::Cloud));
-        self.voice.set_selected(u32::from(config.offline_voice));
+        for (voice, button) in (0..).zip(&self.voices) {
+            button.set_active(voice == config.offline_voice);
+        }
         let speeds = SPEEDS.map(|(speed, _)| f64::from(speed));
         self.speed.set_selected(nearest(&speeds, f64::from(config.speaking_speed)));
         for row in &self.offline {
@@ -877,6 +920,8 @@ impl Window {
 const STYLE: &str = "
     :root { --dim-opacity: 75%; }
     dropdown.flat > button { font-weight: normal; }
+    .voices button { font-weight: normal; padding: 5px 12px; border-radius: 99px; }
+    .voices button:checked { background: var(--accent-bg-color); color: var(--accent-fg-color); }
     .keycap {
         font-weight: bold; font-size: 0.9em; padding: 3px 9px; border-radius: 7px;
         background: alpha(currentColor, 0.08);

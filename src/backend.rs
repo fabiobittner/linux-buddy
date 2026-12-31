@@ -345,7 +345,11 @@ impl Backend {
                 let mut config = self.config.clone();
                 change.clone().apply(&mut config);
                 if config == self.config {
-                    return Ok(());
+                    // Another click on the same voice repeats its sample.
+                    return match change {
+                        Change::Voice(_) => self.play_sample().await,
+                        _ => Ok(()),
+                    };
                 }
                 config.save(&config_file())?;
                 self.config = config;

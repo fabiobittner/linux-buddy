@@ -22,7 +22,7 @@ pub enum SpeechMode {
 pub struct Config {
     pub speech: SpeechMode,
     pub claude_model: String,
-    /// Which of the offline voices speaks, from 0 to 9.
+    /// Which of the offline voices speaks, from 0 to 9. The first five are female.
     pub offline_voice: u8,
     /// 1 is the normal pace, 1.2 is a fifth faster. Offline speech only.
     pub speaking_speed: f32,
