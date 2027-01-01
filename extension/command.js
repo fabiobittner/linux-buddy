@@ -73,18 +73,16 @@ export class CommandCard {
         label.clutter_text.set({
             line_wrap: true, line_wrap_mode: Pango.WrapMode.WORD_CHAR, ellipsize: Pango.EllipsizeMode.NONE,
         });
-        const copy = new St.Button({
-            label: 'Copy', accessible_name: 'Copy the command', y_align: Clutter.ActorAlign.CENTER,
-            style: `${BUTTON} font-size: 14px; font-weight: 600; padding: 5px 14px;`,
-        });
-        copy.connect('clicked', () => this._copy(command, copy));
         const close = new St.Button({
             accessible_name: 'Close', y_align: Clutter.ActorAlign.CENTER, style: `${BUTTON} padding: 6px;`,
             child: new St.Icon({icon_name: 'window-close-symbolic', icon_size: 14}),
         });
         close.connect('clicked', () => this.hide());
-        for (const child of [label, copy, close])
-            actor.add_child(child);
+        actor.add_child(label);
+        // Some terminals run each pasted line at once, before the user has pressed Enter.
+        if (!command.includes('\n'))
+            actor.add_child(this._copyButton(command));
+        actor.add_child(close);
 
         // Top chrome gets clicks, without taking the keyboard from the app.
         Main.layoutManager.addTopChrome(actor);
@@ -111,6 +109,15 @@ export class CommandCard {
         }
         this._actor?.destroy();
         this._actor = null;
+    }
+
+    _copyButton(command) {
+        const button = new St.Button({
+            label: 'Copy', accessible_name: 'Copy the command', y_align: Clutter.ActorAlign.CENTER,
+            style: `${BUTTON} font-size: 14px; font-weight: 600; padding: 5px 14px;`,
+        });
+        button.connect('clicked', () => this._copy(command, button));
+        return button;
     }
 
     _copy(command, button) {

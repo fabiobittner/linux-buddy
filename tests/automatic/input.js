@@ -145,11 +145,17 @@ globalThis.test = {
         if (!card)
             return null;
         const [label, ...buttons] = card.get_children();
-        const middles = buttons.map(button => {
+        const find = name => {
+            const button = buttons.find(other => other.accessible_name === name);
+            if (!button)
+                return null;
             const [x, y] = button.get_transformed_position();
             return {x: x + button.width / 2, y: y + button.height / 2};
-        });
-        return {text: label.text, isCut: label.clutter_text.get_layout().is_ellipsized(), copy: middles[0], close: middles[1]};
+        };
+        return {
+            text: label.text, isCut: label.clutter_text.get_layout().is_ellipsized(),
+            copy: find('Copy the command'), close: find('Close'),
+        };
     },
 
     /** Everything that the checks need to know. */
