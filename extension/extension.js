@@ -12,6 +12,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {ChangeWatch} from './change.js';
 import {BESIDE, Chase} from './chase.js';
 import {PictureBoard, ScreenMarks} from './drawing.js';
+import {Follower} from './follow.js';
 import {Hold} from './hold.js';
 import {Indicator, startPulse} from './indicator.js';
 import {insertText, stop as stopInserting} from './insert.js';
@@ -155,7 +156,8 @@ export default class LinuxBuddyExtension extends Extension {
         for (const actor of [this._bubble, this._buddy])
             Main.uiGroup.add_child(actor);
 
-        this._marks = new ScreenMarks(this._scale, this._pen);
+        this._follower = new Follower(() => this._scroll.before);
+        this._marks = new ScreenMarks(this._scale, this._pen, this._follower);
         this._subtitles = new Subtitles(this._scale, question => this._emit('SuggestionChosen', new GLib.Variant('(s)', [question])));
         this._hold = new Hold(() => this._emit('KeysReleased', null));
         this._trail = new Trail(this._scale);
@@ -212,6 +214,8 @@ export default class LinuxBuddyExtension extends Extension {
         this._closeBoard();
         this._marks.destroy();
         this._marks = null;
+        this._stopFollowing();
+        this._follower = null;
         this._subtitles.destroy();
         this._hold.destroy();
         this._hold = null;
@@ -374,6 +378,7 @@ export default class LinuxBuddyExtension extends Extension {
             this._closeOldBoard();
             this._target = {...target, label: shorten(label), monitor};
             this._isPointing = true;
+            this._followTarget();
             this._bubble.hide();
             this._cancelReturn();
             this._watchClicks();
@@ -588,6 +593,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._buddy.opacity = 255;
         this._follow();
         this._buddy.show();
+        this._showTargetOnly();
     }
 
     // The arrow keeps out of the way while nobody needs it, unless the user wants to see it.
@@ -694,6 +700,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._bubble?.hide();
         this._isPointing = false;
         this._stopWatching();
+        this._stopFollowing();
         this._target = null;
         this._follow();
         if (this._buddy)
@@ -752,9 +759,58 @@ export default class LinuxBuddyExtension extends Extension {
             Main.uiGroup.set_child_above_sibling(actor, null);
     }
 
+    /** Keeps the arrow on its target while the user scrolls. */
+    _followTarget() {
+        this._stopFollowing();
+        const target = this._target;
+        const {x, y} = target;
+        this._endFollowing = this._follower.add({left: x, right: x, top: y, bottom: y}, place => {
+            if (place) {
+                target.x = x + place.dx;
+                target.y = y + place.dy;
+            }
+            target.isAway = place === null ||
+                place.area !== null && (target.y < place.area.top || target.y >= place.area.bottom);
+            // A flight goes to where the target is by then.
+            if (this._isPointing && !this._flight && !this._isDrawing) {
+                this._moveTip(target.x, target.y);
+                this._showBubble(target.label, target.monitor);
+            }
+            this._showTargetOnly();
+        }, () => {
+            this._stopFollowing();
+            // The target itself stays, because the app may still wait for a click there.
+            this._isPointing = false;
+            this._bubble.hide();
+            if (this._isDrawing)
+                return;
+            this._flight?.stop();
+            this._flight = null;
+            this._showBuddy();
+            this._hideLater();
+        });
+    }
+
+    _stopFollowing() {
+        this._endFollowing?.();
+        this._endFollowing = null;
+    }
+
+    /** Hides the arrow while it points at something that the user has scrolled out of sight. */
+    _showTargetOnly() {
+        if (!this._isPointing || this._isDrawing)
+            return;
+        this._buddy.visible = !this._target.isAway;
+        if (this._target.isAway)
+            this._bubble.hide();
+    }
+
     _flyToTarget() {
         const {label, monitor} = this._target;
-        this._fly(this._target, () => this._showBubble(label, monitor));
+        this._fly(this._target, () => {
+            this._showBubble(label, monitor);
+            this._showTargetOnly();
+        });
     }
 
     _fly(target, onArrived) {

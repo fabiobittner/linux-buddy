@@ -467,6 +467,44 @@ class Test:
             window.terminate()
             self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
 
+    def test_follow(self):
+        """A mark stays on its target while the user scrolls, and goes away with the window."""
+        page = self.desktop.folder / "list.txt"
+        page.write_text("".join(f"{number} " + "goods " * (number * 7 % 13) + "\n" for number in range(1, 301)))
+        window = self.desktop.start("list", ["zenity", "--text-info", "--title=List", "--width=1200",
+                                             "--height=900", f"--filename={page}"])
+        self.desktop.evaluate("test.hidePicture(); test.move(1400, 600); 1")
+        time.sleep(2.5)
+        left, top, right, bottom = 380, 600, 700, 660
+        moved = "test.movedMarks()"
+
+        def inside(name, down=0):
+            """What the box surrounds, without its line and the arrow that has drawn it."""
+            with Image.open(self.desktop.picture(name)) as picture:
+                return picture.convert("RGB").crop((left + 10, top + down + 10, right - 40, bottom + down - 10)).tobytes()
+        try:
+            self.desktop.evaluate(f"test.drawBox({left}, {top}, {right}, {bottom}); 1")
+            wait_until(lambda: not self.desktop.state()["isDrawing"], 5, "The end of the drawing")
+            target = inside("mark")
+            self.desktop.evaluate("test.scroll(1400, 600, 3); 1")
+            time.sleep(1.5)
+            places = self.desktop.evaluate(moved)
+            is_right = len(places) == 1 and places[0] < 0 and inside("mark-scrolled", round(places[0])) == target
+            self.check("A mark stays on its target", is_right, f"moved by {places}")
+            self.desktop.evaluate("test.scroll(1400, 600, 30); 1")
+            time.sleep(2)
+            self.desktop.evaluate("test.scroll(1400, 600, -40); 1")
+            time.sleep(2)
+            places = self.desktop.evaluate(moved)
+            self.check("It is back after scrolling there and back", places == [0], f"moved by {places}")
+            window.terminate()
+            window.wait(timeout=5)
+            wait_until(lambda: not self.desktop.evaluate(moved), 3, "The end of the mark")
+            self.check("It goes away with the window", True)
+        finally:
+            window.terminate()
+            self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
+
     def test_typing(self):
         """A guide goes on by itself after typing and after a key, but not after a click."""
         log = "name"
@@ -710,6 +748,7 @@ class Test:
         self.step("Typed question", self.test_typed)
         self.step("Whole page", self.test_page)
         self.step("Scrolling", self.test_scroll)
+        self.step("Marks on a page", self.test_follow)
         self.step("Typing", self.test_typing)
         self.step("Loading", self.test_loading)
         self.step("Stopping", self.test_stop)

@@ -26,7 +26,7 @@ Open "Linux Buddy" and follow the steps at the top of the settings. You need a [
 - **Whole pages:** if the answer isn't on the screen, Linux Buddy reads the text of the page without scrolling it, and tells you where to look. Quit and reopen Brave, Chrome or Chromium once after you install Linux Buddy, because they only notice at their start that they may share their pages.
 - **Scrolling:** if you need to see something further up or down, Linux Buddy asks you to scroll. When you stop, it looks again by itself and goes on.
 - **Step by step:** say "Guide me through it". Linux Buddy reads a long page first and plans the steps. Then it waits until you have clicked, typed, pressed a key or scrolled, and goes on by itself, up to 15 times. If a page is still loading, it looks again once it is there.
-- **Drawings:** Linux Buddy marks things on your screen, or explains how something works on a picture board.
+- **Drawings:** Linux Buddy marks things on your screen, or explains how something works on a picture board. The marks and the arrow stay on their target while you scroll up or down or move the window. If the page changes too much to follow it, they go away.
 - **Your style:** say "shorter answers from now on", and it stays that way.
 
 The menu of the icon in the top bar has your last three questions with their answers, the settings with a test of every feature, the usage with a monthly limit, and Quit. Closing the settings doesn't quit the app. While Linux Buddy speaks, bars move in that icon like a voice. While the microphone is on, it is orange, and the arrow is red for a question and green for a dictation. With "Reduced Motion" in the accessibility settings of GNOME, nothing runs, flies or jumps.

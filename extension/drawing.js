@@ -321,9 +321,10 @@ function boundsOf(points) {
 
 /** Marks that lie over the apps. They never take a click. */
 export class ScreenMarks {
-    constructor(scale, pen) {
+    constructor(scale, pen, follower) {
         this._scale = scale;
         this._pen = pen;
+        this._follower = follower;
         this._layer = new St.Widget({reactive: false});
         Main.uiGroup.add_child(this._layer);
     }
@@ -341,21 +342,40 @@ export class ScreenMarks {
         Main.uiGroup.set_child_above_sibling(this._layer, null);
         const points = mark.points.map(([x, y]) =>
             [monitor.x + x * (monitor.width - 1), monitor.y + y * (monitor.height - 1)]);
+        // Holds the line and its label, and moves with the page.
+        const group = new St.Widget({reactive: false});
+        this._layer.add_child(group);
         let line = null;
         if (mark.shape !== 'text') {
             line = sketch({...mark, points, getColors: () => COLORS, hasEdge: true, scale: this._scale});
-            this._layer.add_child(line.actor);
+            group.add_child(line.actor);
         }
-        const label = mark.label ? this._addLabel(monitor, mark, points) : null;
+        const label = mark.label ? this._addLabel(group, monitor, mark, points) : null;
         if (line || label)
-            drawWith(this._pen, line, label, () => [0, 0]);
+            drawWith(this._pen, line, label, () => [group.x, group.y]);
+        this._follow(group, boundsOf(points));
     }
 
-    _addLabel(monitor, {shape, color, label: text}, points) {
+    _follow(group, bounds) {
+        const end = this._follower.add(bounds, place => {
+            group.visible = place !== null;
+            if (!place)
+                return;
+            const {dx, dy, area} = place;
+            group.set_position(dx, dy);
+            if (area)
+                group.set_clip(-dx, area.top - dy, global.stage.width, Math.max(0, area.bottom - area.top));
+            else
+                group.remove_clip();
+        }, () => group.destroy());
+        group.connect('destroy', end);
+    }
+
+    _addLabel(group, monitor, {shape, color, label: text}, points) {
         const {label, measure} = textLabel(text,
             `background-color: ${css(color)}; color: white; border-radius: 99px; padding: 5px 13px; font-weight: 600; text-align: center;`,
             monitor.width / 3);
-        const [width, height] = measure(this._layer);
+        const [width, height] = measure(group);
         const isOutline = ['circle', 'box', 'area'].includes(shape);
         // A label belongs below an outline, but beside the middle of a line.
         const middle = pointAt(pathOf(shape, points), 0.5);

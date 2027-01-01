@@ -60,11 +60,27 @@ globalThis.test = {
         this.buddy()._indicator._recent._getMenuItems().find(item => item.menu)?.menu.open(false);
     },
 
-    /** Scrolls down. */
+    /** Scrolls down, or up with a negative number of steps. */
     scroll(x, y, steps) {
         this.move(x, y);
-        for (let i = 1; i <= steps; i++)
-            this.later(i * 15, () => mouse.notify_discrete_scroll(now(), Clutter.ScrollDirection.DOWN, Clutter.ScrollSource.WHEEL));
+        const direction = steps < 0 ? Clutter.ScrollDirection.UP : Clutter.ScrollDirection.DOWN;
+        for (let i = 1; i <= Math.abs(steps); i++)
+            this.later(i * 15, () => mouse.notify_discrete_scroll(now(), direction, Clutter.ScrollSource.WHEEL));
+    },
+
+    /** Draws a box on the screen, as the app does. */
+    drawBox(left, top, right, bottom) {
+        const {width, height} = Main.layoutManager.primaryMonitor;
+        // The end of the last answer would take it away.
+        this.buddy()._cancelReturn();
+        const points = [[left, top], [right, bottom]].map(([x, y]) => [x / (width - 1), y / (height - 1)]);
+        this.buddy()._marks.draw(Main.layoutManager.primaryMonitor,
+            {shape: 'box', color: 'red', isFilled: false, points, label: ''});
+    },
+
+    /** How far the marks on the screen have moved down. */
+    movedMarks() {
+        return this.buddy()._marks._layer.get_children().filter(mark => mark.visible).map(mark => mark.y);
     },
 
     /** Lets go of one key after the other. */
