@@ -29,6 +29,7 @@ use crate::{
         cloud::{AssemblyAi, ElevenLabs},
         models,
         offline::{Parakeet, Supertonic},
+        on_demand::OnDemand,
     },
     timing::Times,
     usage::{Budget, Spent, Summary, UsageLog, is_getting_close, today, usage_file},
@@ -162,7 +163,7 @@ impl Observer {
     }
 }
 
-/// The loaded speech engines. Loading takes seconds, so they are kept until their settings change.
+/// The speech engines, kept until their settings change. The offline ones unload while not in use.
 struct Engines {
     config: Config,
     ears: Arc<dyn SpeechToText>,
@@ -740,16 +741,14 @@ impl Backend {
                     speaking_speed: speed,
                     ..
                 } = self.config;
-                tokio::task::spawn_blocking(move || {
-                    let data = data_dir();
-                    let ears = Parakeet::load(&models::RECOGNITION.folder(&data))?;
-                    let voice = Supertonic::load(&models::VOICE.folder(&data), voice, speed)?;
-                    Ok((
-                        Arc::new(ears) as Arc<dyn SpeechToText>,
-                        Arc::new(voice) as _,
-                    ))
-                })
-                .await?
+                let data = data_dir();
+                let folder = models::RECOGNITION.folder(&data);
+                let ears = OnDemand::new(move || Parakeet::load(&folder));
+                let folder = models::VOICE.folder(&data);
+                let voice = OnDemand::new(move || Supertonic::load(&folder, voice, speed));
+                // Right away, so that the first question is quick and a problem shows up early.
+                tokio::try_join!(ears.get(), voice.get())?;
+                Ok((Arc::new(ears), Arc::new(voice)))
             }
             SpeechMode::Cloud => {
                 let key = async |service: Service| {
