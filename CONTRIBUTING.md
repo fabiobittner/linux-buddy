@@ -9,12 +9,13 @@
    [GitHub](https://github.com/fabiobittner/linux-buddy/pulls): say what changes
    for the user and how it was tested. If it needs another branch first, that
    branch is its target.
-4. **After the merge,** update the copy on GitLab, without its pipeline. The
-   remotes are called `github` and `gitlab` here:
+4. **After the merges,** update the copy on GitLab, once for all of them. Its
+   pipeline then measures the coverage, which uses some of the monthly minutes.
+   The remotes are called `github` and `gitlab` here:
 
    ```sh
    git switch main && git pull github main
-   git push -o ci.skip gitlab main
+   git push gitlab main
    ```
 
 ## Develop
