@@ -3,6 +3,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -13,19 +14,21 @@ import {ChangeWatch} from './change.js';
 import {BESIDE, Chase} from './chase.js';
 import {CommandCard} from './command.js';
 import {PictureBoard, ScreenMarks} from './drawing.js';
+import {Figure} from './figure.js';
 import {FinishWatch} from './finish.js';
 import {Follower} from './follow.js';
 import {Hold} from './hold.js';
 import {Indicator, startPulse} from './indicator.js';
 import {insertText, stop as stopInserting} from './insert.js';
 import {allowInMenus, restore as restoreKeys} from './keys.js';
-import {drawArrow, followAccent, getLook, setLook} from './look.js';
+import {followAccent, getLook, setLook} from './look.js';
 import {mayMove} from './motion.js';
 import {Pen} from './pen.js';
 import {colorOf, PHASES} from './phases.js';
 import {ScrollWatch} from './scroll.js';
 import {Subtitles} from './subtitles.js';
 import {Trail} from './trail.js';
+import {stopTyping, typeOut} from './typewriter.js';
 import {TypeWatch} from './typing.js';
 
 const CLIENT_NAME = 'org.linuxbuddy.Core';
@@ -36,6 +39,7 @@ const INTERFACE = `
     <method name="GetState"><arg type="s" direction="out" name="json"/></method>
     <method name="GetTrail"><arg type="a(udd)" direction="out" name="positions"/></method>
     <method name="SetPhase"><arg type="s" direction="in" name="phase"/></method>
+    <method name="Hear"><arg type="d" direction="in" name="loudness"/></method>
     <method name="PointAt">
       <arg type="u" direction="in" name="monitor"/>
       <arg type="d" direction="in" name="x"/>
@@ -93,6 +97,13 @@ const BUDDY_SIZE = 20;
 // Room for what reaches beyond the tip, as a share of the arrow's size.
 const BUDDY_MARGIN = 0.2;
 const MAX_LABEL_LENGTH = 60;
+// The arrow turns completely only on longer ways. On a short one it would just twitch.
+const FULL_TURN_DISTANCE = 200;
+// It turns at the start and back at the end, in shares of the way.
+const TURN_IN = 0.1;
+const TURN_BACK = 0.2;
+// Reaches its full turn at this speed on the way back to the mouse, in pixels per second.
+const TURN_SPEED = 400;
 // How long the arrow and the marks stay after the answer has been read.
 const LINGER_SECONDS = 4;
 // How long an arrow that is not needed any more stays next to the mouse.
@@ -107,7 +118,7 @@ const CLICK_CHECK_MS = 30;
 const NEW_WINDOW_MS = 500;
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 17;
+const VERSION = 18;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -125,6 +136,12 @@ const restoreSharing = settings => {
                 console.warn(`Linux Buddy could not ask apps to share their text: ${error.message}`);
             }
         });
+};
+
+/** Runs smoothly from 0 to 1 and stays there. */
+const smooth = value => {
+    const share = Math.min(1, Math.max(0, value));
+    return share * share * (3 - 2 * share);
 };
 
 const shorten = text => [...text].slice(0, MAX_LABEL_LENGTH).join('');
@@ -146,8 +163,12 @@ export default class LinuxBuddyExtension extends Extension {
         // reactive: false lets clicks fall through to the app below.
         this._buddy = new St.DrawingArea({reactive: false, visible: false});
         this._buddy.connect('repaint', area => this._draw(area));
+        this._figure = new Figure(Main.uiGroup, this._buddy);
+        // Whether the arrow is on a longer way back to the mouse.
+        this._isReturning = false;
         // The clock comes from everything on the screen, because the arrow itself can lie outside of it.
-        this._chase = new Chase(Main.uiGroup, () => this._restingPlace(), (x, y) => this._moveTip(x, y));
+        this._chase = new Chase(Main.uiGroup, () => this._restingPlace(),
+            (x, y, speed, distance) => this._chaseTo(x, y, speed, distance));
         this._pen = new Pen(Main.uiGroup, this._scale, {
             tip: () => this._tip,
             move: (x, y) => this._moveTip(x, y),
@@ -156,6 +177,8 @@ export default class LinuxBuddyExtension extends Extension {
             stops: () => this._stopDrawing(),
         });
         this._bubble = new St.Label({reactive: false, visible: false});
+        // While it is typed, the rest of the text lies outside without dots in its place.
+        this._bubble.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
         this._applyLook();
         St.ThemeContext.get_for_stage(global.stage).connectObject('changed', () => {
             followAccent();
@@ -248,6 +271,9 @@ export default class LinuxBuddyExtension extends Extension {
         this._removeIndicator();
         this._chase.stop();
         this._chase = null;
+        this._figure.stop();
+        this._figure = null;
+        stopTyping(this._bubble);
         this._buddy.destroy();
         this._bubble.destroy();
         this._buddy = null;
@@ -366,6 +392,15 @@ export default class LinuxBuddyExtension extends Extension {
         });
     }
 
+    // How loud the user speaks, from 0 to 1, many times a second.
+    HearAsync([loudness], invocation) {
+        this._answer(invocation, () => {
+            if (!(loudness >= 0 && loudness <= 1))
+                throw new Error('the loudness is out of range');
+            this._figure.hear(loudness);
+        });
+    }
+
     SetLookAsync([size, isAlwaysVisible, hasIcon], invocation) {
         this._answer(invocation, () => {
             setLook(size, isAlwaysVisible, hasIcon);
@@ -401,8 +436,9 @@ export default class LinuxBuddyExtension extends Extension {
             this._closeOldBoard();
             this._target = {...target, label: shorten(label), monitor};
             this._isPointing = true;
+            this._updateShape();
             this._followTarget();
-            this._bubble.hide();
+            this._hideBubble();
             this._cancelReturn();
             this._watchClicks();
             // What Claude drew before comes first.
@@ -672,8 +708,20 @@ export default class LinuxBuddyExtension extends Extension {
             this._hideLater();
         else
             this._showBuddy();
-        if (PHASES[phase].pulse)
+        this._updateShape();
+        if (PHASES[phase].pulse && this._figure.shape === 'arrow')
             startPulse(this._buddy);
+    }
+
+    /** It is an arrow whenever it shows or draws something, also while Claude still thinks about the rest. */
+    _updateShape() {
+        const shape = PHASES[this._phase].shape ?? 'arrow';
+        this._figure.show(this._isPointing || this._isDrawing || !mayMove() ? 'arrow' : shape);
+        // The ring spins instead of fading in and out.
+        if (this._figure.shape !== 'arrow') {
+            this._buddy.remove_transition('opacity');
+            this._buddy.opacity = 255;
+        }
     }
 
     _draw(area) {
@@ -681,7 +729,7 @@ export default class LinuxBuddyExtension extends Extension {
         const [surfaceWidth] = area.get_surface_size();
         const width = surfaceWidth / (1 + 2 * BUDDY_MARGIN);
         cr.translate(width * BUDDY_MARGIN, width * BUDDY_MARGIN);
-        drawArrow(cr, width, colorOf(this._phase, getLook()));
+        this._figure.draw(cr, width, colorOf(this._phase, getLook()));
         cr.$dispose();
     }
 
@@ -690,6 +738,9 @@ export default class LinuxBuddyExtension extends Extension {
         const pixels = Math.round(BUDDY_SIZE * size * this._scale);
         this._margin = pixels * BUDDY_MARGIN;
         this._buddy.set_size(pixels + 2 * this._margin, pixels + 2 * this._margin);
+        // Turns around its tip, which stays on the way.
+        const pivot = BUDDY_MARGIN / (1 + 2 * BUDDY_MARGIN);
+        this._buddy.set_pivot_point(pivot, pivot);
         this._moveTip(this._tip.x, this._tip.y);
         this._buddy.queue_repaint();
         this._bubble.style = `background-color: ${color}; color: white; border-radius: 99px; padding: 6px 14px; font-weight: 600;`;
@@ -698,10 +749,16 @@ export default class LinuxBuddyExtension extends Extension {
     _showBubble(label, monitor) {
         if (!label)
             return;
-        this._bubble.text = label;
-        this._bubble.show();
-        const [, width] = this._bubble.get_preferred_width(-1);
-        const [, height] = this._bubble.get_preferred_height(-1);
+        // While the page scrolls, it only moves along.
+        const isNew = !this._bubble.visible || this._bubble.text !== label;
+        if (isNew) {
+            stopTyping(this._bubble);
+            this._bubble.text = label;
+            this._bubble.show();
+            this._bubbleSize = [this._bubble.get_preferred_width(-1)[1], this._bubble.get_preferred_height(-1)[1]];
+            typeOut(this._bubble, {grows: true});
+        }
+        const [width, height] = this._bubbleSize;
         const gap = BUDDY_SIZE * getLook().size * this._scale;
         // Keep the bubble on the same monitor as the target.
         const maxX = monitor.x + monitor.width - width;
@@ -711,7 +768,29 @@ export default class LinuxBuddyExtension extends Extension {
             Math.round(Math.max(monitor.y, Math.min(this._tip.y + gap, maxY))));
     }
 
+    _hideBubble() {
+        if (!this._bubble)
+            return;
+        stopTyping(this._bubble);
+        this._bubble.hide();
+    }
+
     // --- Movement ---
+
+    /** On a longer way back to the mouse, the arrow turns like in any other flight. */
+    _chaseTo(x, y, speed, distance) {
+        this._moveTip(x, y);
+        if (!this._isReturning)
+            return;
+        if (distance === 0 || this._figure.shape !== 'arrow') {
+            this._isReturning = false;
+            this._figure.straighten();
+            return;
+        }
+        const share = smooth(distance / (FULL_TURN_DISTANCE * this._scale))
+            * smooth(Math.hypot(speed.x, speed.y) / (TURN_SPEED * this._scale));
+        this._figure.head(speed.x, speed.y, share);
+    }
 
     _moveTip(x, y) {
         this._tip = {x, y};
@@ -724,10 +803,14 @@ export default class LinuxBuddyExtension extends Extension {
         if (this._isPointing || this._isDrawing || this._client === null)
             return;
         if (this._buddy.visible && mayMove()) {
+            if (!this._chase.isRunning) {
+                const {x, y} = this._restingPlace();
+                this._isReturning = Math.hypot(x - this._tip.x, y - this._tip.y) > FULL_TURN_DISTANCE * this._scale;
+            }
             this._chase.run(this._tip);
             return;
         }
-        this._chase.stop();
+        this._stopChase();
         const {x, y} = this._restingPlace();
         this._moveTip(x, y);
     }
@@ -742,8 +825,9 @@ export default class LinuxBuddyExtension extends Extension {
         this._stopMoving();
         this._pen?.finish();
         this._isDrawing = false;
-        this._bubble?.hide();
+        this._hideBubble();
         this._isPointing = false;
+        this._updateShape();
         this._stopWatching();
         this._stopFollowing();
         this._target = null;
@@ -769,15 +853,24 @@ export default class LinuxBuddyExtension extends Extension {
         this._returnTimer = 0;
     }
 
+    _stopChase() {
+        this._chase.stop();
+        if (this._isReturning)
+            this._figure.straighten();
+        this._isReturning = false;
+    }
+
     _stopMoving() {
         this._cancelReturn();
         this._flight?.stop();
         this._flight = null;
+        this._figure?.straighten();
     }
 
     _startDrawing() {
         this._isDrawing = true;
-        this._chase.stop();
+        this._updateShape();
+        this._stopChase();
         this._showBuddy();
         this._raise();
     }
@@ -792,6 +885,7 @@ export default class LinuxBuddyExtension extends Extension {
         if (!this._isDrawing)
             return;
         this._isDrawing = false;
+        this._updateShape();
         if (this._isPointing)
             this._flyToTarget();
         else
@@ -826,11 +920,13 @@ export default class LinuxBuddyExtension extends Extension {
             this._stopFollowing();
             // The target itself stays, because the app may still wait for a click there.
             this._isPointing = false;
-            this._bubble.hide();
+            this._hideBubble();
             if (this._isDrawing)
                 return;
+            this._updateShape();
             this._flight?.stop();
             this._flight = null;
+            this._figure.straighten();
             this._showBuddy();
             this._hideLater();
         });
@@ -847,7 +943,7 @@ export default class LinuxBuddyExtension extends Extension {
             return;
         this._buddy.visible = !this._target.isAway;
         if (this._target.isAway)
-            this._bubble.hide();
+            this._hideBubble();
     }
 
     _flyToTarget() {
@@ -861,7 +957,7 @@ export default class LinuxBuddyExtension extends Extension {
     _fly(target, onArrived) {
         this._flight?.stop();
         this._showBuddy();
-        this._chase.stop();
+        this._stopChase();
         this._raise();
         if (!mayMove()) {
             this._moveTip(target.x, target.y);
@@ -884,12 +980,17 @@ export default class LinuxBuddyExtension extends Extension {
         this._flight.connect('new-frame', timeline => {
             const t = timeline.get_progress();
             const u = 1 - t;
+            const share = smooth(t / TURN_IN) * smooth(u / TURN_BACK) * smooth(distance / (FULL_TURN_DISTANCE * this._scale));
+            this._figure.head(
+                u * (control.x - start.x) + t * (target.x - control.x),
+                u * (control.y - start.y) + t * (target.y - control.y), share);
             this._moveTip(
                 u * u * start.x + 2 * u * t * control.x + t * t * target.x,
                 u * u * start.y + 2 * u * t * control.y + t * t * target.y);
         });
         this._flight.connect('completed', () => {
             this._flight = null;
+            this._figure.straighten();
             this._moveTip(target.x, target.y);
             onArrived();
         });

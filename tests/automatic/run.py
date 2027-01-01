@@ -229,7 +229,17 @@ class Test:
 
     def test_question(self):
         recorder, recording = self.start_recording()
+        # From here it has to turn. From below, it would fly the way it points anyway.
+        self.desktop.evaluate("test.move(1300, 250); test.watchArrow(); 1")
         entry = self.ask_and_point("volume")
+        seen = self.desktop.evaluate("test.arrowClock.stop(); test.arrow")
+        self.check("Arrow becomes a sound wave, a ring and an arrow again",
+                   seen["shapes"][-3:] == ["wave", "ring", "arrow"], ", ".join(seen["shapes"]))
+        self.check("Sound wave moves with the voice", seen["loudest"] > 0.4, f"up to {seen['loudest']:.0%}")
+        self.check("Arrow turns and grows in flight, and lands straight",
+                   seen["turned"] > 45 and seen["grown"] > 1.2 and self.desktop.state()["rotation"] == 0,
+                   f"{seen['turned']:.0f} degrees, {seen['grown']:.1f} times as large")
+        self.desktop.evaluate("test.move(960, 1000); 1")
         wait_until(lambda: self.phase() == "idle", 30, "The end")
         recorder.terminate()
         recorder.wait(timeout=5)

@@ -30,7 +30,7 @@ Open "Linux Buddy" and follow the steps at the top of the settings. You need a [
 - **Drawings:** Linux Buddy marks things on your screen, or explains how something works on a picture board. The marks and the arrow stay on their target while you scroll up or down or move the window. If the page changes too much to follow it, they go away.
 - **Your style:** say "shorter answers from now on", and it stays that way.
 
-The menu of the icon in the top bar has your last three questions with their answers, the settings with a test of every feature, the usage with a monthly limit, and Quit. Closing the settings doesn't quit the app. While Linux Buddy speaks, bars move in that icon like a voice. While the microphone is on, it is orange, and the arrow is red for a question and green for a dictation. With "Reduced Motion" in the accessibility settings of GNOME, nothing runs, flies or jumps.
+The menu of the icon in the top bar has your last three questions with their answers, the settings with a test of every feature, the usage with a monthly limit, and Quit. Closing the settings doesn't quit the app. While Linux Buddy speaks, bars move in that icon like a voice. While the microphone is on, it is orange, and the arrow becomes an orange sound wave that moves with your voice. While Linux Buddy thinks, the arrow becomes a spinning ring. With "Reduced Motion" in the accessibility settings of GNOME, nothing runs, flies or jumps.
 
 `linux-buddy --help` lists the commands, for example to ask in writing or to use keys that your desktop manages.
 

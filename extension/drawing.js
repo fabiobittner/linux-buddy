@@ -8,6 +8,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {besideLine, freePlace, lengths, pointAt} from './labels.js';
 import {mayMove} from './motion.js';
+import {typeOut} from './typewriter.js';
 import {makeMovable} from './movable.js';
 
 // All of them have a contrast of at least 4.5 to 1 on white.
@@ -68,6 +69,7 @@ const DARK_GLASS = {
     },
 };
 const DASH = [14, 10];
+const LABEL_DELAY_MS = 300;
 
 const isDark = () => St.Settings.get().color_scheme === St.SystemColorScheme.PREFER_DARK;
 const animationsEnabled = () => St.Settings.get().enable_animations;
@@ -268,9 +270,15 @@ function textLabel(text, style, maxWidth) {
 
 function fadeIn(actor) {
     if (animationsEnabled())
-        actor.ease({opacity: 255, duration: 250, delay: 300, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        actor.ease({opacity: 255, duration: 250, delay: LABEL_DELAY_MS, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
     else
         actor.opacity = 255;
+}
+
+/** The label itself fades in, and then its letters follow one by one. */
+function typeIn(label) {
+    fadeIn(label);
+    typeOut(label, {delay: LABEL_DELAY_MS});
 }
 
 /** The label appears while the pen draws the line. A text without a line is written by the pen itself. */
@@ -278,7 +286,7 @@ function drawWith(pen, line, label, origin) {
     if (label)
         label.opacity = 0;
     if (line) {
-        pen.add({...line, origin, begin: () => label && fadeIn(label)});
+        pen.add({...line, origin, begin: () => label && typeIn(label)});
         return;
     }
     const {x, y, width, height} = label;

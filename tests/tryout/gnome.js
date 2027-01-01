@@ -1,4 +1,4 @@
-// Stands in for the parts of GNOME that look.js and chase.js use, so that they run in a browser.
+// Stands in for the parts of GNOME that look.js, figure.js and chase.js use, so that they run in a browser.
 
 /** Cairo's drawing commands on a canvas. */
 export class Cairo {
@@ -14,6 +14,15 @@ export class Cairo {
     fill() {
         this._cr.fill();
         this._cr.beginPath();
+    }
+
+    stroke() {
+        this._cr.stroke();
+        this._cr.beginPath();
+    }
+
+    setLineCap(cap) {
+        this._cr.lineCap = ['butt', 'round', 'square'][cap];
     }
 
     setLineWidth(width) {
@@ -62,6 +71,7 @@ class Timeline {
     }
 
     start() {
+        this.stop();
         let last = performance.now();
         const next = now => {
             this._delta = Math.max(0, now - last);

@@ -1,6 +1,7 @@
 // The tryout page: the arrow as the extension draws and moves it, with controls.
 import {BESIDE, Chase, SPRING} from '../extension/chase.js';
-import {drawArrow, getLook, GRADIENT, setLook, SHADOW} from '../extension/look.js';
+import {Figure} from '../extension/figure.js';
+import {getLook, GRADIENT, setLook, SHADOW} from '../extension/look.js';
 import {colorOf, PHASES} from '../extension/phases.js';
 import {Cairo, desktop} from './gnome.js';
 
@@ -30,6 +31,7 @@ const VISIONS = {
 const get = id => document.getElementById(id);
 const app = {shadow: {...SHADOW}, tip: GRADIENT.tip};
 let phase = 'listening';
+const figure = new Figure(null, {queue_repaint: paint});
 let systemAccent = await askForAccent();
 
 async function askForAccent() {
@@ -42,6 +44,16 @@ async function askForAccent() {
 
 function fill(id, names, chosen = names[0]) {
     get(id).replaceChildren(...names.map(name => new Option(name, name, name === chosen, name === chosen)));
+}
+
+function paint() {
+    const canvas = get('shape');
+    canvas.width = canvas.height = CANVAS_SIZE * devicePixelRatio;
+    canvas.style.width = `${CANVAS_SIZE}px`;
+    const cr = new Cairo(canvas);
+    cr.scale(devicePixelRatio, devicePixelRatio);
+    cr.translate(MARGIN, MARGIN);
+    figure.draw(cr, ARROW_SIZE * getLook().size, colorOf(phase, getLook()));
 }
 
 function show() {
@@ -57,15 +69,10 @@ function show() {
     desktop.accent = ACCENTS[get('accent').value] ?? systemAccent;
     setLook(value('size'), true, true);
 
-    const canvas = get('shape');
-    canvas.width = canvas.height = CANVAS_SIZE * devicePixelRatio;
-    canvas.style.width = `${CANVAS_SIZE}px`;
-    const cr = new Cairo(canvas);
-    cr.scale(devicePixelRatio, devicePixelRatio);
-    cr.translate(MARGIN, MARGIN);
-    drawArrow(cr, ARROW_SIZE * getLook().size, colorOf(phase, getLook()));
+    figure.show(PHASES[phase].shape ?? 'arrow');
+    paint();
 
-    get('arrow').classList.toggle('pulse', PHASES[phase].pulse ?? false);
+    get('arrow').classList.toggle('pulse', figure.shape === 'arrow' && (PHASES[phase].pulse ?? false));
     for (const button of get('phases').children)
         button.setAttribute('aria-pressed', button.value === phase);
 
@@ -107,6 +114,11 @@ get('copy').addEventListener('click', async () => {
     setTimeout(() => { get('copy').textContent = 'Copy the values'; }, 2000);
 });
 addEventListener('resize', show);
+// Stands for a voice that speaks in syllables, with a pause now and then.
+setInterval(() => {
+    const seconds = performance.now() / 1000;
+    figure.hear(seconds % 4 > 3 ? 0 : Math.abs(Math.sin(6 * seconds)) * (0.6 + 0.4 * Math.sin(1.7 * seconds)));
+}, 40);
 
 const {width, height} = get('desktop').getBoundingClientRect();
 const pointer = {x: width / 8, y: height / 2};
