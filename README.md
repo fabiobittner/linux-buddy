@@ -7,8 +7,36 @@ official HeyClicky product. "Linux Buddy" is a working name.
 
 ## Install
 
-- **NixOS:** install or update with `nix-env -f . -i` in this folder, and remove
-  with `nix-env -e linux-buddy`.
+- **NixOS:** add Linux Buddy to your flake.
+
+  <details>
+  <summary>Example</summary>
+
+  Add the three parts with `linux-buddy` to the `flake.nix` of your system, and
+  rebuild:
+
+  ```nix
+  {
+    inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    inputs.linux-buddy.url = "github:fabiobittner/linux-buddy";
+
+    outputs = { nixpkgs, linux-buddy, ... }: {
+      nixosConfigurations.my-computer = nixpkgs.lib.nixosSystem {
+        modules = [
+          ./configuration.nix
+          linux-buddy.nixosModules.default
+        ];
+      };
+    };
+  }
+  ```
+
+  To update, run `nix flake update linux-buddy` and rebuild. To remove the app,
+  delete the three parts. Don't let the input follow your own nixpkgs, because
+  the app needs the version of the speech library in `flake.lock`.
+
+  </details>
+
 - **Debian 13, Ubuntu 26.04 or newer:** install or update with
   `sudo apt install ./linux-buddy_*.deb`, and remove with
   `sudo apt remove linux-buddy`.
@@ -21,10 +49,6 @@ processors, come with each
 [release](https://github.com/fabiobittner/linux-buddy/releases) from 0.6.0 on.
 The history and the speech models stay in `~/.local/share/linux-buddy` until you
 delete that folder.
-
-With flakes, import `linux-buddy.nixosModules.default`. Don't let the input
-follow your own nixpkgs, because the app needs the version of the speech library
-in `flake.lock`.
 
 ## Set up
 
