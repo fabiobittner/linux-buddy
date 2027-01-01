@@ -34,7 +34,10 @@ export function pointAt(path, share) {
   };
 }
 
-/** Places beside a line, best first: above the middle of a flat one, to the right of a steep one. */
+/**
+ * Places beside a line, best first: above the middle of a flat one, to the
+ * right of a steep one.
+ */
 export function besideLine(path, width, height, gap) {
   return [0.5, 0.35, 0.65, 0.2, 0.8].flatMap((share) => {
     const { x, y, dx, dy } = pointAt(path, share);
@@ -74,7 +77,10 @@ function sharedArea([x0, y0, w0, h0], [x1, y1, w1, h1]) {
   return Math.max(0, width) * Math.max(0, height);
 }
 
-/** The first place that covers no label and no line, or else the one that covers least, labels before lines. */
+/**
+ * The first place that covers no label and no line, or else the one that covers
+ * least, labels before lines.
+ */
 export function freePlace(
   places,
   [width, height],

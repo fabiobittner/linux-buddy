@@ -1,5 +1,6 @@
-// Draws the arrow of Linux Buddy, its marks on the screen and its picture board. They are shown only
-// while the app runs, and only the app may control them.
+// Draws the arrow of Linux Buddy, its marks on the screen and its picture
+// board. They are shown only while the app runs, and only the app may control
+// them.
 import Clutter from "gi://Clutter";
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
@@ -37,7 +38,9 @@ const INTERFACE = `
 <node>
   <interface name="org.linuxbuddy.Overlay">
     <method name="GetState"><arg type="s" direction="out" name="json"/></method>
-    <method name="GetTrail"><arg type="a(udd)" direction="out" name="positions"/></method>
+    <method name="GetTrail">
+      <arg type="a(udd)" direction="out" name="positions"/>
+    </method>
     <method name="SetPhase"><arg type="s" direction="in" name="phase"/></method>
     <method name="Hear"><arg type="d" direction="in" name="loudness"/></method>
     <method name="PointAt">
@@ -51,19 +54,29 @@ const INTERFACE = `
       <arg type="b" direction="in" name="isAlwaysVisible"/>
       <arg type="b" direction="in" name="hasIcon"/>
     </method>
-    <method name="SetRecent"><arg type="a(tssbb)" direction="in" name="entries"/></method>
-    <method name="OpenBoard"><arg type="s" direction="in" name="title"/></method>
+    <method name="SetRecent">
+      <arg type="a(tssbb)" direction="in" name="entries"/>
+    </method>
+    <method name="OpenBoard">
+      <arg type="s" direction="in" name="title"/>
+    </method>
     <method name="CloseBoard"/>
-    <method name="ShowCommand"><arg type="s" direction="in" name="command"/></method>
+    <method name="ShowCommand">
+      <arg type="s" direction="in" name="command"/>
+    </method>
     <method name="HideCommand"/>
     <method name="Caption"><arg type="s" direction="in" name="text"/></method>
-    <method name="Suggest"><arg type="as" direction="in" name="questions"/></method>
+    <method name="Suggest">
+      <arg type="as" direction="in" name="questions"/>
+    </method>
     <method name="KeysChanged"/>
     <method name="WatchTarget"/>
     <method name="RememberWindows"/>
     <method name="WatchScroll"/>
     <signal name="Scrolled"/>
-    <method name="WatchKeys"><arg type="u" direction="in" name="pause"/></method>
+    <method name="WatchKeys">
+      <arg type="u" direction="in" name="pause"/>
+    </method>
     <signal name="Typed"/>
     <method name="WatchFinish">
       <arg type="u" direction="in" name="pause"/>
@@ -71,8 +84,12 @@ const INTERFACE = `
     </method>
     <signal name="Finished"/>
     <method name="WatchChange"/>
-    <method name="HasChanged"><arg type="b" direction="out" name="changed"/></method>
-    <method name="IsSettled"><arg type="b" direction="out" name="settled"/></method>
+    <method name="HasChanged">
+      <arg type="b" direction="out" name="changed"/>
+    </method>
+    <method name="IsSettled">
+      <arg type="b" direction="out" name="settled"/>
+    </method>
     <method name="Insert"><arg type="s" direction="in" name="text"/></method>
     <method name="IsHeld"><arg type="b" direction="out" name="held"/></method>
     <signal name="KeysReleased"/>
@@ -97,12 +114,14 @@ const BUDDY_SIZE = 20;
 // Room for what reaches beyond the tip, as a share of the arrow's size.
 const BUDDY_MARGIN = 0.2;
 const MAX_LABEL_LENGTH = 60;
-// The arrow turns completely only on longer ways. On a short one it would just twitch.
+// The arrow turns completely only on longer ways. On a short one it would just
+// twitch.
 const FULL_TURN_DISTANCE = 200;
 // It turns at the start and back at the end, in shares of the way.
 const TURN_IN = 0.1;
 const TURN_BACK = 0.2;
-// Reaches its full turn at this speed on the way back to the mouse, in pixels per second.
+// Reaches its full turn at this speed on the way back to the mouse, in pixels
+// per second.
 const TURN_SPEED = 400;
 // How long the arrow and the marks stay after the answer has been read.
 const LINGER_SECONDS = 4;
@@ -111,19 +130,22 @@ const HIDE_MS = 1000;
 const FADE_MS = 300;
 // Suggestions need time to be read.
 const SUGGESTIONS_SECONDS = 15;
-// A click this close to the target counts. Buttons can be wide, and the arrow points at the middle.
+// A click this close to the target counts. Buttons can be wide, and the arrow
+// points at the middle.
 const TARGET_RADIUS = 160;
 const CLICK_CHECK_MS = 30;
 // A new window needs a moment to open and to show its content.
 const NEW_WINDOW_MS = 500;
 
-// Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
+// Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the
+// interface changes.
 const VERSION = 18;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
-// GNOME saves whether apps may share their text, but at-spi2-core 2.62 does not read that again at
-// login. Brave and Chrome only look when they start, so this has to come before the first app.
+// GNOME saves whether apps may share their text, but at-spi2-core 2.62 does not
+// read that again at login. Brave and Chrome only look when they start, so this
+// has to come before the first app.
 const restoreSharing = (settings) => {
   if (!settings.get_boolean("toolkit-accessibility")) return;
   const parameters = new GLib.Variant("(ssv)", [
@@ -146,7 +168,8 @@ const restoreSharing = (settings) => {
         bus.call_finish(result);
       } catch (error) {
         console.warn(
-          `Linux Buddy could not ask apps to share their text: ${error.message}`,
+          "Linux Buddy could not ask apps to share their text: " +
+            error.message,
         );
       }
     },
@@ -183,7 +206,8 @@ export default class LinuxBuddyExtension extends Extension {
     this._figure = new Figure(Main.uiGroup, this._buddy);
     // Whether the arrow is on a longer way back to the mouse.
     this._isReturning = false;
-    // The clock comes from everything on the screen, because the arrow itself can lie outside of it.
+    // The clock comes from everything on the screen, because the arrow itself
+    // can lie outside of it.
     this._chase = new Chase(
       Main.uiGroup,
       () => this._restingPlace(),
@@ -197,7 +221,8 @@ export default class LinuxBuddyExtension extends Extension {
       stops: () => this._stopDrawing(),
     });
     this._bubble = new St.Label({ reactive: false, visible: false });
-    // While it is typed, the rest of the text lies outside without dots in its place.
+    // While it is typed, the rest of the text lies outside without dots in its
+    // place.
     this._bubble.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
     this._applyLook();
     St.ThemeContext.get_for_stage(global.stage).connectObject(
@@ -225,7 +250,8 @@ export default class LinuxBuddyExtension extends Extension {
     this._finish = new FinishWatch(() => this._emit("Finished", null));
     this._typing = new TypeWatch(() => this._emit("Typed", null));
     this._board = null;
-    // Whether the current answer uses the board, and whether the user closed it meanwhile.
+    // Whether the current answer uses the board, and whether the user closed it
+    // meanwhile.
     this._isBoardInUse = false;
     this._isBoardUnwanted = false;
 
@@ -352,7 +378,8 @@ export default class LinuxBuddyExtension extends Extension {
     this._buddy?.hide();
   }
 
-  // --- D-Bus methods. The Async suffix hands over the caller, so that it can be checked. ---
+  // --- D-Bus methods ---
+  // The Async suffix hands over the caller, so that it can be checked.
 
   GetStateAsync(_params, invocation) {
     this._answer(
@@ -375,7 +402,8 @@ export default class LinuxBuddyExtension extends Extension {
     );
   }
 
-  // Where the mouse went while the user was speaking, ending with where it is now.
+  // Where the mouse went while the user was speaking, ending with where it is
+  // now.
   GetTrailAsync(_params, invocation) {
     this._answer(invocation, () => {
       const [x, y] = global.get_pointer();
@@ -480,7 +508,8 @@ export default class LinuxBuddyExtension extends Extension {
     });
   }
 
-  // x and y run from 0 to 1 across one monitor, so display scaling never matters.
+  // x and y run from 0 to 1 across one monitor, so display scaling never
+  // matters.
   PointAtAsync([index, x, y, label], invocation) {
     this._answer(invocation, () => {
       const monitor = Main.layoutManager.monitors[index];
@@ -514,7 +543,8 @@ export default class LinuxBuddyExtension extends Extension {
     this._answer(invocation, () => this._closeBoard());
   }
 
-  // x and y of each point run from 0 to 1 across the monitor, or across the board.
+  // x and y of each point run from 0 to 1 across the monitor, or across the
+  // board.
   DrawAsync([index, shape, color, isFilled, points, label], invocation) {
     this._answer(invocation, () => {
       const mark = { shape, color, isFilled, points, label: shorten(label) };
@@ -523,7 +553,8 @@ export default class LinuxBuddyExtension extends Extension {
         if (!monitor) throw new Error("unknown monitor");
         this._closeOldBoard();
         this._marks.draw(monitor, mark);
-        // The new mark lies on top, but the arrow may still draw the one before.
+        // The new mark lies on top, but the arrow may still draw the one
+        // before.
         this._raise();
       } else if (!this._isBoardUnwanted) {
         if (!this._board) this._openBoard("");
@@ -533,7 +564,8 @@ export default class LinuxBuddyExtension extends Extension {
     });
   }
 
-  // Stays until the app hides it or the user closes it, also during the next question.
+  // Stays until the app hides it or the user closes it, also during the next
+  // question.
   ShowCommandAsync([command], invocation) {
     this._answer(invocation, () => {
       this._command.show(command, this._isPointing ? this._target : null);
@@ -580,7 +612,8 @@ export default class LinuxBuddyExtension extends Extension {
     });
   }
 
-  // Reports a click near the spot that the arrow points to, also one from before this call.
+  // Reports a click near the spot that the arrow points to, also one from
+  // before this call.
   WatchTargetAsync(_params, invocation) {
     this._answer(invocation, () => {
       if (!this._target) throw new Error("the arrow points at nothing");
@@ -598,13 +631,14 @@ export default class LinuxBuddyExtension extends Extension {
     this._answer(invocation, () => this._scroll.start());
   }
 
-  // Reports once the user has pressed a key and then none for this many milliseconds.
+  // Reports once the user has pressed a key and then none for this many
+  // milliseconds.
   WatchKeysAsync([pause], invocation) {
     this._answer(invocation, () => this._typing.report(pause));
   }
 
-  // Reports once the window that was in front has shown something new and then stood still for `pause`
-  // milliseconds, or after `patience` milliseconds.
+  // Reports once the window that was in front has shown something new and then
+  // stood still for `pause` milliseconds, or after `patience` milliseconds.
   WatchFinishAsync([pause, patience], invocation) {
     this._answer(invocation, () => {
       // The first one is the window in front.
@@ -613,7 +647,8 @@ export default class LinuxBuddyExtension extends Extension {
     });
   }
 
-  // Looks out for a page that loads or anything else that appears after the last picture.
+  // Looks out for a page that loads or anything else that appears after the
+  // last picture.
   WatchChangeAsync(_params, invocation) {
     this._answer(invocation, () => this._change.start(this._scroll.before));
   }
@@ -767,7 +802,8 @@ export default class LinuxBuddyExtension extends Extension {
     this._showTargetOnly();
   }
 
-  // The arrow keeps out of the way while nobody needs it, unless the user wants to see it.
+  // The arrow keeps out of the way while nobody needs it, unless the user wants
+  // to see it.
   _hideLater() {
     this._cancelHiding();
     if (
@@ -807,7 +843,10 @@ export default class LinuxBuddyExtension extends Extension {
       startPulse(this._buddy);
   }
 
-  /** It is an arrow whenever it shows or draws something, also while Claude still thinks about the rest. */
+  /**
+   * It is an arrow whenever it shows or draws something, also while Claude
+   * still thinks about the rest.
+   */
   _updateShape() {
     const shape = PHASES[this._phase].shape ?? "arrow";
     this._figure.show(
@@ -839,7 +878,9 @@ export default class LinuxBuddyExtension extends Extension {
     this._buddy.set_pivot_point(pivot, pivot);
     this._moveTip(this._tip.x, this._tip.y);
     this._buddy.queue_repaint();
-    this._bubble.style = `background-color: ${color}; color: white; border-radius: 99px; padding: 6px 14px; font-weight: 600;`;
+    this._bubble.style =
+      `background-color: ${color}; color: white; border-radius: 99px; ` +
+      "padding: 6px 14px; font-weight: 600;";
   }
 
   _showBubble(label, monitor) {
@@ -875,7 +916,10 @@ export default class LinuxBuddyExtension extends Extension {
 
   // --- Movement ---
 
-  /** On a longer way back to the mouse, the arrow turns like in any other flight. */
+  /**
+   * On a longer way back to the mouse, the arrow turns like in any other
+   * flight.
+   */
   _chaseTo(x, y, speed, distance) {
     this._moveTip(x, y);
     if (!this._isReturning) return;
@@ -980,7 +1024,8 @@ export default class LinuxBuddyExtension extends Extension {
     this._raise();
   }
 
-  // Between two drawings of an answer, the arrow waits where it is, like a hand with a pen.
+  // Between two drawings of an answer, the arrow waits where it is, like a hand
+  // with a pen.
   _stopDrawing() {
     if (this._phase === "idle" || this._isPointing) this._returnFromDrawing();
   }
@@ -1024,7 +1069,8 @@ export default class LinuxBuddyExtension extends Extension {
       },
       () => {
         this._stopFollowing();
-        // The target itself stays, because the app may still wait for a click there.
+        // The target itself stays, because the app may still wait for a click
+        // there.
         this._isPointing = false;
         this._hideBubble();
         if (this._isDrawing) return;
@@ -1043,7 +1089,10 @@ export default class LinuxBuddyExtension extends Extension {
     this._endFollowing = null;
   }
 
-  /** Hides the arrow while it points at something that the user has scrolled out of sight. */
+  /**
+   * Hides the arrow while it points at something that the user has scrolled out
+   * of sight.
+   */
   _showTargetOnly() {
     if (!this._isPointing || this._isDrawing) return;
     this._buddy.visible = !this._target.isAway;
@@ -1070,8 +1119,8 @@ export default class LinuxBuddyExtension extends Extension {
     }
     const start = { ...this._tip };
     const distance = Math.hypot(target.x - start.x, target.y - start.y);
-    // A curve that lifts the middle of the path. Path and timing are adapted from
-    // Clicky (MIT), see THIRD_PARTY_NOTICES.md.
+    // A curve that lifts the middle of the path. Path and timing are adapted
+    // from Clicky (MIT), see THIRD_PARTY_NOTICES.md.
     const control = {
       x: (start.x + target.x) / 2,
       y: (start.y + target.y) / 2 - Math.min(distance * 0.2, 80),

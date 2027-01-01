@@ -1,14 +1,18 @@
-// Notices when a window shows something new, such as a page that has loaded, and when it stands still again.
+// Notices when a window shows something new, such as a page that has loaded,
+// and when it stands still again.
 import GLib from "gi://GLib";
 
 import { changedShare, picture, shrink } from "./scroll.js";
 
 const CHECK_MS = 100;
-// A window that isn't drawn again for this long is done. A blinking text cursor takes longer.
+// A window that isn't drawn again for this long is done. A blinking text cursor
+// takes longer.
 const QUIET_MS = 400;
-// A page may take a moment to start loading. Until then, everything looks as before.
+// A page may take a moment to start loading. Until then, everything looks as
+// before.
 const MIN_UNCHANGED_MS = 1000;
-// Something else moves in the window, such as a video. A page that loads slowly is looked at again.
+// Something else moves in the window, such as a video. A page that loads slowly
+// is looked at again.
 const MAX_UNCHANGED_MS = 4000;
 // Two pictures this far apart are compared.
 const STILL_MS = 300;
@@ -27,7 +31,10 @@ export class ChangeWatch {
     this._timer = 0;
   }
 
-  /** Compares the window in front with what it showed when Claude got the last picture. */
+  /**
+   * Compares the window in front with what it showed when Claude got the last
+   * picture.
+   */
   start(before) {
     this.stop();
     this._before = new Map(
@@ -147,7 +154,8 @@ export class ChangeWatch {
       const isNew = !before || share(before.cells) >= MIN_CHANGED;
       this._hasChanged ||= isNew;
       const isEmpty = Math.max(...cells) - Math.min(...cells) < MIN_CONTRAST;
-      // Browsers show the old page for a while when the title is already the new one.
+      // Browsers show the old page for a while when the title is already the
+      // new one.
       this._isStill =
         isNew && !isEmpty && last !== null && share(last.cells) <= MAX_MOVING;
     } finally {

@@ -3,8 +3,5 @@
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": { "includes": ["**/*.html", "**/*.js", "**/*.json"] },
   "formatter": { "indentStyle": "space", "indentWidth": 2 },
-  "html": { "formatter": { "enabled": true } },
-  "linter": {
-    "rules": { "suspicious": { "useIterableCallbackReturn": "off" } }
-  }
+  "html": { "formatter": { "enabled": true } }
 }

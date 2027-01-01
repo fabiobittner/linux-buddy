@@ -1,5 +1,6 @@
-// Notices when the user lets go of the shortcut. GNOME reports it only if the last key comes up while
-// the others are still down. Whoever lifts Ctrl a little earlier would be recorded on and on.
+// Notices when the user lets go of the shortcut. GNOME reports it only if the
+// last key comes up while the others are still down. Whoever lifts Ctrl a
+// little earlier would be recorded on and on.
 import Clutter from "gi://Clutter";
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
@@ -11,7 +12,8 @@ export const MODIFIERS =
   Clutter.ModifierType.SUPER_MASK |
   Clutter.ModifierType.MOD4_MASK;
 const CHECK_MS = 30;
-// The app answers a key much faster. After this time, a press belongs to something else.
+// The app answers a key much faster. After this time, a press belongs to
+// something else.
 const FORGET_MS = 3000;
 
 const heldModifiers = () => global.get_pointer()[2] & MODIFIERS;
@@ -47,7 +49,9 @@ export class Hold {
     this._report();
   }
 
-  /** The app has stopped to listen. A press that it has not answered yet stays. */
+  /**
+   * The app has stopped to listen. A press that it has not answered yet stays.
+   */
   end() {
     if (this._isListening) this.stop();
   }

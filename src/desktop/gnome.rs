@@ -178,8 +178,8 @@ impl MenuChoice {
     }
 }
 
-/// The keys, as GNOME describes them. That text is in the system language, so it is only ever shown,
-/// never interpreted.
+/// The keys, as GNOME describes them. That text is in the system language, so it is only ever
+/// shown, never interpreted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keys {
     pub talk: String,
@@ -202,8 +202,9 @@ impl From<&[Shortcut]> for Keys {
     }
 }
 
-/// GNOME describes keys with words in the language of the system, such as `Trykk på Ctrl+Alt+space`,
-/// or in its technical spelling, such as `<Control><Alt>space`. Only the keys fit into a sentence.
+/// GNOME describes keys with words in the language of the system, such as `Trykk på
+/// Ctrl+Alt+space`, or in its technical spelling, such as `<Control><Alt>space`. Only the keys fit
+/// into a sentence.
 fn readable(description: &str) -> String {
     let text = [
         ("<Control>", "Ctrl+"),

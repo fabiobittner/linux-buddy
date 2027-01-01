@@ -15,7 +15,10 @@ const bytesOf = (text) => encoder.encode(text).length;
 
 const running = new Map();
 
-/** Hides everything after this many letters. The label keeps the room for all of them. */
+/**
+ * Hides everything after this many letters. The label keeps the room for all of
+ * them.
+ */
 function showLetters(label, look, letters, count) {
   const attributes = look?.copy() ?? new Pango.AttrList();
   const hidden = Pango.attr_foreground_alpha_new(INVISIBLE);
@@ -25,8 +28,9 @@ function showLetters(label, look, letters, count) {
 }
 
 /**
- * Types the text that the label already has. With `grows`, a label with one line is only as wide as what
- * is typed so far. Then its full width comes back at the end.
+ * Types the text that the label already has. With `grows`, a label with one
+ * line is only as wide as what is typed so far. Then its full width comes back
+ * at the end.
  */
 export function typeOut(label, { delay = 0, grows = false } = {}) {
   stopTyping(label);

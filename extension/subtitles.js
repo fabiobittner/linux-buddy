@@ -1,4 +1,5 @@
-// The spoken sentence as text at the bottom of the screen, and questions to click on.
+// The spoken sentence as text at the bottom of the screen, and questions to
+// click on.
 import Clutter from "gi://Clutter";
 import Pango from "gi://Pango";
 import St from "gi://St";
@@ -9,7 +10,8 @@ const MAX_WIDTH_SHARE = 0.6;
 const MARGIN = 48;
 const GAP = 8;
 const BOX =
-  "background-color: rgba(30, 30, 36, 0.92); color: white; border-radius: 12px; padding: 8px 14px;";
+  "background-color: rgba(30, 30, 36, 0.92); color: white; " +
+  "border-radius: 12px; padding: 8px 14px;";
 
 export class Subtitles {
   constructor(scale, onChosen) {
@@ -55,7 +57,9 @@ export class Subtitles {
         label: question,
         accessible_name: question,
         x_align: Clutter.ActorAlign.CENTER,
-        style: `${BOX} font-size: 15px; border: 1px solid rgba(255, 255, 255, 0.35);`,
+        style:
+          `${BOX} font-size: 15px; ` +
+          "border: 1px solid rgba(255, 255, 255, 0.35);",
       });
       button.connect("clicked", () => this._onChosen(question));
       this._offers.add_child(button);

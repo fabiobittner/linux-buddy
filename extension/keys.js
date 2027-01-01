@@ -1,4 +1,5 @@
-// Lets the keys of Linux Buddy work while a menu of the desktop is open, such as the calendar.
+// Lets the keys of Linux Buddy work while a menu of the desktop is open, such
+// as the calendar.
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import Meta from "gi://Meta";
@@ -11,7 +12,10 @@ const REGISTRAR = "org.freedesktop.impl.portal.desktop.gnome";
 
 let changed = new Map();
 
-/** Call it whenever keys were registered. The lock screen and password windows stay closed to them. */
+/**
+ * Call it whenever keys were registered. The lock screen and password windows
+ * stay closed to them.
+ */
 export async function allowInMenus() {
   let owner;
   try {
@@ -31,7 +35,8 @@ export async function allowInMenus() {
     console.debug(`Linux Buddy: nobody registers keys: ${error.message}`);
     return;
   }
-  // GNOME offers no public way. If this changes, the keys work like those of any other app.
+  // GNOME offers no public way. If this changes, the keys work like those of
+  // any other app.
   for (const [action, sender] of Main.shellDBusService?._grabbedAccelerators ??
     []) {
     const name = Meta.external_binding_name_for_action(action);
@@ -42,7 +47,9 @@ export async function allowInMenus() {
   }
 }
 
-/** Closes an open menu, because it keeps the keyboard away from the app below. */
+/**
+ * Closes an open menu, because it keeps the keyboard away from the app below.
+ */
 export function closeMenu() {
   const menu = Main.panel.menuManager?.activeMenu;
   if (!menu) return false;

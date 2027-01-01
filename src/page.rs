@@ -705,7 +705,8 @@ mod tests {
                 .all(|part| part.ends_with('\n') && part.chars().count() <= PART_CHARS)
         );
         let first = page.part(1);
-        assert!(first.starts_with("Text of the window “Rules”, part 1 of 3. The page is too long"));
+        let start = "Text of the window “Rules”, part 1 of 3. The page is too long";
+        assert!(first.starts_with(start));
         assert_eq!(page.part(4), "There is no part 4. The last one is 3.");
         let text = format!("{}# Refunds\nNone\n", page.text);
         assert!(

@@ -1,6 +1,7 @@
 """A stand-in for Claude, to try the automatic test without spending anything.
 
-Only development builds of Linux Buddy accept it: `run.py --pretend http://127.0.0.1:8765`.
+Only development builds of Linux Buddy accept it: `run.py --pretend
+http://127.0.0.1:8765`.
 """
 
 import http.server
@@ -12,66 +13,101 @@ import time
 # As long as a real one, and with brackets, which also mark the tags.
 COMMAND = (
     "nix flake update nixpkgs --flake ~/nixos && [[ -f ~/nixos/flake.lock ]] && "
-    "sudo nixos-rebuild switch --flake ~/nixos#$(hostname) 2>&1 | grep -v '^warning: [Gg]it tree' | tee ~/update.log"
+    "sudo nixos-rebuild switch --flake ~/nixos#$(hostname) 2>&1 | "
+    "grep -v '^warning: [Gg]it tree' | tee ~/update.log"
 )
 ANSWERS = [
     (
         "run the update",
-        f"[LANG:en][COMMAND]{COMMAND}[/COMMAND]Type the command that you see on the card, and press "
-        "Enter. It brings your system up to date. [TYPE]",
+        (
+            f"[LANG:en][COMMAND]{COMMAND}[/COMMAND]"
+            "Type the command that you see on the card, and press Enter. "
+            "It brings your system up to date. [TYPE]"
+        ),
     ),
     ("time has passed", "[LANG:en]The page is there now."),
     (
         "open the slow page",
-        "[LANG:en][POINT:960,600:Link:screen1]Click on the link in the middle of the page. [NEXT]",
+        (
+            "[LANG:en][POINT:960,600:Link:screen1]"
+            "Click on the link in the middle of the page. [NEXT]"
+        ),
     ),
     (
         "clicked",
-        "[LANG:en][POINT:830,462:Headphones:screen1]Well done. Now click on Headphones.",
+        (
+            "[LANG:en][POINT:830,462:Headphones:screen1]"
+            "Well done. Now click on Headphones."
+        ),
     ),
     ("typed", "[LANG:en]That looks right. Now press Enter. [PRESS]"),
     ("pressed a key", "[LANG:en]That is it, your name is saved."),
     (
         "enter my name",
-        "[LANG:en]Type your name into the field in the middle of the screen. [TYPE]"
-        "[PLAN:1 type the name into the field. 2 press Enter.]",
+        (
+            "[LANG:en]Type your name into the field in the middle of the screen. [TYPE]"
+            "[PLAN:1 type the name into the field. 2 press Enter.]"
+        ),
     ),
     ("scrolled", "[LANG:en][POINT:960,600:Prices:screen1]Here are the prices."),
     (
         "prices",
-        "[LANG:en]The prices are further down. Please scroll down until you see them. [SCROLL]",
+        (
+            "[LANG:en]The prices are further down. "
+            "Please scroll down until you see them. [SCROLL]"
+        ),
     ),
     (
         "volume",
-        "[LANG:en][POINT:530,461:Sound:screen1]Click on Sound in the list on the left. There you can "
-        "change the volume. [SUGGEST:How do I mute it?]",
+        (
+            "[LANG:en][POINT:530,461:Sound:screen1]"
+            "Click on Sound in the list on the left. There you can change the volume. "
+            "[SUGGEST:How do I mute it?]"
+        ),
     ),
     ("mute", "[LANG:en]Click on the small loudspeaker next to the volume."),
     (
         "headphones",
-        "[LANG:en][POINT:530,337:Bluetooth:screen1][NEXT]Click on Bluetooth in the list on the left. "
-        "I will wait until you have done that, and then we go on with the next step.",
+        (
+            "[LANG:en][POINT:530,337:Bluetooth:screen1][NEXT]"
+            "Click on Bluetooth in the list on the left. "
+            "I will wait until you have done that, "
+            "and then we go on with the next step."
+        ),
     ),
     (
         "drucker",
-        "[LANG:de][POINT:530,647:Printers:screen1]Klick links auf Printers. Dort kannst du ihn einrichten.",
+        (
+            "[LANG:de][POINT:530,647:Printers:screen1]"
+            "Klick links auf Printers. Dort kannst du ihn einrichten."
+        ),
     ),
     (
         "und bluetooth",
-        "[LANG:de][POINT:530,337:Bluetooth:screen1]Das findest du links direkt darunter.",
+        (
+            "[LANG:de][POINT:530,337:Bluetooth:screen1]"
+            "Das findest du links direkt darunter."
+        ),
     ),
     ("for?", "[LANG:en]This sets when the computer goes to sleep by itself."),
     (
         "heat pump",
-        "[LANG:en][BOARD:Heat pump][DRAW:box|60,100,240,180|blue fill|Outside|board]"
-        # Its label would cover the one of the box, as in an answer of the real Claude.
-        "[DRAW:arrow|20,190,120,250|blue|Air|board]"
-        "[DRAW:circle|500,190,110,90|purple fill|Pump|board]The cold air outside still has some heat, "
-        "and a fan moves that air to the pump. "
-        "Then it presses the heat through a pipe, which goes all the way into the house. "
-        # Too late, as the real Claude sometimes does it.
-        "[DRAW:flow|300,190,390,190|orange||board][DRAW:arrow|610,190,700,190|red|Pipe|board]"
-        "[DRAW:box|700,100,240,180|red fill|House|board]",
+        (
+            "[LANG:en][BOARD:Heat pump]"
+            "[DRAW:box|60,100,240,180|blue fill|Outside|board]"
+            # Its label would cover the one of the box, as in an answer of the real
+            # Claude.
+            "[DRAW:arrow|20,190,120,250|blue|Air|board]"
+            "[DRAW:circle|500,190,110,90|purple fill|Pump|board]"
+            "The cold air outside still has some heat, "
+            "and a fan moves that air to the pump. "
+            "Then it presses the heat through a pipe, "
+            "which goes all the way into the house. "
+            # Too late, as the real Claude sometimes does it.
+            "[DRAW:flow|300,190,390,190|orange||board]"
+            "[DRAW:arrow|610,190,700,190|red|Pipe|board]"
+            "[DRAW:box|700,100,240,180|red fill|House|board]"
+        ),
     ),
     ("battery", "[LANG:en]The battery level is 84 percent."),
     (
@@ -127,15 +163,21 @@ class Claude(http.server.BaseHTTPRequestHandler):
         ):
             answer = "[LANG:en]The page is still loading. [WAIT]"
         if "update" in json.dumps(request["messages"][-3:-1]) and "typed" in question:
-            answer = "[LANG:en]The update is running. I wait until it has finished. [RUNNING]"
+            answer = (
+                "[LANG:en]The update is running. I wait until it has finished. "
+                "[RUNNING]"
+            )
         if "for?" in question and not any("circled" in text for text in texts):
             answer = "[LANG:en]Nothing was circled."
-        if area := re.search(
+        area = re.search(
             r"circled the area from \d+,(\d+) to \d+,(\d+)", " ".join(texts)
-        ):
-            # One line of the made-up window is 64 high, with 16 to the next.
-            if int(area[2]) - int(area[1]) > 130:
-                answer = "[LANG:en]These are Dim screen, Automatic suspend and Show battery percentage."
+        )
+        # One line of the made-up window is 64 high, with 16 to the next.
+        if area and int(area[2]) - int(area[1]) > 130:
+            answer = (
+                "[LANG:en]These are Dim screen, Automatic suspend and "
+                "Show battery percentage."
+            )
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.end_headers()

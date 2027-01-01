@@ -72,6 +72,11 @@
       flex-wrap: wrap;
       gap: 8px;
     }
+    #phases {
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
     button,
     select {
       font: inherit;
@@ -125,7 +130,7 @@
       <div id="arrow" aria-hidden="true"><canvas id="shape"></canvas></div>
     </main>
     <form id="form">
-      <div id="phases" role="group" aria-label="What it is doing"></div>
+      <fieldset id="phases" aria-label="What it is doing"></fieldset>
       <label
         >Shadow <output></output>
         <input

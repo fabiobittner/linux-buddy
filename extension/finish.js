@@ -1,5 +1,6 @@
-// Notices that something which takes long has finished, such as a command in a terminal. Often only a new line
-// appears then, so this looks for small changes in the whole window, and for the end of a longer pause.
+// Notices that something which takes long has finished, such as a command in a
+// terminal. Often only a new line appears then, so this looks for small changes
+// in the whole window, and for the end of a longer pause.
 import GLib from "gi://GLib";
 
 import { picture, shrink } from "./scroll.js";
@@ -21,8 +22,11 @@ export class FinishWatch {
     this._timer = 0;
   }
 
-  /** Reports once when this window looks different from `before` and has then stood still for `pause`
-   * milliseconds while it is in front. After `patience` milliseconds, it reports in any case. */
+  /**
+   * Reports once when this window looks different from `before` and has then
+   * stood still for `pause` milliseconds while it is in front. After `patience`
+   * milliseconds, it reports in any case.
+   */
   start(window, before, pause, patience) {
     this.stop();
     const startTime = now();

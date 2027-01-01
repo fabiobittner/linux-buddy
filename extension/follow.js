@@ -1,6 +1,7 @@
-// Keeps marks on their target while the user scrolls. GNOME doesn't tell extensions how far an app has
-// scrolled, so this compares a strip of the window around each mark with what it showed before.
-// The pictures never leave the memory of GNOME Shell.
+// Keeps marks on their target while the user scrolls. GNOME doesn't tell
+// extensions how far an app has scrolled, so this compares a strip of the
+// window around each mark with what it showed before. The pictures never leave
+// the memory of GNOME Shell.
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import Meta from "gi://Meta";
@@ -13,15 +14,18 @@ import { CELLS, Comparison, edgesOf } from "./shift.js";
 const STRIP_WIDTH = [160, 240];
 // What lies this close to a mark belongs to its target.
 const AROUND = 12;
-// Shares of what is still in its place. A button may change when the user clicks on it.
+// Shares of what is still in its place. A button may change when the user
+// clicks on it.
 const MIN_STILL = 0.7;
 const MIN_STILL_IN_STRIP = 0.5;
 // Pages sometimes stay blank for a moment when the user scrolls fast.
 const LOST_MS = 800;
-// The page is compared with the nearest view that is known. This far away from it, a new one is kept.
+// The page is compared with the nearest view that is known. This far away from
+// it, a new one is kept.
 const MAX_SHIFT = 0.25;
 const MAX_VIEWS = 40;
-// So many of them are compared if the nearest one doesn't fit, and the first one, after a jump to the top.
+// So many of them are compared if the nearest one doesn't fit, and the first
+// one, after a jump to the top.
 const MAX_TRIES = 5;
 
 // Strips of the same window share a picture until the window changes.
@@ -38,16 +42,17 @@ const MAX_WAITS = 10;
 const within = (value, [least, most]) => Math.min(Math.max(value, least), most);
 
 /**
- * The brightness of a part of the picture that is as high as the window. `left` and `width` are shares.
- * `pixels` is the height of the window on the screen.
+ * The brightness of a part of the picture that is as high as the window. `left`
+ * and `width` are shares. `pixels` is the height of the window on the screen.
  */
 async function readStrip(content, left, width, pixels) {
   const texture = content.get_texture();
   const [fullWidth, fullHeight] = [texture.get_width(), texture.get_height()];
   const stream = Gio.MemoryOutputStream.new_resizable();
   const x = Math.floor(fullWidth * left);
-  // On a screen scaled to 125%, for example, GNOME enlarges the picture to 200%. Pages move by whole pixels
-  // of the screen, so only in those do they look the same everywhere.
+  // On a screen scaled to 125%, for example, GNOME enlarges the picture to
+  // 200%. Pages move by whole pixels of the screen, so only in those do they
+  // look the same everywhere.
   const height = Math.min(fullHeight, Math.round(pixels));
   const pixbuf = await Shell.Screenshot.composite_to_stream(
     texture,
@@ -108,11 +113,14 @@ class Strip {
     this._width = Math.min(1, (right - frame.x) / frame.width) - this._left;
     this._top = Infinity;
     this._bottom = 0;
-    /** How far the page has moved since Claude saw it, as a share of the window. */
+    /**
+     * How far the page has moved since Claude saw it, as a share of the window.
+     */
     this.total = guide?.total ?? 0;
     // Another strip that already knows how far that is.
     this._guide = guide;
-    // What the strip has shown so far, and how far the page and each mark were moved then.
+    // What the strip has shown so far, and how far the page and each mark were
+    // moved then.
     this._views = [];
     this._waits = 0;
     this._later = 0;
@@ -147,7 +155,8 @@ class Strip {
 
   add(mark) {
     const { y, height } = this.window.get_buffer_rect();
-    // All heights are shares of the window, because the picture can have more pixels than the screen.
+    // All heights are shares of the window, because the picture can have more
+    // pixels than the screen.
     mark.top = (mark.top - AROUND - y) / height;
     mark.bottom = (mark.bottom + AROUND - y) / height;
     mark.shift = 0;
@@ -208,7 +217,8 @@ class Strip {
     if (old) this._keep(old, edgesOf(old), 0);
     let lost = this._follow(cells, edges);
     if (lost === null) {
-      // Nothing of what Claude saw is left here. Only the guide may know how far it is away.
+      // Nothing of what Claude saw is left here. Only the guide may know how
+      // far it is away.
       for (const mark of this.marks) mark.shift = this.total;
       this._views = [];
       this._keep(cells, edges, this.total);
@@ -247,7 +257,10 @@ class Strip {
       });
   }
 
-  /** Returns the marks that it can't place, or null if it knows nothing of what the strip shows from the start. */
+  /**
+   * Returns the marks that it can't place, or null if it knows nothing of what
+   * the strip shows from the start.
+   */
   _follow(cells, edges) {
     const isFirst = !this._hasStarted;
     this._hasStarted = true;
@@ -277,7 +290,10 @@ class Strip {
     return isFirst ? null : (lost ?? [...this.marks]);
   }
 
-  /** Places all marks if the page shows enough of this view. Returns those whose place is unclear. */
+  /**
+   * Places all marks if the page shows enough of this view. Returns those whose
+   * place is unclear.
+   */
   _compareWith(view, cells, edges, isNear) {
     const comparison = new Comparison(view, { cells, edges });
     const rows = cells.length / CELLS;
@@ -294,7 +310,8 @@ class Strip {
         mark.top + shiftThen(mark),
         mark.bottom + shiftThen(mark),
       ];
-      // A mark that has left the page would otherwise stick to the tool bar there.
+      // A mark that has left the page would otherwise stick to the tool bar
+      // there.
       if (shiftThen(mark) !== 0 && (top < this._top || bottom > this._bottom))
         return !isPageStill;
       const share = comparison.stillShare(top * rows, bottom * rows);
@@ -333,7 +350,8 @@ class Strip {
       mark.onMoved({
         dx: x - this._start.x,
         dy: y - this._start.y + Math.round(mark.shift * height),
-        // Where the page is visible. A mark must not cover the tool bar above it.
+        // Where the page is visible. A mark must not cover the tool bar above
+        // it.
         area:
           mark.shift === 0
             ? null
@@ -361,16 +379,19 @@ class Strip {
 }
 
 export class Follower {
-  /** `before` returns what the windows showed when Claude got the last picture. */
+  /**
+   * `before` returns what the windows showed when Claude got the last picture.
+   */
   constructor(before) {
     this._before = before;
     this._strips = new Set();
   }
 
   /**
-   * Follows the page below this part of the screen. Calls `onMoved` with how far it is from its first place
-   * and with the `area` that shows the page, or with null while that is unclear. Calls `onLost` if it stays
-   * unclear. Returns what ends it.
+   * Follows the page below this part of the screen. Calls `onMoved` with how
+   * far it is from its first place and with the `area` that shows the page, or
+   * with null while that is unclear. Calls `onLost` if it stays unclear.
+   * Returns what ends it.
    */
   add({ left, right, top, bottom }, onMoved, onLost) {
     const middle = (left + right) / 2;

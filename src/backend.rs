@@ -665,7 +665,8 @@ impl Backend {
         if self.config.speech == SpeechMode::Offline && !has_models {
             return Ok(());
         }
-        // Before the speech models are loaded, because some browsers look only once, at their start.
+        // Before the speech models are loaded, because some browsers look only once, at their
+        // start.
         if self.config.whole_pages
             && let Err(error) = self.gnome.ask_apps_to_share().await
         {

@@ -1,10 +1,12 @@
-// Notices that the user has pressed a key and then paused, in any app. It never learns which key: GNOME only
-// says how long ago the last input was, and what doesn't come from the mouse counts as a key.
+// Notices that the user has pressed a key and then paused, in any app. It never
+// learns which key: GNOME only says how long ago the last input was, and what
+// doesn't come from the mouse counts as a key.
 import Clutter from "gi://Clutter";
 import GLib from "gi://GLib";
 
 const CHECK_MS = 30;
-// The times of an input and of the mouse movement that it caused differ a little.
+// The times of an input and of the mouse movement that it caused differ a
+// little.
 const SAME_MS = 60;
 const BUTTONS =
   Clutter.ModifierType.BUTTON1_MASK |
@@ -39,7 +41,10 @@ export class TypeWatch {
     );
   }
 
-  /** Reports once when no key was pressed for this many milliseconds after the last one. */
+  /**
+   * Reports once when no key was pressed for this many milliseconds after the
+   * last one.
+   */
   report(pause) {
     if (!this._timer) this.start();
     this._pause = pause;

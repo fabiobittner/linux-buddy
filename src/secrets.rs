@@ -26,8 +26,8 @@ impl Service {
     }
 }
 
-/// The automatic test runs in a desktop of its own, which has no keyring. This names the message bus
-/// of the desktop that has one.
+/// The automatic test runs in a desktop of its own, which has no keyring. This names the message
+/// bus of the desktop that has one.
 const OTHER_BUS: &str = "LINUX_BUDDY_KEYRING_BUS";
 
 async fn open() -> Result<Keyring> {

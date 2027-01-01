@@ -1,4 +1,5 @@
-// A command that the user has to type. It stays on the screen, close to where they type, until it is done.
+// A command that the user has to type. It stays on the screen, close to where
+// they type, until it is done.
 import Clutter from "gi://Clutter";
 import GLib from "gi://GLib";
 import Pango from "gi://Pango";
@@ -10,7 +11,8 @@ import { makeMovable } from "./movable.js";
 
 const MAX_WIDTH_SHARE = 0.6;
 const MARGIN = 16;
-// Room for the lines that a long command needs in the terminal, and for what the shell suggests there.
+// Room for the lines that a long command needs in the terminal, and for what
+// the shell suggests there.
 const GAP_ABOVE = 70;
 const GAP_BELOW = 110;
 // Spoken sentences appear there.
@@ -19,12 +21,17 @@ const COPIED_MS = 2000;
 // A forgotten card goes away by itself. A guide waits for five minutes at most.
 const FORGOTTEN_SECONDS = 600;
 const PANE =
-  "background-color: rgba(30, 30, 36, 0.96); color: white; border-radius: 14px; " +
-  "border: 1px solid rgba(255, 255, 255, 0.3); padding: 10px 10px 10px 16px; spacing: 10px;";
+  "background-color: rgba(30, 30, 36, 0.96); color: white; " +
+  "border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 14px; " +
+  "padding: 10px 10px 10px 16px; spacing: 10px;";
 const BUTTON =
-  "color: white; background-color: rgba(255, 255, 255, 0.16); border-radius: 99px;";
+  "color: white; background-color: rgba(255, 255, 255, 0.16); " +
+  "border-radius: 99px;";
 
-/** The upper edge of a card with this height. `line` is the line that the user types in, or null. */
+/**
+ * The upper edge of a card with this height. `line` is the line that the user
+ * types in, or null.
+ */
 function findPlace(height, area, line, scale) {
   const lowest = area.y + area.height - CAPTION_HEIGHT * scale - height;
   const highest = area.y + MARGIN * scale;
@@ -41,7 +48,8 @@ export class CommandCard {
     this._scale = scale;
     this._actor = null;
     this._cursor = null;
-    // Only apps that support GNOME's text input tell where their text cursor is.
+    // Only apps that support GNOME's text input tell where their text cursor
+    // is.
     Main.inputMethod.connectObject(
       "cursor-location-changed",
       (_method, rect) => {
@@ -77,13 +85,12 @@ export class CommandCard {
       x_expand: true,
       style: "font-family: monospace; font-size: 17px;",
     });
-    // No hyphens where a long word is split, and no two characters drawn as one: what the user sees is
-    // what they have to type.
+    // No hyphens where a long word is split, and no two characters drawn as
+    // one: what the user sees is what they have to type.
+    const text = GLib.markup_escape_text(command, -1);
     label.clutter_text.set_markup(
-      `<span insert_hyphens="false" font_features="liga=0,calt=0">${GLib.markup_escape_text(
-        command,
-        -1,
-      )}</span>`,
+      '<span insert_hyphens="false" font_features="liga=0,calt=0">' +
+        `${text}</span>`,
     );
     label.clutter_text.set({
       line_wrap: true,
@@ -98,7 +105,8 @@ export class CommandCard {
     });
     close.connect("clicked", () => this.hide());
     actor.add_child(label);
-    // Some terminals run each pasted line at once, before the user has pressed Enter.
+    // Some terminals run each pasted line at once, before the user has pressed
+    // Enter.
     if (!command.includes("\n")) actor.add_child(this._copyButton(command));
     actor.add_child(close);
 
@@ -215,7 +223,10 @@ export class CommandCard {
     );
   }
 
-  /** Moves out of the way only if it covers the line, because a card that follows each key is hard to read. */
+  /**
+   * Moves out of the way only if it covers the line, because a card that
+   * follows each key is hard to read.
+   */
   _keepClear() {
     if (
       !this._actor ||

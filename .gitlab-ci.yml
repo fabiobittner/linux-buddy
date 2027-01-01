@@ -7,7 +7,8 @@ stages:
 - build
 - release
 
-# After `just update`, compare the versions of gitlint and glab below with `nix develop`.
+# After `just update`, compare the versions of gitlint and glab below with `nix
+# develop`.
 .nix:
   image: docker.io/nixos/nix:2.34.9
   needs: []
@@ -30,7 +31,8 @@ stages:
   except:
   - branches
 
-# Compiling takes the most minutes, so it happens before a merge and only for a change of the app.
+# Compiling takes the most minutes, so it happens before a merge and only for a
+# change of the app.
 .compile:
   extends: .nix
   only:
@@ -87,8 +89,9 @@ audit:
   script:
   - just audit
 
-# Always runs on main, because the coverage badge shows the result of the newest pipeline there, or
-# "unknown". The next merge stops it, which saves minutes. Clippy only runs in the merge request.
+# Always runs on main, because the coverage badge shows the result of the newest
+# pipeline there, or "unknown". The next merge stops it, which saves minutes.
+# Clippy only runs in the merge request.
 test:
   stage: test
   extends: .nix
@@ -113,20 +116,25 @@ build:
   script:
   - nix shell --inputs-from . nixpkgs#gnused nixpkgs#just --command just build
 
-# For systems without Nix. Debian's libraries are older than those of Ubuntu and Fedora, so that
-# the app runs there, too. Only for a version tag, because it compiles everything once more.
+# For systems without Nix. Debian's libraries are older than those of Ubuntu and
+# Fedora, so that the app runs there, too. Only for a version tag, because it
+# compiles everything once more.
 packages:
   stage: build
   image: docker.io/library/rust:1.99-trixie
   extends: .tag
   variables:
-    NFPM_URL: https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_amd64.deb
-    NFPM_SHA256: e0bdebb4da741c4aa36a807543769fef350f0c9c444e4838b57477162af75456
+    NFPM_URL: >-
+      https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_amd64.deb
+    NFPM_SHA256: >-
+      e0bdebb4da741c4aa36a807543769fef350f0c9c444e4838b57477162af75456
   before_script:
   - curl -fsSLo /tmp/nfpm.deb "$NFPM_URL"
   - echo "$NFPM_SHA256  /tmp/nfpm.deb" | sha256sum --check
   - apt-get update
-  - apt-get install --yes --no-install-recommends just libadwaita-1-dev patchelf /tmp/nfpm.deb
+  - >-
+    apt-get install --yes --no-install-recommends
+    just libadwaita-1-dev patchelf /tmp/nfpm.deb
   script:
   - just packages
   artifacts:
@@ -141,7 +149,8 @@ release:
   variables:
     GLAB_ENABLE_CI_AUTOLOGIN: 'true'
     GLAB_URL: https://gitlab.com/gitlab-org/cli/-/releases/v1.131.0/downloads
-    GLAB_SHA256: e9e841f4bc62dfb0d6c30ada0aa70e22d9bb4879eba7571ef54998912cebe9ed
+    GLAB_SHA256: >-
+      e9e841f4bc62dfb0d6c30ada0aa70e22d9bb4879eba7571ef54998912cebe9ed
   before_script:
   - curl -fsSLo /tmp/glab.deb "$GLAB_URL/glab_1.131.0_linux_amd64.deb"
   - echo "$GLAB_SHA256  /tmp/glab.deb" | sha256sum --check

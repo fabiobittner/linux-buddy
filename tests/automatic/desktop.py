@@ -1,7 +1,8 @@
-"""A complete GNOME desktop that nobody sees, with its own loudspeaker, microphone, mouse and keyboard.
+"""A complete GNOME desktop that nobody sees, with its own loudspeaker, microphone,
+mouse and keyboard.
 
-It has its own message bus, sound server and home folder. Nothing in it can reach the real desktop,
-except that Linux Buddy may read its Claude key from the real keyring.
+It has its own message bus, sound server and home folder. Nothing in it can reach the
+real desktop, except that Linux Buddy may read its Claude key from the real keyring.
 """
 
 import ctypes
@@ -23,7 +24,8 @@ SCREEN = "1920x1200"
 HERE = Path(__file__).parent
 SHORTCUTS = f"""
 [org/gnome/settings-daemon/global-shortcuts/{APP_ID}]
-shortcuts=[('talk', {{'shortcuts': <['<Control><Alt>space']>, 'description': <'Hold to ask Linux Buddy'>}}), \
+shortcuts=[('talk', {{'shortcuts': <['<Control><Alt>space']>, \
+'description': <'Hold to ask Linux Buddy'>}}), \
 ('dictate', {{'shortcuts': <['<Control><Alt>v']>, 'description': <'Hold to dictate'>}})]
 
 [org/gnome/settings-daemon/global-shortcuts]
@@ -91,7 +93,8 @@ class Desktop:
         self.bus = None
 
     def __enter__(self):
-        # Programs that the message bus starts become ours, so that none of them stays behind.
+        # Programs that the message bus starts become ours, so that none of them stays
+        # behind.
         ctypes.CDLL(None).prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)
         try:
             self._start()
@@ -136,11 +139,12 @@ class Desktop:
             "GSETTINGS_BACKEND": "keyfile",
             "XDG_DESKTOP_PORTAL_DIR": self.tools["portals"],
             "NIX_XDG_DESKTOP_PORTAL_DIR": self.tools["portals"],
-            # On NixOS, the bus for screen readers would start its registry through systemd, which this
-            # desktop does not have.
+            # On NixOS, the bus for screen readers would start its registry through
+            # systemd, which this desktop does not have.
             "ATSPI_DBUS_IMPLEMENTATION": "dbus-daemon",
         }
-        # GNOME finds an empty system bus, so it cannot talk to the login, power or network services.
+        # GNOME finds an empty system bus, so it cannot talk to the login, power or
+        # network services.
         for name in ("SYSTEM", "SESSION"):
             self.environment[f"DBUS_{name}_BUS_ADDRESS"] = self._start_bus(name.lower())
         self.start("pipewire", ["pipewire"])
@@ -170,8 +174,11 @@ class Desktop:
                     "pw-cli",
                     "create-node",
                     "adapter",
-                    f"{{ factory.name=support.null-audio-sink node.name={name} media.class={kind} "
-                    "object.linger=true audio.position=[MONO] }",
+                    (
+                        f"{{ factory.name=support.null-audio-sink "
+                        f"node.name={name} media.class={kind} "
+                        "object.linger=true audio.position=[MONO] }"
+                    ),
                 ]
             )
         self.start("portal-gnome", [self.tools["portal_gnome"]])
@@ -209,21 +216,22 @@ class Desktop:
             return False
 
     def start(self, name, command, more=None):
-        log = open(self.folder / f"{name}.log", "a")
-        process = subprocess.Popen(
-            command,
-            env=self.environment | (more or {}),
-            stdout=log,
-            stderr=log,
-            stdin=subprocess.DEVNULL,
-            start_new_session=True,
-        )
+        with open(self.folder / f"{name}.log", "a") as log:
+            process = subprocess.Popen(
+                command,
+                env=self.environment | (more or {}),
+                stdout=log,
+                stderr=log,
+                stdin=subprocess.DEVNULL,
+                start_new_session=True,
+            )
         self.processes.append(process)
         return process
 
     def run(self, command, more=None, seconds=30):
         return subprocess.run(
             command,
+            check=False,
             env=self.environment | (more or {}),
             capture_output=True,
             text=True,

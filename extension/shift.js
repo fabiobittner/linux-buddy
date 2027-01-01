@@ -1,13 +1,20 @@
-// Finds out how far a page has moved between two pictures of the same strip of a window.
+// Finds out how far a page has moved between two pictures of the same strip of
+// a window.
 
-/** A strip is this many cells wide and as high as the window. Each cell holds a brightness out of 255. */
+/**
+ * A strip is this many cells wide and as high as the window. Each cell holds a
+ * brightness out of 255.
+ */
 export const CELLS = 16;
-// From one row to the next. Only such rows, the edges, show a movement up or down.
+// From one row to the next. Only such rows, the edges, show a movement up or
+// down.
 const MIN_EDGE = 8;
-// Mean difference of two rows that show the same. Pages rarely move by parts of a pixel.
+// Mean difference of two rows that show the same. Pages rarely move by parts of
+// a pixel.
 const SAME = 2;
 const ALIKE = 6;
-// How many edges are compared, and how far around the expected place the page is looked for first.
+// How many edges are compared, and how far around the expected place the page
+// is looked for first.
 const MAX_SAMPLES = 300;
 const NEAR = 160;
 const MIN_ROWS = 15;
@@ -60,14 +67,20 @@ export function edgesOf(cells) {
 }
 
 export class Comparison {
-  /** Each picture comes with its `cells` and their `edges`. Both have the same size. */
+  /**
+   * Each picture comes with its `cells` and their `edges`. Both have the same
+   * size.
+   */
   constructor({ cells: before, edges }, { cells: after, edges: edgesAfter }) {
     this._before = before;
     this._after = after;
     this._edges = edges;
     this._edgesAfter = edgesAfter;
     this._hasChanged = new Uint8Array(rowsOf(before));
-    /** The part of the window that has changed. What lies around it, such as a tool bar, stays in place. */
+    /**
+     * The part of the window that has changed. What lies around it, such as a
+     * tool bar, stays in place.
+     */
     this.top = Infinity;
     this.bottom = 0;
     for (let row = 0; row < this._hasChanged.length; row++) {
@@ -78,7 +91,10 @@ export class Comparison {
     }
   }
 
-  /** How much between these rows is where it was, from 0 to 1, or null if nothing is there. */
+  /**
+   * How much between these rows is where it was, from 0 to 1, or null if
+   * nothing is there.
+   */
   stillShare(top = 0, bottom = Infinity) {
     const edges = this._edges.filter((row) => row >= top && row < bottom);
     return edges.length
@@ -87,8 +103,8 @@ export class Comparison {
   }
 
   /**
-   * How many rows the changed part has moved down, or null if it shows something else now.
-   * With `isNear`, it has to be close to the `guess`.
+   * How many rows the changed part has moved down, or null if it shows
+   * something else now. With `isNear`, it has to be close to the `guess`.
    */
   findShift(guess, isNear = false) {
     const rows = pick(
@@ -116,10 +132,14 @@ export class Comparison {
     return (near ?? (isNear ? null : best))?.shift ?? null;
   }
 
-  /** How many of the rows are found again at each shift, starting with the largest one up. */
+  /**
+   * How many of the rows are found again at each shift, starting with the
+   * largest one up.
+   */
   _countShifts(rows) {
     const counts = new Uint16Array(2 * this._hasChanged.length);
-    // Sorted by brightness, so that each row is only compared with the few that are about as bright.
+    // Sorted by brightness, so that each row is only compared with the few that
+    // are about as bright.
     const others = this._edgesAfter
       .filter((row) => row >= this.top && row < this.bottom)
       .map((row) => ({ row, sum: sumOf(this._after, row) }))

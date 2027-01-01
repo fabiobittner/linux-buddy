@@ -1,16 +1,19 @@
-// Lets the arrow draw: it goes to the start of a line, draws it, and goes on to the next one.
+// Lets the arrow draw: it goes to the start of a line, draws it, and goes on to
+// the next one.
 import Clutter from "gi://Clutter";
 
 import { lengths, pointAt } from "./labels.js";
 import { mayMove } from "./motion.js";
 
-// All times are in milliseconds. A line takes as long as it needs at this speed, within these limits.
+// All times are in milliseconds. A line takes as long as it needs at this
+// speed, within these limits.
 const MS_PER_PIXEL = 1.2;
 const DRAWING_MS = [300, 900];
 // The way to the next line. The voice doesn't wait for it, so it is quick.
 const TRAVEL_MS_PER_PIXEL = 0.4;
 const TRAVEL_MS = [100, 350];
-// If more than this is left to draw, everything goes faster, so that the picture keeps up with the voice.
+// If more than this is left to draw, everything goes faster, so that the
+// picture keeps up with the voice.
 const BACKLOG_MS = 2000;
 
 const within = (value, [least, most]) => Math.min(Math.max(value, least), most);
@@ -19,8 +22,9 @@ const ease = (share) =>
 
 export class Pen {
   /**
-   * `arrow` tells where its `tip` is and whether it `isBusy` with something else, and can `move` there.
-   * It hears when the pen `starts` to draw and when it `stops`.
+   * `arrow` tells where its `tip` is and whether it `isBusy` with something
+   * else, and can `move` there. It hears when the pen `starts` to draw and when
+   * it `stops`.
    */
   constructor(actor, scale, arrow) {
     this._scale = scale;
@@ -39,8 +43,9 @@ export class Pen {
   }
 
   /**
-   * Draws a line after the ones before. `origin` tells where its path starts to count on the screen,
-   * `begin` is called first, and then `show` with the share that is drawn, up to 1.
+   * Draws a line after the ones before. `origin` tells where its path starts to
+   * count on the screen, `begin` is called first, and then `show` with the
+   * share that is drawn, up to 1.
    */
   add({ actor, path, origin, begin, show }) {
     if (!mayMove()) {

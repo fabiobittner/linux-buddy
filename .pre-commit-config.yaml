@@ -1,6 +1,6 @@
 # Pre-commit configuration for prek, https://prek.j178.dev/
-# `nix develop` provides the tools, so that flake.lock alone names their versions
-# and they also run on NixOS, where downloaded programs don't.
+# `nix develop` provides the tools, so that flake.lock alone names their
+# versions and they also run on NixOS, where downloaded programs don't.
 ---
 default_install_hook_types: [commit-msg, pre-commit]
 default_stages: [pre-commit]
@@ -20,7 +20,9 @@ repos:
     name: Check .gitlab-ci.yml against the schema of GitLab
     language: system
     files: ^\.gitlab-ci\.yml$
-    entry: check-jsonschema --builtin-schema vendor.gitlab-ci --data-transform gitlab-ci
+    entry: >-
+      check-jsonschema --builtin-schema vendor.gitlab-ci
+      --data-transform gitlab-ci
   - id: check-github-workflows
     name: Check the GitHub workflows against the schema of GitHub
     language: system
@@ -67,11 +69,29 @@ repos:
     types: [rust]
     pass_filenames: false
     entry: cargo fmt
-  - id: biome-lint
-    name: Check JavaScript
+  - id: ruff-check
+    name: Check Python
     language: system
-    files: \.js$
-    entry: biome lint --error-on-warnings
+    types: [python]
+    entry: ruff check --extend-select E501
+  - id: ruff-format
+    name: Format Python
+    language: system
+    types: [python]
+    entry: ruff format
+  - id: biome
+    name: Check and format JavaScript, HTML and JSON
+    language: system
+    files: \.(html|js|json)$
+    entry: biome check --write --error-on-warnings
+  - id: line-length
+    name: Check the length of lines that the formatters leave alone
+    language: system
+    files: (^justfile|\.(html|js|nix|rs|toml))$
+    entry: >-
+      env LC_ALL=C.UTF-8 awk '{ limit = FILENAME ~ /\.(html|js)$/ ? 80 : 100 }
+      length > limit { print FILENAME ":" FNR ": " length " > " limit; bad = 1 }
+      END { exit bad }'
   - id: gitlint
     name: Check the commit message
     language: system
@@ -83,5 +103,6 @@ repos:
     stages: [commit-msg]
     entry: >-
       sh -c 'ai=$(git interpret-trailers --parse "$1" | grep -iE
-      "^(co-authored-by:.*@(anthropic|openai|cursor)\.com|made-with: cursor|claude-session:)")
+      -e "^co-authored-by:.*@(anthropic|openai|cursor)\.com"
+      -e "^(made-with: cursor|claude-session:)")
       || exit 0; echo "No AI attribution in commits, remove: $ai"; exit 1' --

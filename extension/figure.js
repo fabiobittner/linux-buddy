@@ -1,17 +1,21 @@
-// What the arrow looks like at the moment: an arrow, a sound wave or a spinning ring. It also turns in flight.
+// What the arrow looks like at the moment: an arrow, a sound wave or a spinning
+// ring. It also turns in flight.
 import Clutter from "gi://Clutter";
 
 import { drawArrow, drawRing, drawWave } from "./look.js";
 
-// All times are in milliseconds. The old shape shrinks and the new one grows, each for this long.
+// All times are in milliseconds. The old shape shrinks and the new one grows,
+// each for this long.
 const CHANGE_MS = 90;
 const RING_TURN_MS = 800;
-// Smoothing of the loudness. A wave that rises fast and falls slowly looks like a voice.
+// Smoothing of the loudness. A wave that rises fast and falls slowly looks like
+// a voice.
 const RISE_MS = 60;
 const FALL_MS = 140;
 // Where the shapes shrink to and grow from, as a share of the arrow's size.
 const CENTER = 0.42;
-// Of the bars of the wave: the share of the loudness that each shows, and how fast it sways, in turns per second.
+// Of the bars of the wave: the share of the loudness that each shows, and how
+// fast it sways, in turns per second.
 const BARS = [
   [0.45, 2.3],
   [0.8, 3.1],
@@ -28,7 +32,10 @@ const GROWTH = 0.3;
 const STRAIGHTEN_MS = 180;
 
 export class Figure {
-  /** `actor` gets repainted and turned, and `clockActor` says when a new frame is due. */
+  /**
+   * `actor` gets repainted and turned, and `clockActor` says when a new frame
+   * is due.
+   */
   constructor(clockActor, actor) {
     this._actor = actor;
     this._shape = "arrow";
@@ -116,7 +123,10 @@ export class Figure {
     });
   }
 
-  /** Turns the arrow to where it flies, as far as `share` says, and lets it grow with the same share. */
+  /**
+   * Turns the arrow to where it flies, as far as `share` says, and lets it grow
+   * with the same share.
+   */
   head(dx, dy, share) {
     this._actor.remove_transition("rotation-angle-z");
     this._actor.remove_transition("scale-x");

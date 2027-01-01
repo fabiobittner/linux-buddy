@@ -9,7 +9,7 @@ import St from "gi://St";
 
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
-import { getMixerControl } from "resource:///org/gnome/shell/ui/status/volume.js";
+import * as Volume from "resource:///org/gnome/shell/ui/status/volume.js";
 
 import { Bars } from "./bars.js";
 import { mayMove } from "./motion.js";
@@ -42,7 +42,8 @@ export function startPulse(actor) {
 
 export const Indicator = GObject.registerClass(
   class LinuxBuddyIndicator extends PanelMenu.Button {
-    // The names that `onChoice` gets are those of `MenuChoice` in src/desktop/gnome.rs.
+    // The names that `onChoice` gets are those of `MenuChoice` in
+    // src/desktop/gnome.rs.
     _init(path, onChoice) {
       super._init(0.5, "Linux Buddy");
       this._ownIcon = Gio.icon_new_for_string(
@@ -57,7 +58,7 @@ export const Indicator = GObject.registerClass(
       this._symbol.add_child(this._bars.actor);
       this.add_child(this._symbol);
       this._phase = "idle";
-      this._mixer = getMixerControl();
+      this._mixer = Volume.getMixerControl();
       this._mixer.connectObject(
         "state-changed",
         () => this._followMicrophone(),
@@ -90,7 +91,8 @@ export const Indicator = GObject.registerClass(
     /** `choice` is also a command of the app. */
     _addDialog(choice, title) {
       this.menu.addAction(title, () => {
-        // GNOME lets a window come to the front only if the Shell itself starts the app.
+        // GNOME lets a window come to the front only if the Shell itself starts
+        // the app.
         const app = Shell.AppSystem.get_default().lookup_app(APP);
         if (app) {
           const program = GLib.shell_quote(app.app_info.get_executable());

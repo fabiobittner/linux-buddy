@@ -1,10 +1,6 @@
 ---
 extends: default
 rules:
-  comments:
-    min-spaces-from-content: 1
   indentation:
     spaces: 2
     indent-sequences: false
-  line-length:
-    max: 100

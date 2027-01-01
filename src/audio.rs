@@ -206,7 +206,8 @@ impl Silence {
 const METER_PART: usize = RECORDING_RATE as usize / 25;
 /// A loud voice is this many decibels above the room.
 const LOUD_VOICE: f64 = 32.0;
-/// How much louder the room is taken to be with each part, until something quieter shows that it isn't.
+/// How much louder the room is taken to be with each part, until something quieter shows that it
+/// isn't.
 const ROOM_GROWTH: f64 = 1.006;
 
 /// Measures the voice for the display. It leaves out the noise of the room, such as a fan.

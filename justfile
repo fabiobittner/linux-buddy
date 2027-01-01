@@ -21,7 +21,8 @@ update:
 # Delete what builds and tests leave behind, but only files that Git ignores
 [group('lifecycle')]
 clean:
-    git clean -dX --force -- target result coverage.xml linux-buddy-test tests/automatic/__pycache__ \
+    git clean -dX --force -- target result coverage.xml linux-buddy-test \
+      tests/automatic/__pycache__ \
       ':(glob)linux-buddy-*.rpm' ':(glob)linux-buddy_*.deb'
 
 # Report known vulnerabilities and unsuitable licenses in the Rust packages
@@ -73,7 +74,8 @@ packages:
     patchelf --set-rpath '$ORIGIN' target/release/linux-buddy
     rm -rf target/licenses && mkdir target/licenses
     cd "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/ && find . -mindepth 2 -maxdepth 2 -type f \
-      -regex '.*/\(LICEN[CS]E\|COPYING\|NOTICE\).*' -exec cp --parents --target-directory={{ justfile_directory() }}/target/licenses {} +
+      -regex '.*/\(LICEN[CS]E\|COPYING\|NOTICE\).*' \
+      -exec cp --parents --target-directory={{ justfile_directory() }}/target/licenses {} +
     VERSION={{ version }} nfpm package --packager deb
     VERSION={{ version }} nfpm package --packager rpm
 
@@ -96,4 +98,5 @@ release-github tag:
     grep '^## {{ tag }} ' CHANGELOG.md
     gh release create {{ tag }} *.deb *.rpm --verify-tag \
       --title "$(sed -n 's/^## \({{ tag }} .*\)/\1/p' CHANGELOG.md)" \
-      --notes "$(sed -n '/^## {{ tag }} /,/^## /{/^## /!p}' CHANGELOG.md | sed -Ez 's/([^\n])\n *([^-\n ])/\1 \2/g')"
+      --notes "$(sed -n '/^## {{ tag }} /,/^## /{/^## /!p}' CHANGELOG.md \
+        | sed -Ez 's/([^\n])\n *([^-\n ])/\1 \2/g')"

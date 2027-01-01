@@ -1,6 +1,6 @@
-//! A test of every feature on the user's computer. It runs the real conversation, screen, microphone
-//! and voice, but with answers written in advance. Claude itself is tested apart, with a made-up
-//! picture. The report names durations and results, never anything from the user's screen.
+//! A test of every feature on the user's computer. It runs the real conversation, screen,
+//! microphone and voice, but with answers written in advance. Claude itself is tested apart, with a
+//! made-up picture. The report names durations and results, never anything from the user's screen.
 
 use std::{
     collections::VecDeque,
@@ -342,8 +342,8 @@ impl Bench {
         self.test_board(has_clicked, report).await;
         let seen = self
             .ask(
-                "And before the picture: did you hear the voice, and see the arrow in the middle, the red \
-                 circle, the green arrow, and the text at the bottom?",
+                "And before the picture: did you hear the voice, and see the arrow in the middle, \
+                 the red circle, the green arrow, and the text at the bottom?",
             )
             .await;
         line(report, "Voice, arrow, marks and captions seen", seen);
@@ -465,7 +465,8 @@ impl Bench {
             return;
         }
         let todo = format!(
-            "Hold your key to dictate ({}) and say: “{DICTATION}” The text should appear in the field below.",
+            "Hold your key to dictate ({}) and say: “{DICTATION}” \
+             The text should appear in the field below.",
             self.dictation_key
         );
         let skip = self.say(&todo).await;
@@ -570,7 +571,8 @@ impl Bench {
 }
 
 const BOARD_ANSWER: &str = "[LANG:en][BOARD:Test picture]\
-    [DRAW:box|60,100,240,180|blue fill|Box|board][DRAW:circle|500,190,110,90|purple fill|Circle|board]\
+    [DRAW:box|60,100,240,180|blue fill|Box|board]\
+    [DRAW:circle|500,190,110,90|purple fill|Circle|board]\
     This is a box and a circle. \
     [DRAW:area|700,280,920,280,810,100|green fill|Triangle|board]\
     [DRAW:line|60,380,300,380|gray|Line|board]Here come a triangle and a line. \

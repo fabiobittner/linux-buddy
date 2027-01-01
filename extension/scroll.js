@@ -1,26 +1,31 @@
-// Notices that the user has scrolled, in any app and by any means: wheel, touchpad, keys or scroll bar.
-// GNOME doesn't tell extensions about scrolling in apps, so this compares what a window showed before with
-// what it shows once the user pauses. The pictures never leave the graphics memory and this file.
+// Notices that the user has scrolled, in any app and by any means: wheel,
+// touchpad, keys or scroll bar. GNOME doesn't tell extensions about scrolling
+// in apps, so this compares what a window showed before with what it shows once
+// the user pauses. The pictures never leave the graphics memory and this file.
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
 import Shell from "gi://Shell";
 
 const CHECK_MS = 100;
-// People scroll in several goes. This long without the mouse or a key means that they have arrived.
+// People scroll in several goes. This long without the mouse or a key means
+// that they have arrived.
 const PAUSE_MS = 900;
 // The page may still glide on, but a video in it never stops.
 const STILL_MS = 300;
 const MAX_GLIDE_MS = 1500;
 // Two pictures this far apart show what moves by itself, such as a video.
 const MOVING_MS = 400;
-// The part of a window that is compared, as shares of its size. Side bars and tool bars often stay in place.
+// The part of a window that is compared, as shares of its size. Side bars and
+// tool bars often stay in place.
 const PART = { left: 0.25, top: 0.15, width: 0.5, height: 0.8 };
-// The part is made this small, so that the cursor or a colored link hardly counts.
+// The part is made this small, so that the cursor or a colored link hardly
+// counts.
 const COLUMNS = 80;
 // Steps of brightness, out of 255.
 const MIN_DIFFERENCE = 12;
 const MIN_MOVEMENT = 3;
-// Share of what is not background. A menu or a small advertisement changes less.
+// Share of what is not background. A menu or a small advertisement changes
+// less.
 const MIN_CHANGED = 0.4;
 
 const now = () => GLib.get_monotonic_time() / 1000;
@@ -37,7 +42,10 @@ export class ScrollWatch {
     return this._before;
   }
 
-  /** Keeps what the user sees now in the window in front and in the one under the mouse. */
+  /**
+   * Keeps what the user sees now in the window in front and in the one under
+   * the mouse.
+   */
   remember() {
     this._before.clear();
     for (const window of usedWindows()) {
@@ -46,7 +54,10 @@ export class ScrollWatch {
     }
   }
 
-  /** Reports once when one of these windows has scrolled, also if that was before this call. */
+  /**
+   * Reports once when one of these windows has scrolled, also if that was
+   * before this call.
+   */
   start() {
     this.stop();
     this._isDirty = true;
@@ -118,7 +129,8 @@ export class ScrollWatch {
       // The answer may have been stopped meanwhile, or another one has begun.
       if (this._timer !== timer) return;
       if (old.length !== current.length) {
-        // The window has another size now, so everything in it moved without scrolling.
+        // The window has another size now, so everything in it moved without
+        // scrolling.
         this._before.set(window, after);
       } else if (changedShare(old, current, recent) >= MIN_CHANGED) {
         this.stop();
@@ -129,7 +141,10 @@ export class ScrollWatch {
   }
 }
 
-/** The wheel scrolls the window under the mouse, and keys scroll the one in front. */
+/**
+ * The wheel scrolls the window under the mouse, and keys scroll the one in
+ * front.
+ */
 function usedWindows() {
   const [x, y] = global.get_pointer();
   const isUnderMouse = (window) => {
@@ -154,7 +169,10 @@ export function picture(window) {
   return window.get_compositor_private()?.paint_to_content(null) ?? null;
 }
 
-/** The brightness of a small version of a part of the picture. Its cells are `cellWidth` pixels wide. */
+/**
+ * The brightness of a small version of a part of the picture. Its cells are
+ * `cellWidth` pixels wide.
+ */
 export async function shrink(content, part = PART, cellWidth = null) {
   const texture = content.get_texture();
   const [width, height] = [texture.get_width(), texture.get_height()];
@@ -197,7 +215,10 @@ export async function shrink(content, part = PART, cellWidth = null) {
   return cells;
 }
 
-/** How much of what stands on the background has changed, from 0 to 1, without what still moves. */
+/**
+ * How much of what stands on the background has changed, from 0 to 1, without
+ * what still moves.
+ */
 export function changedShare(before, after, recent) {
   const background = [...before].sort((a, b) => a - b)[before.length >> 1];
   let used = 0;

@@ -1,13 +1,14 @@
 // The look of the arrow. The user picks its size in the Linux Buddy window.
-import Cairo from "cairo";
+
 import St from "gi://St";
+import Cairo from "cairo";
 
 const MIN_SIZE = 0.5;
 const MAX_SIZE = 3;
 
 // The tryout page changes these, see tests/tryout.
-// As shares of the arrow's size. Cairo has no blur, so faint outlines around a filled arrow add up to a
-// soft shadow.
+// As shares of the arrow's size. Cairo has no blur, so faint outlines around a
+// filled arrow add up to a soft shadow.
 export const SHADOW = {
   drop: 0.03,
   spread: 0.075,
@@ -27,8 +28,9 @@ export const GRADIENT = { tip: 0.6 };
 let current = checkLook(1, false, true);
 
 /**
- * The arrow of the logo, pointing to the upper left. The outermost point of its round tip is at 0, 0.
- * Its corners are parts of circles, and it is the same on both sides of the diagonal.
+ * The arrow of the logo, pointing to the upper left. The outermost point of its
+ * round tip is at 0, 0. Its corners are parts of circles, and it is the same on
+ * both sides of the diagonal.
  */
 function addOutline(cr) {
   const [tip, near, far, notch] = [0.071, 0.28, 0.621, 0.455];
@@ -65,7 +67,10 @@ export function followAccent() {
   setLook(current.size, current.isAlwaysVisible, current.hasIcon);
 }
 
-/** Draws the arrow. While the microphone is on, `rgb` is not the colour of the look. */
+/**
+ * Draws the arrow. While the microphone is on, `rgb` is not the colour of the
+ * look.
+ */
 export function drawArrow(cr, width, rgb) {
   cr.scale(width, width);
   cr.setLineJoin(ROUND);
@@ -80,7 +85,8 @@ export function drawArrow(cr, width, rgb) {
   }
   cr.translate(0, -SHADOW.drop);
   addOutline(cr);
-  // Lighter at the tip, which keeps the arrow visible on a background of the same colour.
+  // Lighter at the tip, which keeps the arrow visible on a background of the
+  // same colour.
   const gradient = new Cairo.LinearGradient(0, 0, 0.59, 0.59);
   gradient.addColorStopRGBA(
     0,
@@ -92,7 +98,9 @@ export function drawArrow(cr, width, rgb) {
   cr.fill();
 }
 
-/** Draws lines with the same shadow as the arrow. `add` puts them on the path. */
+/**
+ * Draws lines with the same shadow as the arrow. `add` puts them on the path.
+ */
 function strokeWithShadow(cr, lineWidth, rgb, add) {
   cr.setLineCap(ROUND);
   cr.translate(0, SHADOW.drop);

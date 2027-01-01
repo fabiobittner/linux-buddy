@@ -1,4 +1,5 @@
-// Stands in for the parts of GNOME that look.js, figure.js and chase.js use, so that they run in a browser.
+// Stands in for the parts of GNOME that look.js, figure.js and chase.js use, so
+// that they run in a browser.
 
 /** Cairo's drawing commands on a canvas. */
 export class Cairo {

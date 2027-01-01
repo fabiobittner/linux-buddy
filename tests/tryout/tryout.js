@@ -1,7 +1,8 @@
-// The tryout page: the arrow as the extension draws and moves it, with controls.
+// The tryout page: the arrow as the extension draws and moves it, with
+// controls.
 import { BESIDE, Chase, SPRING } from "../extension/chase.js";
 import { Figure } from "../extension/figure.js";
-import { getLook, GRADIENT, setLook, SHADOW } from "../extension/look.js";
+import { GRADIENT, getLook, SHADOW, setLook } from "../extension/look.js";
 import { colorOf, PHASES } from "../extension/phases.js";
 import { Cairo, desktop } from "./gnome.js";
 
@@ -23,9 +24,11 @@ const ACCENTS = {
   Purple: "#9141ac",
   Slate: "#6f8396",
 };
-// The accent colour that is set in GNOME. The page follows it until another one is picked.
+// The accent colour that is set in GNOME. The page follows it until another one
+// is picked.
 const SYSTEM = "As in GNOME";
-// Machado, Oliveira and Fernandes: A Physiologically-based Model for Simulation of Color Vision Deficiency, 2009.
+// Machado, Oliveira and Fernandes: A Physiologically-based Model for Simulation
+// of Color Vision Deficiency, 2009.
 const GRAY = [0.2126, 0.7152, 0.0722];
 const VISIONS = {
   "Full color vision": [
@@ -108,10 +111,8 @@ function show() {
 
   get("same").style.background = desktop.accent;
   const vision = get("vision");
-  get("matrix").setAttribute(
-    "values",
-    `${VISIONS[vision.value].map((row) => `${row.join(" ")} 0 0`).join(" ")} 0 0 0 1 0`,
-  );
+  const rows = VISIONS[vision.value].map((row) => `${row.join(" ")} 0 0`);
+  get("matrix").setAttribute("values", `${rows.join(" ")} 0 0 0 1 0`);
   get("desktop").style.filter = vision.selectedIndex ? "url(#filter)" : "";
 }
 

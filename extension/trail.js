@@ -1,10 +1,11 @@
-// The tail that follows the mouse while the user speaks. It fades, but the app can ask for the whole path.
-import Cairo from "cairo";
+// The tail that follows the mouse while the user speaks. It fades, but the app
+// can ask for the whole path.
+
 import Clutter from "gi://Clutter";
 import GLib from "gi://GLib";
 import St from "gi://St";
-
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
+import Cairo from "cairo";
 
 const TAIL_MS = 800;
 // A hand is never quite still.
@@ -93,7 +94,10 @@ export class Trail {
     this._area.queue_repaint();
   }
 
-  /** A smooth curve through the tail. `life` runs from 0 at the end to 1 for what is new. */
+  /**
+   * A smooth curve through the tail. `life` runs from 0 at the end to 1 for
+   * what is new.
+   */
   _findCurve(now) {
     const points = smooth(this._tail);
     const curve = [];
@@ -136,7 +140,8 @@ export class Trail {
       cr.setLineCap(Cairo.LineCap.ROUND);
       const width = (life) =>
         (END_WIDTH + (HEAD_WIDTH - END_WIDTH) * life) * strength;
-      // Each piece replaces what lies below it, so that the joints don't shine through.
+      // Each piece replaces what lies below it, so that the joints don't shine
+      // through.
       cr.pushGroup();
       cr.setOperator(Cairo.Operator.SOURCE);
       this._stroke(

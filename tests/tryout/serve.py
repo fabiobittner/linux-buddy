@@ -1,4 +1,5 @@
-"""Opens the tryout page in the browser. It needs a server, because browsers load no modules from files."""
+"""Opens the tryout page in the browser. It needs a server, because browsers load no
+modules from files."""
 
 import re
 import subprocess
@@ -25,7 +26,7 @@ def accent():
     """The accent color of the desktop, like `#3584e4`. Empty if there is none."""
     try:
         answer = subprocess.run(
-            ASK_FOR_ACCENT, capture_output=True, text=True, timeout=2
+            ASK_FOR_ACCENT, capture_output=True, text=True, timeout=2, check=False
         ).stdout
     except (OSError, subprocess.TimeoutExpired):
         return ""

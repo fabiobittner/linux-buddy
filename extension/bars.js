@@ -1,13 +1,15 @@
 // Bars that move up and down like a voice, as an icon for the top bar.
-import Cairo from "cairo";
+
 import Clutter from "gi://Clutter";
 import St from "gi://St";
+import Cairo from "cairo";
 
 import { mayMove } from "./motion.js";
 
 // As large as the other icons of the top bar.
 const SIZE = "1.091em";
-// Everything below is a share of the icon's size, like the drawings of GNOME's icons.
+// Everything below is a share of the icon's size, like the drawings of GNOME's
+// icons.
 const BARS = 4;
 const BAR_WIDTH = 2 / 16;
 const GAP = 2 / 16;
@@ -15,7 +17,8 @@ const MIN_HEIGHT = 3 / 16;
 const MAX_HEIGHT = 14 / 16;
 // Of the bars that stand still.
 const RESTING = [0.35, 1, 0.6, 0.25];
-// Two waves of different speed for each bar, so that the pattern doesn't seem to repeat. In turns per second.
+// Two waves of different speed for each bar, so that the pattern doesn't seem
+// to repeat. In turns per second.
 const WAVES = [
   [1.1, 1.9],
   [1.5, 0.8],

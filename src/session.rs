@@ -229,7 +229,8 @@ struct Answer {
 enum Question {
     Spoken(Box<dyn Recording>),
     Typed(String),
-    /// Goes on with a guide. The time runs since the click, or since the user stopped scrolling or typing.
+    /// Goes on with a guide. The time runs since the click, or since the user stopped scrolling or
+    /// typing.
     StepDone(Action, Stopwatch),
 }
 
@@ -267,7 +268,9 @@ impl Session {
                     Some(command) => self.handle(command).await,
                     None => break,
                 },
-                result = next_result(&mut self.state, self.parts.as_deref()) => self.finish(result).await,
+                result = next_result(&mut self.state, self.parts.as_deref()) => {
+                    self.finish(result).await
+                }
             }
         }
     }
@@ -650,8 +653,8 @@ impl Reply {
             .or((self.has_next && self.has_pointed).then_some(Action::Click))
     }
 
-    /// Whether a guide has gone on, so that the command of an earlier step is done. Who still has to
-    /// type is not finished with it, even if Claude does not repeat the command.
+    /// Whether a guide has gone on, so that the command of an earlier step is done. Who still has
+    /// to type is not finished with it, even if Claude does not repeat the command.
     fn is_past_command(&self) -> bool {
         !self.has_command && self.action != Some(Action::Type)
     }
@@ -1601,7 +1604,8 @@ mod tests {
         let world = World {
             reply: Mutex::new(vec![
                 "[BOARD:Pump][DRAW:box|1,1,9,9|red|Water|board][DRAW:box|1,1,9,9|red|Heater|board]",
-                "The cold water flows in there, and then it gets to the red heater, which warms it.",
+                "The cold water flows in there, \
+                 and then it gets to the red heater, which warms it.",
             ]),
             voice_takes: Duration::from_millis(voice_takes),
             ..World::default()

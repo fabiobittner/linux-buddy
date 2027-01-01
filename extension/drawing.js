@@ -1,4 +1,5 @@
-// Draws hand-drawn looking shapes: marks on the screen, and diagrams on the picture board.
+// Draws hand-drawn looking shapes: marks on the screen, and diagrams on the
+// picture board.
 import Clutter from "gi://Clutter";
 import Pango from "gi://Pango";
 import Shell from "gi://Shell";
@@ -8,8 +9,8 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 
 import { besideLine, freePlace, lengths, pointAt } from "./labels.js";
 import { mayMove } from "./motion.js";
-import { typeOut } from "./typewriter.js";
 import { makeMovable } from "./movable.js";
+import { typeOut } from "./typewriter.js";
 
 // All of them have a contrast of at least 4.5 to 1 on white.
 const COLORS = {
@@ -32,7 +33,8 @@ const SHAPES = [
   "text",
 ];
 const FILLED_OPACITY = 0.13;
-// Less than on the screen, because it makes the words in the shape harder to read.
+// Less than on the screen, because it makes the words in the shape harder to
+// read.
 const FILLED_OPACITY_ON_GLASS = 0.08;
 const MAX_DRAWINGS = 200;
 
@@ -41,8 +43,8 @@ const BOARD_RATIO = 0.7;
 const MAX_BOARD_WIDTH = 900;
 const CORNER = 22;
 const BLUR_RADIUS = 40;
-// The board follows the light or dark setting of the desktop. The glass is dense enough to read
-// every color on it, also over a black or a white window.
+// The board follows the light or dark setting of the desktop. The glass is
+// dense enough to read every color on it, also over a black or a white window.
 const LIGHT_GLASS = {
   pane: "rgba(250, 250, 252, 0.82)",
   // Over a white window, nothing else shows where the board ends.
@@ -84,7 +86,8 @@ const isDark = () =>
   St.Settings.get().color_scheme === St.SystemColorScheme.PREFER_DARK;
 const animationsEnabled = () => St.Settings.get().enable_animations;
 
-// --- Paths. Each one is a list of [x, y] that is close enough together to look round. ---
+// --- Paths ---
+// Each one is a list of [x, y] that is close enough together to look round.
 
 function bend(points, isClosed) {
   if (points.length < 3) return points;
@@ -123,7 +126,8 @@ function ellipse([[x0, y0], [x1, y1]]) {
     (x1 - x0) / 2,
     (y1 - y0) / 2,
   ];
-  // A pen does not meet its own start exactly, so the line ends a little further out.
+  // A pen does not meet its own start exactly, so the line ends a little
+  // further out.
   for (let i = 0; i <= 76; i++) {
     const angle = -2.2 + (i / 72) * 2 * Math.PI;
     const wobble = 1 + 0.012 * Math.sin(angle * 2 + 1) + 0.0005 * i;
@@ -201,8 +205,9 @@ function traceHead(cr, path, size) {
 }
 
 /**
- * One line or outline that is drawn as if by hand, for the pen. The actor is only as large as the shape.
- * It asks for the colors each time it is painted, because they can change.
+ * One line or outline that is drawn as if by hand, for the pen. The actor is
+ * only as large as the shape. It asks for the colors each time it is painted,
+ * because they can change.
  */
 function sketch({ shape, color, isFilled, points, getColors, hasEdge, scale }) {
   const path = pathOf(shape, points);
@@ -292,8 +297,9 @@ function sketch({ shape, color, isFilled, points, getColors, hasEdge, scale }) {
 }
 
 /**
- * GNOME usually redraws only the part of the screen that changed. The blur would then mix what lies behind
- * the glass with the glass of the last frame, which leaves a visible block. This lasts as long as the actor.
+ * GNOME usually redraws only the part of the screen that changed. The blur
+ * would then mix what lies behind the glass with the glass of the last frame,
+ * which leaves a visible block. This lasts as long as the actor.
  */
 function redrawFully(actor) {
   const flag = Clutter.DrawDebugFlag.DISABLE_CLIPPED_REDRAWS;
@@ -343,7 +349,10 @@ function typeIn(label) {
   typeOut(label, { delay: LABEL_DELAY_MS });
 }
 
-/** The label appears while the pen draws the line. A text without a line is written by the pen itself. */
+/**
+ * The label appears while the pen draws the line. A text without a line is
+ * written by the pen itself.
+ */
 function drawWith(pen, line, label, origin) {
   if (label) label.opacity = 0;
   if (line) {
@@ -369,7 +378,9 @@ function drawWith(pen, line, label, origin) {
   });
 }
 
-/** Checks everything that arrives over D-Bus, even though only the app may call. */
+/**
+ * Checks everything that arrives over D-Bus, even though only the app may call.
+ */
 function check({ shape, color, points }) {
   if (!SHAPES.includes(shape)) throw new Error("unknown shape");
   if (!Object.hasOwn(COLORS, color)) throw new Error("unknown color");
@@ -464,7 +475,8 @@ export class ScreenMarks {
   _addLabel(group, monitor, { shape, color, label: text }, points) {
     const { label, measure } = textLabel(
       text,
-      `background-color: ${css(color)}; color: white; border-radius: 99px; padding: 5px 13px; font-weight: 600; text-align: center;`,
+      `background-color: ${css(color)}; color: white; border-radius: 99px; ` +
+        "padding: 5px 13px; font-weight: 600; text-align: center;",
       monitor.width / 3,
     );
     const [width, height] = measure(group);
@@ -513,13 +525,16 @@ export class ScreenMarks {
   }
 }
 
-/** A pane of glass on which a picture is built up. It can be moved and closed. */
+/**
+ * A pane of glass on which a picture is built up. It can be moved and closed.
+ */
 export class PictureBoard {
   constructor(title, monitor, pointerX, scale, pen, onClosed) {
     this._scale = scale;
     this._pen = pen;
     this._glass = isDark() ? DARK_GLASS : LIGHT_GLASS;
-    // Everything with a style that depends on the glass, and how to get that style.
+    // Everything with a style that depends on the glass, and how to get that
+    // style.
     this._styles = new Map();
     this._width = Math.round(
       Math.min(monitor.width * 0.46, MAX_BOARD_WIDTH * scale),
@@ -528,7 +543,8 @@ export class PictureBoard {
     const header = HEADER_HEIGHT * scale;
     const gap = 24 * scale;
 
-    // On the other half of the screen, so that it does not cover what the user works on.
+    // On the other half of the screen, so that it does not cover what the user
+    // works on.
     const isPointerLeft = pointerX < monitor.x + monitor.width / 2;
     this._actor = new St.Widget({
       reactive: true,
@@ -561,7 +577,8 @@ export class PictureBoard {
       () => this._changeGlass(),
       this._actor,
     );
-    // Top chrome receives clicks, unlike everything else that Linux Buddy draws.
+    // Top chrome receives clicks, unlike everything else that Linux Buddy
+    // draws.
     Main.layoutManager.addTopChrome(this._actor);
     if (animationsEnabled()) {
       this._actor.set_pivot_point(0.5, 0.5);
@@ -582,7 +599,8 @@ export class PictureBoard {
     this._styles.set(actor, styleOn);
   }
 
-  // What is already drawn changes too, or it would be hard to read on the other glass.
+  // What is already drawn changes too, or it would be hard to read on the other
+  // glass.
   _changeGlass() {
     this._glass = isDark() ? DARK_GLASS : LIGHT_GLASS;
     for (const [actor, styleOn] of this._styles)
@@ -593,7 +611,8 @@ export class PictureBoard {
   }
 
   _addGlass() {
-    // The effect fills a plain rectangle. Three of them cover the board without its round corners.
+    // The effect fills a plain rectangle. Three of them cover the board without
+    // its round corners.
     for (const [dx, dy] of [
       [0, CORNER],
       [CORNER, 0],
@@ -665,7 +684,8 @@ export class PictureBoard {
     this._setStyle(
       close,
       (glass) =>
-        `color: ${glass.text}; border-radius: 99px; background-color: ${glass.button};`,
+        `color: ${glass.text}; background-color: ${glass.button}; ` +
+        "border-radius: 99px;",
     );
     close.connect("clicked", onClosed);
     this._actor.add_child(bar);
@@ -712,8 +732,14 @@ export class PictureBoard {
     // The style is in units that grow with the scale by themselves.
     const size = Math.round((this._width / this._scale) * 0.024);
     const styleOn = (glass) => {
-      const backing = `background-color: ${glass.backing}; border-radius: 99px; padding: 2px 10px;`;
-      return `color: ${css(color, glass.colors)}; font-weight: 600; font-size: ${size}px; text-align: center; ${isOutline ? "" : backing}`;
+      const style =
+        `color: ${css(color, glass.colors)}; font-weight: 600; ` +
+        `font-size: ${size}px; text-align: center; `;
+      if (isOutline) return style;
+      return (
+        `${style}background-color: ${glass.backing}; ` +
+        "border-radius: 99px; padding: 2px 10px;"
+      );
     };
     const make = (maxWidth) => textLabel(text, styleOn(this._glass), maxWidth);
 

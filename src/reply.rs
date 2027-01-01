@@ -431,7 +431,8 @@ mod tests {
     fn reads_the_end_of_a_guide_and_suggestions(#[case] size: usize) {
         assert_eq!(
             parse_in_chunks(
-                "Click [Next] there now. [NEXT][SCROLL][TYPE][PRESS][WAIT][RUNNING][PLAN:1 this. 2 that.][SUGGEST:And then?][SUGGEST: ]",
+                "Click [Next] there now. [NEXT][SCROLL][TYPE][PRESS][WAIT][RUNNING]\
+                 [PLAN:1 this. 2 that.][SUGGEST:And then?][SUGGEST: ]",
                 size
             ),
             vec![

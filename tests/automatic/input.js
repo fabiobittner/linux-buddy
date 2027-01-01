@@ -1,4 +1,5 @@
-// Moves the mouse and presses keys inside the test's own desktop. Runs in its GNOME Shell.
+// Moves the mouse and presses keys inside the test's own desktop. Runs in its
+// GNOME Shell.
 const { Clutter, GLib, St } = imports.gi;
 const seat = global.stage.context.get_backend().get_default_seat();
 const keyboard = seat.create_virtual_device(
@@ -65,7 +66,10 @@ globalThis.test = {
       );
   },
 
-  /** Clicks on an entry in the open menu of the top bar icon, or in the answer that is open there. */
+  /**
+   * Clicks on an entry in the open menu of the top bar icon, or in the answer
+   * that is open there.
+   */
   chooseInMenu(text) {
     const { menu, _recent: recent } = this.buddy()._indicator;
     const answer = recent._getMenuItems().find((entry) => entry.menu?.isOpen);
@@ -134,19 +138,22 @@ globalThis.test = {
 
   /** Lets go of one key after the other. */
   release(values, gap) {
-    values.forEach((value, i) =>
-      this.later(i * gap, () => this.keys([value], false)),
-    );
+    for (const [i, value] of values.entries())
+      this.later(i * gap, () => this.keys([value], false));
   },
 
-  /** Covers the screen with the made-up settings window. Clicks go through it. */
+  /**
+   * Covers the screen with the made-up settings window. Clicks go through it.
+   */
   showPicture(path) {
     this.hidePicture();
     this.picture = new St.Widget({
       reactive: false,
       width: Main.layoutManager.primaryMonitor.width,
       height: Main.layoutManager.primaryMonitor.height,
-      style: `background-image: url("file://${path}"); background-size: 100% 100%;`,
+      style:
+        `background-image: url("file://${path}"); ` +
+        "background-size: 100% 100%;",
     });
     // Below everything that Linux Buddy draws, and above the windows.
     Main.uiGroup.insert_child_above(this.picture, Main.layoutManager.panelBox);
@@ -157,7 +164,10 @@ globalThis.test = {
     this.picture = null;
   },
 
-  /** Writes down when each drawing appears, on the same clock as Python's time.monotonic(). */
+  /**
+   * Writes down when each drawing appears, on the same clock as Python's
+   * time.monotonic().
+   */
   watchDrawings() {
     const buddy = this.buddy();
     this.drawn = [];
@@ -283,7 +293,8 @@ globalThis.test = {
 if (!St.Settings.get().enable_animations)
   St.Settings.get().uninhibit_animations();
 Main.overview.hide();
-// The hot corner holds a mouse that starts there. It lets go once the mouse has left along the edge.
+// The hot corner holds a mouse that starts there. It lets go once the mouse has
+// left along the edge.
 test.move(960, 0);
 test.later(200, () => test.move(960, 1000));
 true;

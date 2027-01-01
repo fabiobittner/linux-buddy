@@ -36,8 +36,8 @@ const MODELS: [(&str, &str); 3] = [
         "Opus 5.6 (most thorough, twice the price)",
     ),
 ];
-/// The offline voices, in the order of the voice model: F1 to F5, then M1 to M5. The words come from
-/// its makers: <https://github.com/supertone-inc/supertonic-py/blob/main/docs/voices.md>
+/// The offline voices, in the order of the voice model: F1 to F5, then M1 to M5. The words come
+/// from its makers: <https://github.com/supertone-inc/supertonic-py/blob/main/docs/voices.md>
 const VOICES: [(&str, [&str; 5]); 2] = [
     (
         "Female",
@@ -419,9 +419,9 @@ impl UsagePage {
         state.append(&self.limit_state);
         budget.add(&state);
         let note = text_label(
-            "The cost is an estimate from Anthropic’s list prices of December 2026, before taxes. \
-             Dictation and offline speech cost nothing. AssemblyAI and ElevenLabs bill you \
-             separately. These numbers stay on this computer.",
+            "The cost is an estimate from Anthropic’s list prices of December 2026, \
+             before taxes. Dictation and offline speech cost nothing. AssemblyAI and ElevenLabs \
+             bill you separately. These numbers stay on this computer.",
         );
         note.add_css_class("caption");
         let link = gtk::LinkButton::with_label(BILLING, "See your exact bill and credit");

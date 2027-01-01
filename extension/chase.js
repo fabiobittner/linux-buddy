@@ -1,20 +1,25 @@
 // Lets the arrow run after the pointer, pulled as by a spring.
 import Clutter from "gi://Clutter";
 
-// More eagerness brings the arrow to the pointer sooner. With less calm than 1, it swings past its place
-// before it settles. The tryout page changes these, see tests/tryout.
+// More eagerness brings the arrow to the pointer sooner. With less calm than 1,
+// it swings past its place before it settles. The tryout page changes these,
+// see tests/tryout.
 export const SPRING = { eagerness: 9, calm: 0.7 };
 // Where the arrow rests next to the pointer, as shares of the pointer's size.
 export const BESIDE = { right: 0.9, down: 0.4 };
 // Small steps keep the movement the same at every frame rate.
 const STEP_MS = 4;
 const LONGEST_FRAME_MS = 100;
-// Closer and slower than this counts as arrived, in pixels and pixels per second.
+// Closer and slower than this counts as arrived, in pixels and pixels per
+// second.
 const REST_DISTANCE = 0.5;
 const REST_SPEED = 5;
 
 export class Chase {
-  /** `getGoal` says where to run. `move` gets each new place, the speed and the distance that is left. */
+  /**
+   * `getGoal` says where to run. `move` gets each new place, the speed and the
+   * distance that is left.
+   */
   constructor(actor, getGoal, move) {
     this._getGoal = getGoal;
     this._move = move;
