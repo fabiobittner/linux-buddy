@@ -49,8 +49,8 @@ them with `--no-verify`. GitHub repeats the checks for each pull request.
   from them.
 - **Pipelines:** `.gitlab-ci.yml` and `.github/workflows/pipeline.yml` do the
   same. If you change one, change the other, too.
-- **Tool versions:** some jobs name them in these two files. After
-  `just update`, compare them with those in `nix develop`.
+- **Tool versions:** some jobs name them in these two files. A hook takes them
+  from `nix develop`, except for glab: compare that one after `just update`.
 - **More tests:** the [automatic test](docs/automatic-test.md) of every feature,
   and [`tests/offline_speech.rs`](tests/offline_speech.rs) with the real speech
   models

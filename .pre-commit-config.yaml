@@ -39,15 +39,20 @@ repos:
     pass_filenames: false
     always_run: true
     entry: reuse lint
-  - id: gitleaks-image
-    name: Keep gitleaks image version in sync with development shell
+  - id: pipeline-versions
+    name: Keep versions in the pipelines in sync with development shell
     language: system
-    files: ^(flake\.lock|\.gitlab-ci\.yml)$
+    files: ^(flake\.lock|\.gitlab-ci\.yml|\.github/workflows/pipeline\.yml)$
     pass_filenames: false
     entry: >-
-      sh -c 'version=$(gitleaks version) && test -n "$version" || exit 1;
-      sed -i "s|zricethezav/gitleaks:[^ ]*|zricethezav/gitleaks:v$version|"
-      .gitlab-ci.yml'
+      sh -ec 'leaks=$(gitleaks version);
+      lint=$(gitlint --version | grep -o "[0-9.]*$");
+      rust=$(rustc --version | grep -o "[0-9]*\.[0-9]*" | head -n 1);
+      test -n "$leaks" -a -n "$lint" -a -n "$rust";
+      sed -i -e "s|zricethezav/gitleaks:[^ ]*|zricethezav/gitleaks:v$leaks|"
+      -e "s|gitlint@[^ ]*|gitlint@$lint|"
+      -e "s|library/rust:[0-9.]*|library/rust:$rust|"
+      .gitlab-ci.yml .github/workflows/pipeline.yml'
   - id: markdownlint-cli2
     name: Check Markdown
     language: system

@@ -21,6 +21,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
+  # With Nix, so that the hooks use the same tools as before a commit.
   precommit:
     if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
@@ -37,35 +38,38 @@ jobs:
   messages:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # Has just, Git and uv, https://github.com/painless-software/debian-build
+    container: ghcr.io/painless-software/debian-build-django:trixie-slim
     steps:
     - &checkout-history
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         fetch-depth: 0
         persist-credentials: false
-    - *nix
+    # In a container, the files belong to another user, which Git refuses.
+    - &trust
+      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
     # The checkout is a merge of the target (first parent) and the branch
     # (second parent).
-    - run: nix develop .#lint --command gitlint --commits HEAD^1..HEAD^2
+    - run: uvx gitlint@0.19.1 --commits HEAD^1..HEAD^2
 
   gitleaks:
     if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
+    container: docker.io/zricethezav/gitleaks:v8.30.1
     steps:
     - *checkout-history
-    - *nix
-    - run: >-
-        nix develop .#lint --command
-        gitleaks git --platform github --redact --verbose .
+    - *trust
+    - run: gitleaks git --platform github --redact --verbose .
 
   audit:
     if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
+    container: ghcr.io/painless-software/debian-build-rust:trixie-slim
     continue-on-error: true
     steps:
     - *checkout
-    - *nix
-    - run: nix develop .#lint --command just audit
+    - run: just audit
 
   test:
     if: github.ref_type != 'tag'
@@ -91,7 +95,7 @@ jobs:
     steps:
     - *checkout
     - *nix
-    - run: nix develop .#lint --command just build
+    - run: nix shell --inputs-from . nixpkgs#just --command just build
 
   # For systems without Nix, see .gitlab-ci.yml.
   packages:
@@ -126,18 +130,21 @@ jobs:
     if: github.ref_type == 'tag'
     needs: packages
     runs-on: ubuntu-latest
+    container: ghcr.io/painless-software/debian-build-django:trixie-slim
     permissions:
       contents: write
     steps:
     - *checkout
-    - *nix
     # Version 8.0.2
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
       with:
         name: packages
-    - run: >-
-        nix shell --inputs-from . nixpkgs#gh nixpkgs#just --command
-        just release-github "$TAG"
+    - name: Install GitHub's command line tool
+      run: |
+        apt-get update
+        apt-get install --yes --no-install-recommends gh
+    - run: just release-github "$TAG"
       env:
+        GH_REPO: ${{ github.repository }}
         GH_TOKEN: ${{ github.token }}
         TAG: ${{ github.ref_name }}

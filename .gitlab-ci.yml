@@ -7,8 +7,7 @@ stages:
 - build
 - release
 
-# After `just update`, compare the versions of gitlint and glab below with `nix
-# develop`.
+# After `just update`, compare the version of glab below with `nix develop`.
 .nix:
   image: docker.io/nixos/nix:2.34.9
   needs: []
