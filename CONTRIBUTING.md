@@ -4,7 +4,17 @@
 
 1. **Branch** from `main` for each topic, for example `feat/circling` or `fix/shortcut-names`.
 2. **Commit** with messages like `fix: stop listening when the keys are let go`.
-3. **Merge request:** say what changes for the user and how it was tested. If it needs another branch first, that branch is its target.
+3. **Pull request** on
+   [GitHub](https://github.com/fabiobittner/linux-buddy/pulls): say what changes
+   for the user and how it was tested. If it needs another branch first, that
+   branch is its target.
+4. **After the merge,** update the copy on GitLab, without its pipeline. The
+   remotes are called `github` and `gitlab` here:
+
+   ```sh
+   git switch main && git pull github main
+   git push -o ci.skip gitlab main
+   ```
 
 ## Develop
 
@@ -22,7 +32,9 @@ just build    # build the package, as it gets installed
 just clean    # delete what builds and tests leave behind
 ```
 
-The hooks in [`.pre-commit-config.yaml`](.pre-commit-config.yaml) run before each commit. If one changes a file, add the file and commit again. Never skip them with `--no-verify`. GitLab repeats the checks for each merge request, and GitHub for each push to `main`.
+The hooks in [`.pre-commit-config.yaml`](.pre-commit-config.yaml) run before each
+commit. If one changes a file, add the file and commit again. Never skip them
+with `--no-verify`. GitHub repeats the checks for each pull request.
 
 - **Extension:** when its interface to the app changes, count up `VERSION` in `extension/extension.js` and `OVERLAY_VERSION` in `src/desktop/gnome.rs`. They must be the same.
 - **Licenses:** new files are under the license of the project. If you add something from others, name its author and license in `REUSE.toml`, and get the license text with `reuse download --all`.
@@ -37,13 +49,15 @@ The hooks in [`.pre-commit-config.yaml`](.pre-commit-config.yaml) run before eac
 Versions follow [semantic versioning](https://semver.org), without a `v` in front.
 
 1. On a branch, add the notes at the top of [`CHANGELOG.md`](CHANGELOG.md), in the style of the other entries, and set the version in `Cargo.toml`, `Cargo.lock` and `extension/metadata.json`.
-2. Once that is merged, tag `main`. The remotes are called `gitlab` and `github` here:
+2. Once that is merged, tag `main`:
 
    ```sh
-   git switch main && git pull
+   git switch main && git pull github main
    git tag -a 0.6.0 -m "0.6.0 · <title>"
-   git push gitlab 0.6.0
    git push github 0.6.0
+   git push -o ci.skip gitlab main 0.6.0
    ```
 
-GitLab and GitHub then each build the packages and create a release with the notes. If it stops with an error, the versions or the changelog don't match the tag: remove the tag, correct the files and tag again.
+GitHub then builds the packages and creates the release with the notes. If it
+stops with an error, the versions or the changelog don't match the tag: remove
+the tag, correct the files and tag again.

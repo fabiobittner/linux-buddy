@@ -10,7 +10,7 @@ An on-screen helper for Linux: hold a key, ask out loud, hear the answer, and wa
 | Debian 13, Ubuntu 26.04 or newer | `sudo apt install ./linux-buddy_*.deb` | `sudo apt remove linux-buddy` |
 | Fedora 44 or newer | `sudo dnf install ./linux-buddy-*.rpm` | `sudo dnf remove linux-buddy` |
 
-Then log out and log in again. The `.deb` and `.rpm` files, for Intel and AMD processors, come with each [release](https://gitlab.com/fabio-totti-05/linux-buddy/-/releases) from 0.6.0 on. The history and the speech models stay in `~/.local/share/linux-buddy` until you delete that folder.
+Then log out and log in again. The `.deb` and `.rpm` files, for Intel and AMD processors, come with each [release](https://github.com/fabiobittner/linux-buddy/releases) from 0.6.0 on. The history and the speech models stay in `~/.local/share/linux-buddy` until you delete that folder.
 
 With flakes, import `linux-buddy.nixosModules.default`. Don't let the input follow your own nixpkgs, because the app needs the version of the speech library in `flake.lock`.
 
