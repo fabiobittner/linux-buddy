@@ -26,7 +26,7 @@ Open "Linux Buddy" and follow the steps at the top of the settings. You need a [
 - **Whole pages:** if the answer isn't on the screen, Linux Buddy reads the text of the page without scrolling it, and tells you where to look. Quit and reopen Brave, Chrome or Chromium once after you install Linux Buddy, because they only notice at their start that they may share their pages.
 - **Scrolling:** if you need to see something further up or down, Linux Buddy asks you to scroll. When you stop, it looks again by itself and goes on.
 - **Step by step:** say "Guide me through it". Linux Buddy reads a long page first and plans the steps. Then it waits until you have clicked, typed, pressed a key or scrolled, and goes on by itself, up to 15 times. If a page is still loading, or a command in a terminal is still running, it looks again once that is done.
-- **Commands:** a command that you have to type stays on a card close to your text cursor until you have typed it. You can copy it, drag the card away or close it. The menu in the top bar shows it again.
+- **Commands:** a command that you have to type stays on a card close to your text cursor until you have typed it. You can copy it if it has only one line, drag the card away or close it. The menu in the top bar shows it again.
 - **Drawings:** Linux Buddy marks things on your screen, or explains how something works on a picture board. The marks and the arrow stay on their target while you scroll up or down or move the window. If the page changes too much to follow it, they go away.
 - **Your style:** say "shorter answers from now on", and it stays that way.
 

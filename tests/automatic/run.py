@@ -641,6 +641,11 @@ class Test:
         self.desktop.evaluate(f"test.click({card['close']['x']}, {card['close']['y']}); 1")
         time.sleep(0.5)
         self.check("The card can be closed", self.desktop.state()["command"] is None)
+        self.desktop.evaluate("test.buddy()._command.show('cd /tmp\\nls', null); 1")
+        card = self.desktop.state()["command"]
+        self.check("Several lines can't be copied, because pasting could run them", card["text"] == "cd /tmp\nls"
+                   and card["copy"] is None)
+        self.desktop.evaluate("test.buddy()._command.hide(); 1")
 
     def test_stop(self):
         self.command("ask", "Tell me in detail what every setting on this page does.")
