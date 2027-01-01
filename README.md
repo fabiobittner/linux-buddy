@@ -1,57 +1,119 @@
 # Linux Buddy
 
-An on-screen helper for Linux: hold a key, ask out loud, hear the answer, and watch an arrow fly to the right button. For GNOME 48 to 51 on Wayland. Based on the open-source [Clicky](https://github.com/farzaa/clicky) for macOS, but not an official HeyClicky product. "Linux Buddy" is a working name.
+An on-screen helper for Linux: hold a key, ask out loud, hear the answer, and
+watch an arrow fly to the right button. For GNOME 48 to 51 on Wayland. Based on
+the open-source [Clicky](https://github.com/farzaa/clicky) for macOS, but not an
+official HeyClicky product. "Linux Buddy" is a working name.
 
 ## Install
 
-| System | Install or update | Remove |
-| --- | --- | --- |
-| NixOS | `nix-env -f . -i` in this folder | `nix-env -e linux-buddy` |
-| Debian 13, Ubuntu 26.04 or newer | `sudo apt install ./linux-buddy_*.deb` | `sudo apt remove linux-buddy` |
-| Fedora 44 or newer | `sudo dnf install ./linux-buddy-*.rpm` | `sudo dnf remove linux-buddy` |
+- **NixOS:** install or update with `nix-env -f . -i` in this folder, and remove
+  with `nix-env -e linux-buddy`.
+- **Debian 13, Ubuntu 26.04 or newer:** install or update with
+  `sudo apt install ./linux-buddy_*.deb`, and remove with
+  `sudo apt remove linux-buddy`.
+- **Fedora 44 or newer:** install or update with
+  `sudo dnf install ./linux-buddy-*.rpm`, and remove with
+  `sudo dnf remove linux-buddy`.
 
-Then log out and log in again. The `.deb` and `.rpm` files, for Intel and AMD processors, come with each [release](https://github.com/fabiobittner/linux-buddy/releases) from 0.6.0 on. The history and the speech models stay in `~/.local/share/linux-buddy` until you delete that folder.
+Then log out and log in again. The `.deb` and `.rpm` files, for Intel and AMD
+processors, come with each
+[release](https://github.com/fabiobittner/linux-buddy/releases) from 0.6.0 on.
+The history and the speech models stay in `~/.local/share/linux-buddy` until you
+delete that folder.
 
-With flakes, import `linux-buddy.nixosModules.default`. Don't let the input follow your own nixpkgs, because the app needs the version of the speech library in `flake.lock`.
+With flakes, import `linux-buddy.nixosModules.default`. Don't let the input
+follow your own nixpkgs, because the app needs the version of the speech library
+in `flake.lock`.
 
 ## Set up
 
-Open "Linux Buddy" and follow the steps at the top of the settings. You need a [Claude API key](https://platform.claude.com), which is stored in your keyring, and 620 MB for the speech models.
+Open "Linux Buddy" and follow the steps at the top of the settings. You need a
+[Claude API key](https://platform.claude.com), which is stored in your keyring,
+and 620 MB for the speech models.
 
 ## Use
 
-- **Ask:** hold Ctrl+Alt+Space, speak, and let go. A short tap stops the answer or a guide, and closes the picture board.
-- **Dictate:** hold Ctrl+Alt+V, speak for up to three minutes, and let go. The text appears at your cursor. Linux Buddy never presses Enter.
-- **Circle** something with the mouse while you ask, and Claude gets a close-up of it.
-- **Whole pages:** if the answer isn't on the screen, Linux Buddy reads the text of the page without scrolling it, and tells you where to look. Quit and reopen Brave, Chrome or Chromium once after you install Linux Buddy, because they only notice at their start that they may share their pages.
-- **Scrolling:** if you need to see something further up or down, Linux Buddy asks you to scroll. When you stop, it looks again by itself and goes on.
-- **Step by step:** say "Guide me through it". Linux Buddy reads a long page first and plans the steps. Then it waits until you have clicked, typed, pressed a key or scrolled, and goes on by itself, up to 15 times. If a page is still loading, or a command in a terminal is still running, it looks again once that is done.
-- **Commands:** a command that you have to type stays on a card close to your text cursor until you have typed it. You can copy it if it has only one line, drag the card away or close it. The menu in the top bar shows it again.
-- **Drawings:** Linux Buddy marks things on your screen, or explains how something works on a picture board. The marks and the arrow stay on their target while you scroll up or down or move the window. If the page changes too much to follow it, they go away.
+- **Ask:** hold Ctrl+Alt+Space, speak, and let go. A short tap stops the answer
+  or a guide, and closes the picture board.
+- **Dictate:** hold Ctrl+Alt+V, speak for up to three minutes, and let go. The
+  text appears at your cursor. Linux Buddy never presses Enter.
+- **Circle** something with the mouse while you ask, and Claude gets a close-up
+  of it.
+- **Whole pages:** if the answer isn't on the screen, Linux Buddy reads the text
+  of the page without scrolling it, and tells you where to look. Quit and reopen
+  Brave, Chrome or Chromium once after you install Linux Buddy, because they
+  only notice at their start that they may share their pages.
+- **Scrolling:** if you need to see something further up or down, Linux Buddy
+  asks you to scroll. When you stop, it looks again by itself and goes on.
+- **Step by step:** say "Guide me through it". Linux Buddy reads a long page
+  first and plans the steps. Then it waits until you have clicked, typed,
+  pressed a key or scrolled, and goes on by itself, up to 15 times. If a page is
+  still loading, or a command in a terminal is still running, it looks again
+  once that is done.
+- **Commands:** a command that you have to type stays on a card close to your
+  text cursor until you have typed it. You can copy it if it has only one line,
+  drag the card away or close it. The menu in the top bar shows it again.
+- **Drawings:** Linux Buddy marks things on your screen, or explains how
+  something works on a picture board. The marks and the arrow stay on their
+  target while you scroll up or down or move the window. If the page changes too
+  much to follow it, they go away.
 - **Your style:** say "shorter answers from now on", and it stays that way.
 
-The menu of the icon in the top bar has your last three questions with their answers, the settings with a test of every feature, the usage with a monthly limit, and Quit. Closing the settings doesn't quit the app. While Linux Buddy speaks, bars move in that icon like a voice. While the microphone is on, it is orange, and the arrow becomes an orange sound wave that moves with your voice. While Linux Buddy thinks, the arrow becomes a spinning ring. With "Reduced Motion" in the accessibility settings of GNOME, nothing runs, flies or jumps.
+The menu of the icon in the top bar has your last three questions with their
+answers, the settings with a test of every feature, the usage with a monthly
+limit, and Quit. Closing the settings doesn't quit the app. While Linux Buddy
+speaks, bars move in that icon like a voice. While the microphone is on, it is
+orange, and the arrow becomes an orange sound wave that moves with your voice.
+While Linux Buddy thinks, the arrow becomes a spinning ring. With "Reduced
+Motion" in the accessibility settings of GNOME, nothing runs, flies or jumps.
 
-`linux-buddy --help` lists the commands, for example to ask in writing or to use keys that your desktop manages.
+`linux-buddy --help` lists the commands, for example to ask in writing or to use
+keys that your desktop manages.
 
 ## Privacy and cost
 
-- **Sent to Claude with each question:** your question, the last six questions and answers, a picture of each screen, the position of the mouse, what you circled, and how you like your answers. During a guide, a new picture follows after each step, also after you have typed something. If Linux Buddy asked you to scroll, one follows when you stop.
-- **Sent only if the answer isn't on the screen:** all text of the window you are using, for example a web page or an email, but not password fields. You can switch this off in the settings. It uses GNOME's interface for screen readers, which stays on until you run `gsettings set org.gnome.desktop.interface toolkit-accessibility false`.
-- **Never seen by Linux Buddy:** which keys you press. During a guide, it only notices that you pressed one.
-- **Stays on your computer:** your voice, dictated text, the history and the usage. Screenshots are deleted as soon as they are read, and dictated text is never stored.
-- **Cost:** you pay Claude through your own key, an estimated $0.01 per question with Claude Sonnet. Each step of a guide, and each look after scrolling, counts as a question. Reading a whole page adds one to three cents, and up to about 20 cents if it is very long. Speech is free.
+- **Sent to Claude with each question:** your question, the last six questions
+  and answers, a picture of each screen, the position of the mouse, what you
+  circled, and how you like your answers. During a guide, a new picture follows
+  after each step, also after you have typed something. If Linux Buddy asked you
+  to scroll, one follows when you stop.
+- **Sent only if the answer isn't on the screen:** all text of the window you
+  are using, for example a web page or an email, but not password fields. You
+  can switch this off in the settings. It uses GNOME's interface for screen
+  readers, which stays on until you run
+  `gsettings set org.gnome.desktop.interface toolkit-accessibility false`.
+- **Never seen by Linux Buddy:** which keys you press. During a guide, it only
+  notices that you pressed one.
+- **Stays on your computer:** your voice, dictated text, the history and the
+  usage. Screenshots are deleted as soon as they are read, and dictated text is
+  never stored.
+- **Cost:** you pay Claude through your own key, an estimated $0.01 per question
+  with Claude Sonnet. Each step of a guide, and each look after scrolling,
+  counts as a question. Reading a whole page adds one to three cents, and up to
+  about 20 cents if it is very long. Speech is free.
 
-Speech was tested in German and English. The voice knows 31 languages, but not Norwegian. If you choose AssemblyAI and ElevenLabs instead, your voice and the answers go to them, and you pay them with your own keys. That also needs `elevenlabs_voice = "<voice ID>"` in `~/.config/linux-buddy/config.toml` and a restart.
+Speech was tested in German and English. The voice knows 31 languages, but not
+Norwegian. If you choose AssemblyAI and ElevenLabs instead, your voice and the
+answers go to them, and you pay them with your own keys. That also needs
+`elevenlabs_voice = "<voice ID>"` in `~/.config/linux-buddy/config.toml` and a
+restart.
 
 ## More
 
-[Missing features](FEATURES.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[Missing features](FEATURES.md) · [Contributing](CONTRIBUTING.md) ·
+[Changelog](CHANGELOG.md)
 
 ## License
 
 Copyright (C) 2026 Fabio Bittner
 
-Linux Buddy is free software: you can redistribute it and/or modify it under the terms of the [GNU General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes without any warranty.
+Linux Buddy is free software: you can redistribute it and/or modify it under the
+terms of the [GNU General Public License](LICENSE) as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. It comes without any warranty.
 
-The parts from other projects keep their own licenses, see the [third-party notices](THIRD_PARTY_NOTICES.md). [`REUSE.toml`](REUSE.toml) says which license applies to which file, following the [REUSE](https://reuse.software) specification.
+The parts from other projects keep their own licenses, see the
+[third-party notices](THIRD_PARTY_NOTICES.md). [`REUSE.toml`](REUSE.toml) says
+which license applies to which file, following the
+[REUSE](https://reuse.software) specification.

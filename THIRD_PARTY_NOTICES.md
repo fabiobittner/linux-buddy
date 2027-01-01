@@ -2,7 +2,8 @@
 
 ## Clicky
 
-The arrow's flight path and timing in `extension/extension.js` are adapted from `OverlayWindow.swift` in [farzaa/clicky](https://github.com/farzaa/clicky).
+The arrow's flight path and timing in `extension/extension.js` are adapted from
+`OverlayWindow.swift` in [farzaa/clicky](https://github.com/farzaa/clicky).
 
 ```text
 MIT License
@@ -31,11 +32,19 @@ SOFTWARE.
 
 ## Speech library and models
 
-The app links to [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache License 2.0), which uses [ONNX Runtime](https://github.com/microsoft/onnxruntime) (Copyright (c) Microsoft Corporation, under the same MIT License as above). The packages of a release include both. The app downloads two models, which are not part of this repository:
+The app links to [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache
+License 2.0), which uses
+[ONNX Runtime](https://github.com/microsoft/onnxruntime) (Copyright (c)
+Microsoft Corporation, under the same MIT License as above). The packages of a
+release include both. The app downloads two models, which are not part of this
+repository:
 
-- **Parakeet TDT 0.6b v3** by NVIDIA, converted by the sherpa-onnx project. License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- **Supertonic 3** by Supertone, converted by the sherpa-onnx project. License: MIT, the file is part of the download.
+- **Parakeet TDT 0.6b v3** by NVIDIA, converted by the sherpa-onnx project.
+  License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Supertonic 3** by Supertone, converted by the sherpa-onnx project. License:
+  MIT, the file is part of the download.
 
 ## Rust packages
 
-`Cargo.lock` names the Rust packages in the app. The packages of a release have their license texts in `/usr/share/doc/linux-buddy/licenses`.
+`Cargo.lock` names the Rust packages in the app. The packages of a release have
+their license texts in `/usr/share/doc/linux-buddy/licenses`.

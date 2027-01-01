@@ -1,6 +1,7 @@
 ---
 default: true
-line-length: false  # a paragraph is one line
+line-length:  # 80, and `just wrap` corrects it
+  strict: true  # also for tables, code and links
 no-bare-urls: false
 no-duplicate-heading:
   siblings_only: true

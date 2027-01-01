@@ -34,6 +34,11 @@ audit:
 lint:
     prek run --all-files
 
+# Wrap the text of the documents at 80 characters
+[group('develop')]
+wrap:
+    rumdl check --fix --no-cache --enable MD013 --config 'MD013.reflow = true' .
+
 # Look for mistakes in the Rust code
 [group('develop')]
 check:
@@ -83,7 +88,7 @@ release tag:
       --name "$(sed -n 's/^## \({{ tag }} .*\)/\1/p' CHANGELOG.md)" \
       --notes "$(sed -n '/^## {{ tag }} /,/^## /{/^## /!p}' CHANGELOG.md)"
 
-# Create the same release on GitHub
+# Create the same release on GitHub, which would show a wrapped line as two lines
 [group('release')]
 [no-quiet]
 release-github tag:
@@ -91,4 +96,4 @@ release-github tag:
     grep '^## {{ tag }} ' CHANGELOG.md
     gh release create {{ tag }} *.deb *.rpm --verify-tag \
       --title "$(sed -n 's/^## \({{ tag }} .*\)/\1/p' CHANGELOG.md)" \
-      --notes "$(sed -n '/^## {{ tag }} /,/^## /{/^## /!p}' CHANGELOG.md)"
+      --notes "$(sed -n '/^## {{ tag }} /,/^## /{/^## /!p}' CHANGELOG.md | sed -Ez 's/([^\n])\n *([^-\n ])/\1 \2/g')"
