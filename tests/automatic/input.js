@@ -118,6 +118,23 @@ globalThis.test = {
         };
     },
 
+    /** Collects what the arrow does from now on, frame by frame. */
+    watchArrow() {
+        this.arrowClock?.stop();
+        const {_figure: figure, _buddy: actor, _trail: trail} = this.buddy();
+        const seen = {shapes: [], loudest: 0, turned: 0, grown: 1};
+        this.arrow = seen;
+        this.arrowClock = new Clutter.Timeline({actor: trail._area.get_parent(), duration: 1000, repeat_count: -1});
+        this.arrowClock.connect('new-frame', () => {
+            if (seen.shapes.at(-1) !== figure.shape)
+                seen.shapes.push(figure.shape);
+            seen.loudest = Math.max(seen.loudest, figure._loudness);
+            seen.turned = Math.max(seen.turned, Math.abs(actor.rotation_angle_z));
+            seen.grown = Math.max(seen.grown, actor.scale_x);
+        });
+        this.arrowClock.start();
+    },
+
     /** The next picture shows only what belongs to its own check. */
     clearNotifications() {
         for (const source of Main.messageTray.getSources())
@@ -173,6 +190,7 @@ globalThis.test = {
             isDrawing: buddy._pen.isDrawing,
             isVisible: buddy._buddy.visible,
             tip: buddy._tip,
+            rotation: buddy._buddy.rotation_angle_z,
             target: buddy._target ?? null,
             label: buddy._bubble.visible ? buddy._bubble.text : null,
             caption: buddy._subtitles?._caption?.text ?? null,

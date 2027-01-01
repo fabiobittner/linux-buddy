@@ -14,12 +14,16 @@ const REST_DISTANCE = 0.5;
 const REST_SPEED = 5;
 
 export class Chase {
-    /** `getGoal` says where to run, and `move` gets each new place. */
+    /** `getGoal` says where to run. `move` gets each new place, the speed and the distance that is left. */
     constructor(actor, getGoal, move) {
         this._getGoal = getGoal;
         this._move = move;
         this._clock = new Clutter.Timeline({actor, duration: 1000, repeat_count: -1});
         this._clock.connect('new-frame', () => this._tick(this._clock.get_delta()));
+    }
+
+    get isRunning() {
+        return this._clock.is_playing();
     }
 
     /** Keeps its speed if it is running already. */
@@ -51,7 +55,9 @@ export class Chase {
             && Math.hypot(speed.x, speed.y) < REST_SPEED;
         if (hasArrived)
             this.stop();
-        const {x, y} = hasArrived ? goal : place;
-        this._move(x, y);
+        if (hasArrived)
+            this._move(goal.x, goal.y, {x: 0, y: 0}, 0);
+        else
+            this._move(place.x, place.y, speed, Math.hypot(goal.x - place.x, goal.y - place.y));
     }
 }

@@ -116,7 +116,13 @@ impl<T> Drop for Task<T> {
 
 enum State {
     Idle,
-    Listening { recording: Box<dyn Recording>, purpose: Purpose, since: Instant },
+    Listening {
+        recording: Box<dyn Recording>,
+        purpose: Purpose,
+        since: Instant,
+        /// On its own, because a held key repeats itself and interrupts everything that waits here.
+        _voice: Task<()>,
+    },
     Busy(Task<Result<Outcome>>),
 }
 
@@ -319,7 +325,12 @@ impl Session {
         let recording = parts.audio.record().await?;
         // The picture shows the moment the key went down, and is ready when the question ends.
         let purpose = Purpose::Question(take_picture(&parts));
-        self.state = State::Listening { recording, purpose, since: Instant::now() };
+        self.state = State::Listening {
+            _voice: show_voice(recording.as_ref(), &parts),
+            recording,
+            purpose,
+            since: Instant::now(),
+        };
         announce(&parts, &self.events, Phase::Listening).await;
         Ok(())
     }
@@ -329,7 +340,12 @@ impl Session {
         self.state = State::Idle;
         let recording = parts.audio.record().await?;
         let purpose = Purpose::Dictation;
-        self.state = State::Listening { recording, purpose, since: Instant::now() };
+        self.state = State::Listening {
+            _voice: show_voice(recording.as_ref(), &parts),
+            recording,
+            purpose,
+            since: Instant::now(),
+        };
         announce(&parts, &self.events, Phase::Dictating).await;
         Ok(())
     }
@@ -338,7 +354,7 @@ impl Session {
         if !matches!(self.state, State::Listening { .. }) {
             return Ok(());
         }
-        let State::Listening { recording, purpose, since } =
+        let State::Listening { recording, purpose, since, .. } =
             std::mem::replace(&mut self.state, State::Idle)
         else {
             return Ok(());
@@ -510,7 +526,7 @@ fn take_picture(parts: &Parts) -> Task<Result<View>> {
 async fn next_result(state: &mut State, parts: Option<&Parts>) -> Result<Outcome> {
     match state {
         State::Idle => std::future::pending().await,
-        State::Listening { recording, since, purpose } => tokio::select! {
+        State::Listening { recording, since, purpose, .. } => tokio::select! {
             () = silence(recording.as_ref(), parts) => Ok(Outcome::Unattended),
             result = longest_recording(*since, purpose) => result,
         },
@@ -525,6 +541,26 @@ async fn longest_recording(since: Instant, purpose: &Purpose) -> Result<Outcome>
     }
     sleep_until(since + MAX_RECORDING).await;
     anyhow::bail!("I stopped listening after one minute. Please ask a shorter question.")
+}
+
+/// Lets the arrow move with the voice. If that fails, listening goes on.
+fn show_voice(recording: &dyn Recording, parts: &Parts) -> Task<()> {
+    let mut loudness = recording.loudness();
+    let desktop = Arc::clone(&parts.desktop);
+    Task(tokio::spawn(async move {
+        let mut shown = 0.0;
+        while loudness.changed().await.is_ok() {
+            let now = *loudness.borrow_and_update();
+            if now == shown {
+                continue;
+            }
+            if let Err(error) = desktop.hear(now).await {
+                tracing::warn!("could not show the voice: {error:#}");
+                break;
+            }
+            shown = now;
+        }
+    }))
 }
 
 /// Returns once nobody has spoken for a while. Whoever still holds the key may think in peace.
@@ -1030,6 +1066,7 @@ mod tests {
         /// When the user stops speaking, counted from the start.
         quiet_since: Option<Duration>,
         is_key_held: bool,
+        loudness: f64,
         click_after: Duration,
         /// How long the voice prepares one letter.
         voice_takes: Duration,
@@ -1056,6 +1093,7 @@ mod tests {
                 scroll_after: Duration::from_secs(30),
                 quiet_since: None,
                 is_key_held: false,
+                loudness: 0.0,
                 click_after: Duration::from_secs(30),
                 voice_takes: Duration::ZERO,
                 questions: Mutex::default(),
@@ -1128,6 +1166,10 @@ mod tests {
             self.0.note(format!("suggest {}", questions.join("|")));
             Ok(())
         }
+        async fn hear(&self, loudness: f64) -> Result<()> {
+            self.0.note(format!("loudness {loudness}"));
+            Ok(())
+        }
         async fn wait_for_click(&self) -> Result<()> {
             if self.0.never_clicks {
                 std::future::pending::<()>().await;
@@ -1191,6 +1233,11 @@ mod tests {
             self.0
                 .quiet_since
                 .map_or(Duration::ZERO, |quiet| self.0.started.elapsed().saturating_sub(quiet))
+        }
+        fn loudness(&self) -> tokio::sync::watch::Receiver<f64> {
+            let (sender, receiver) = tokio::sync::watch::channel(0.0);
+            sender.send_replace(self.0.loudness);
+            receiver
         }
     }
 
@@ -1669,6 +1716,23 @@ mod tests {
         assert!(!rig.world.log().contains(&"writing".to_owned()));
         rig.send(Command::StopListening).await;
         rig.until(Phase::Writing).await;
+    }
+
+    #[rstest]
+    #[case::question(|| Command::StartListening)]
+    #[case::dictation(|| Command::StartDictation)]
+    #[tokio::test(start_paused = true)]
+    async fn shows_the_voice_while_listening(#[case] start: fn() -> Command) {
+        let world = World { loudness: 0.5, ..german_answer() };
+        let rig = Rig::start(world).await;
+        // A held key repeats itself.
+        for _ in 0..30 {
+            rig.send(start()).await;
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        let log = rig.world.log();
+        // Only once, because it stays the same.
+        assert_eq!(log.iter().filter(|entry| *entry == "loudness 0.5").count(), 1, "{log:?}");
     }
 
     #[tokio::test(start_paused = true)]

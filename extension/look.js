@@ -9,6 +9,11 @@ const MAX_SIZE = 3;
 // As shares of the arrow's size. Cairo has no blur, so faint outlines around a filled arrow add up to a
 // soft shadow.
 export const SHADOW = {drop: 0.03, spread: 0.075, steps: 6, outline: 0.104, fill: 0.63};
+// Cairo's and the browser's number for round ends and corners.
+const ROUND = 1;
+// The other shapes, also as shares of the arrow's size.
+const WAVE = {center: 0.42, distance: 0.185, width: 0.1, height: 0.84};
+const RING = {center: 0.42, radius: 0.31, width: 0.13, length: 0.72};
 // How far the tip is on the way to white.
 export const GRADIENT = {tip: 0.6};
 
@@ -52,7 +57,7 @@ export function followAccent() {
 /** Draws the arrow. While the microphone is on, `rgb` is not the colour of the look. */
 export function drawArrow(cr, width, rgb) {
     cr.scale(width, width);
-    cr.setLineJoin(1);
+    cr.setLineJoin(ROUND);
     cr.translate(0, SHADOW.drop);
     addOutline(cr);
     cr.setSourceRGBA(0, 0, 0, SHADOW.fill);
@@ -70,4 +75,46 @@ export function drawArrow(cr, width, rgb) {
     gradient.addColorStopRGBA(1, ...rgb, 1);
     cr.setSource(gradient);
     cr.fill();
+}
+
+/** Draws lines with the same shadow as the arrow. `add` puts them on the path. */
+function strokeWithShadow(cr, lineWidth, rgb, add) {
+    cr.setLineCap(ROUND);
+    cr.translate(0, SHADOW.drop);
+    add();
+    cr.setSourceRGBA(0, 0, 0, SHADOW.fill);
+    cr.setLineWidth(lineWidth);
+    cr.strokePreserve();
+    cr.setSourceRGBA(0, 0, 0, SHADOW.outline);
+    for (let i = 1; i <= SHADOW.steps; i++) {
+        cr.setLineWidth(lineWidth + 2 * SHADOW.spread * i / SHADOW.steps);
+        cr.strokePreserve();
+    }
+    cr.newPath();
+    cr.translate(0, -SHADOW.drop);
+    add();
+    cr.setSourceRGBA(...rgb, 1);
+    cr.setLineWidth(lineWidth);
+    cr.stroke();
+}
+
+/** Draws bars that stand for a voice. Each height runs from 0 to 1. */
+export function drawWave(cr, width, rgb, heights) {
+    cr.scale(width, width);
+    const left = WAVE.center - WAVE.distance * (heights.length - 1) / 2;
+    strokeWithShadow(cr, WAVE.width, rgb, () => heights.forEach((height, i) => {
+        const half = (WAVE.height - WAVE.width) * height / 2;
+        cr.moveTo(left + i * WAVE.distance, WAVE.center - half);
+        cr.lineTo(left + i * WAVE.distance, WAVE.center + half);
+    }));
+}
+
+/** Draws an open ring. `turns` says how often it has gone round. */
+export function drawRing(cr, width, rgb, turns) {
+    cr.scale(width, width);
+    const start = (turns % 1) * 2 * Math.PI;
+    strokeWithShadow(cr, RING.width, rgb, () => {
+        cr.newPath();
+        cr.arc(RING.center, RING.center, RING.radius, start, start + RING.length * 2 * Math.PI);
+    });
 }

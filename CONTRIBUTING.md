@@ -30,7 +30,7 @@ The hooks in [`.pre-commit-config.yaml`](.pre-commit-config.yaml) run before eac
 - **Pipelines:** `.gitlab-ci.yml` and `.github/workflows/pipeline.yml` do the same. If you change one, change the other, too.
 - **Tool versions:** some jobs name them in these two files. After `just update`, compare them with those in `nix develop`.
 - **More tests:** the [automatic test](docs/automatic-test.md) of every feature, and [`tests/offline_speech.rs`](tests/offline_speech.rs) with the real speech models
-- **Look and movement of the arrow:** `just tryout` opens a page with controls for them. It runs the code of the extension, so changes there show after a reload, and it follows the accent color of GNOME. To keep what you like, press "Copy the values" and put them into `extension/look.js` and `extension/chase.js`.
+- **Look and movement of the arrow:** `just tryout` opens a page with controls for them. It runs the code of the extension, so changes there show after a reload, and it follows the accent color of GNOME. To keep what you like, press "Copy the values" and put them into `extension/look.js` and `extension/chase.js`. The voice behind the sound wave is made up there.
 
 ## Releases
 

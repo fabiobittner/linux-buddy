@@ -58,6 +58,8 @@ pub trait Desktop: Send + Sync {
     /// Where the mouse went while the user was speaking.
     async fn trail(&self) -> Result<Vec<Trace>>;
     async fn show(&self, phase: Phase) -> Result<()>;
+    /// Shows how loud the user speaks, from 0 to 1.
+    async fn hear(&self, loudness: f64) -> Result<()>;
     async fn point(&self, target: &Target) -> Result<()>;
     /// Shows an empty picture board, in place of the one before.
     async fn open_board(&self, title: &str) -> Result<()>;

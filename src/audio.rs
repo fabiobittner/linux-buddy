@@ -40,6 +40,8 @@ pub trait Recording: Send + Sync {
     async fn stop(self: Box<Self>) -> Result<Sound>;
     /// For how long nobody has spoken.
     fn quiet(&self) -> Duration;
+    /// How loud the voice is, from 0 to 1, whenever new sound arrives.
+    fn loudness(&self) -> watch::Receiver<f64>;
 }
 
 pub struct PipeWire;
@@ -64,20 +66,38 @@ impl AudioDevice for PipeWire {
             .context("could not start pw-cat to listen to the microphone")?;
         let mut output = process.stdout.take().context("pw-cat has no output")?;
         let (quiet, heard_quiet) = watch::channel(Duration::ZERO);
+        let (loudness, heard_loudness) = watch::channel(0.0);
         let reader = tokio::spawn(async move {
             let mut bytes = Vec::new();
             let mut silence = Silence::default();
             let mut checked = 0;
+            let mut meter = Meter::default();
+            let mut measured = 0;
             while output.read_buf(&mut bytes).await? > 0 {
                 while let Some(part) = bytes.get(checked..checked + 2 * SILENCE_PART) {
                     silence.hear(&from_bytes(part));
                     checked += part.len();
                 }
                 quiet.send_replace(silence.length());
+                // pw-cat hands over several parts at once. The loudest one shows the voice best.
+                let mut loudest: Option<f64> = None;
+                while let Some(part) = bytes.get(measured..measured + 2 * METER_PART) {
+                    let now = meter.hear(&from_bytes(part));
+                    loudest = Some(loudest.map_or(now, |before| before.max(now)));
+                    measured += part.len();
+                }
+                if let Some(loudest) = loudest {
+                    loudness.send_replace(loudest);
+                }
             }
             Ok(bytes)
         });
-        Ok(Box::new(PipeWireRecording { process, reader, quiet: heard_quiet }))
+        Ok(Box::new(PipeWireRecording {
+            process,
+            reader,
+            quiet: heard_quiet,
+            loudness: heard_loudness,
+        }))
     }
 
     async fn play(&self, mut sounds: mpsc::Receiver<Sound>) -> Result<()> {
@@ -108,6 +128,7 @@ struct PipeWireRecording {
     process: Child,
     reader: JoinHandle<std::io::Result<Vec<u8>>>,
     quiet: watch::Receiver<Duration>,
+    loudness: watch::Receiver<f64>,
 }
 
 #[async_trait]
@@ -123,6 +144,10 @@ impl Recording for PipeWireRecording {
 
     fn quiet(&self) -> Duration {
         *self.quiet.borrow()
+    }
+
+    fn loudness(&self) -> watch::Receiver<f64> {
+        self.loudness.clone()
     }
 }
 
@@ -142,8 +167,7 @@ struct Silence {
 
 impl Silence {
     fn hear(&mut self, samples: &[i16]) {
-        let power: f64 = samples.iter().map(|&s| f64::from(s).powi(2)).sum();
-        let loudness = (power / samples.len().max(1) as f64).sqrt().max(QUIET_ROOM);
+        let loudness = average(samples).max(QUIET_ROOM);
         let room = self.room.map_or(loudness, |room| room.min(loudness));
         self.room = Some(room);
         self.parts = if loudness > room * SPEECH_OVER_ROOM { 0 } else { self.parts + 1 };
@@ -152,6 +176,39 @@ impl Silence {
     fn length(&self) -> Duration {
         Duration::from_millis(100) * self.parts
     }
+}
+
+/// Samples that are measured together: 40 milliseconds.
+const METER_PART: usize = RECORDING_RATE as usize / 25;
+/// A loud voice is this many decibels above the room.
+const LOUD_VOICE: f64 = 32.0;
+/// How much louder the room is taken to be with each part, until something quieter shows that it isn't.
+const ROOM_GROWTH: f64 = 1.006;
+
+/// Measures the voice for the display. It leaves out the noise of the room, such as a fan.
+#[derive(Default)]
+struct Meter {
+    room: Option<f64>,
+}
+
+impl Meter {
+    fn hear(&mut self, samples: &[i16]) -> f64 {
+        let average = average(samples);
+        // Some microphones begin with nothing at all, which says nothing about the room.
+        if average == 0.0 {
+            return 0.0;
+        }
+        let loudness = average.max(QUIET_ROOM);
+        let room = self.room.map_or(loudness, |room| (room * ROOM_GROWTH).min(loudness));
+        self.room = Some(room);
+        (20.0 * (loudness / room).log10() / LOUD_VOICE).clamp(0.0, 1.0)
+    }
+}
+
+/// The root of the mean square.
+fn average(samples: &[i16]) -> f64 {
+    let power: f64 = samples.iter().map(|&s| f64::from(s).powi(2)).sum();
+    (power / samples.len().max(1) as f64).sqrt()
 }
 
 fn to_bytes(samples: &[i16]) -> Vec<u8> {
@@ -199,6 +256,20 @@ mod tests {
         assert_eq!(hear(6000, 20), Duration::ZERO);
         assert_eq!(hear(room, 30), Duration::from_secs(3));
         assert_eq!(hear(6000, 1), Duration::ZERO);
+    }
+
+    #[rstest]
+    #[case::quiet_room(20)]
+    #[case::fan(600)]
+    fn meter_shows_the_voice_but_not_the_room(#[case] room: i16) {
+        let mut meter = Meter::default();
+        assert_eq!(meter.hear(&[0, 0]), 0.0);
+        let hear = |meter: &mut Meter, loudness: i16| meter.hear(&[loudness, -loudness]);
+        assert_eq!(hear(&mut meter, room), 0.0);
+        let quiet_voice = hear(&mut meter, room * 5);
+        let loud_voice = hear(&mut meter, room * 20);
+        assert!(0.3 < quiet_voice && quiet_voice < loud_voice && loud_voice <= 1.0);
+        assert_eq!(hear(&mut meter, room), 0.0);
     }
 
     #[test]
