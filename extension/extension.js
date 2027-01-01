@@ -12,6 +12,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {ChangeWatch} from './change.js';
 import {BESIDE, Chase} from './chase.js';
 import {PictureBoard, ScreenMarks} from './drawing.js';
+import {FinishWatch} from './finish.js';
 import {Follower} from './follow.js';
 import {Hold} from './hold.js';
 import {Indicator, startPulse} from './indicator.js';
@@ -57,6 +58,11 @@ const INTERFACE = `
     <signal name="Scrolled"/>
     <method name="WatchKeys"><arg type="u" direction="in" name="pause"/></method>
     <signal name="Typed"/>
+    <method name="WatchFinish">
+      <arg type="u" direction="in" name="pause"/>
+      <arg type="u" direction="in" name="patience"/>
+    </method>
+    <signal name="Finished"/>
     <method name="WatchChange"/>
     <method name="HasChanged"><arg type="b" direction="out" name="changed"/></method>
     <method name="IsSettled"><arg type="b" direction="out" name="settled"/></method>
@@ -98,7 +104,7 @@ const CLICK_CHECK_MS = 30;
 const NEW_WINDOW_MS = 500;
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 15;
+const VERSION = 16;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -163,6 +169,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._trail = new Trail(this._scale);
         this._scroll = new ScrollWatch(() => this._emit('Scrolled', null));
         this._change = new ChangeWatch();
+        this._finish = new FinishWatch(() => this._emit('Finished', null));
         this._typing = new TypeWatch(() => this._emit('Typed', null));
         this._board = null;
         // Whether the current answer uses the board, and whether the user closed it meanwhile.
@@ -227,6 +234,8 @@ export default class LinuxBuddyExtension extends Extension {
         this._typing = null;
         this._change.stop();
         this._change = null;
+        this._finish.stop();
+        this._finish = null;
         stopInserting();
         restoreKeys();
         this._subtitles = null;
@@ -263,6 +272,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._scroll?.forget();
         this._typing?.stop();
         this._change?.stop();
+        this._finish?.stop();
         this._returnToPointer();
         this._cancelHiding();
         this._chase?.stop();
@@ -320,6 +330,8 @@ export default class LinuxBuddyExtension extends Extension {
                 this._scroll.stop();
             if (phase !== 'thinking' && phase !== 'speaking')
                 this._change.stop();
+            if (phase !== 'speaking' && phase !== 'waitingForEnd')
+                this._finish.stop();
             // They may type before the whole answer is there.
             if (phase === 'speaking')
                 this._typing.start();
@@ -469,6 +481,16 @@ export default class LinuxBuddyExtension extends Extension {
     // Reports once the user has pressed a key and then none for this many milliseconds.
     WatchKeysAsync([pause], invocation) {
         this._answer(invocation, () => this._typing.report(pause));
+    }
+
+    // Reports once the window that was in front has shown something new and then stood still for `pause`
+    // milliseconds, or after `patience` milliseconds.
+    WatchFinishAsync([pause, patience], invocation) {
+        this._answer(invocation, () => {
+            // The first one is the window in front.
+            const [[window, before] = []] = this._scroll.before;
+            this._finish.start(window, before, pause, patience);
+        });
     }
 
     // Looks out for a page that loads or anything else that appears after the last picture.

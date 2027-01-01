@@ -24,6 +24,8 @@ pub enum Phase {
     Waiting,
     WaitingForScroll,
     WaitingForKeys,
+    /// A command or an installation is running.
+    WaitingForEnd,
     Dictating,
     /// The dictation is over, and its text will appear in a moment.
     Writing,
@@ -39,6 +41,7 @@ impl Phase {
             Self::Waiting => "waiting",
             Self::WaitingForScroll => "waitingForScroll",
             Self::WaitingForKeys => "waitingForKeys",
+            Self::WaitingForEnd => "waitingForEnd",
             Self::Dictating => "dictating",
             Self::Writing => "writing",
         }
@@ -77,6 +80,9 @@ pub trait Desktop: Send + Sync {
     async fn wait_for_keys(&self, pause: Duration) -> Result<()>;
     /// Returns once something new has appeared since the last picture, or after a while.
     async fn wait_for_change(&self) -> Result<()>;
+    /// Returns once the window in front has shown something new and then stood still for as long as
+    /// `pause`, or after `patience`.
+    async fn wait_for_finish(&self, pause: Duration, patience: Duration) -> Result<()>;
     /// Gives menus, windows and pages time to open after a click.
     async fn settle(&self);
     /// Puts text into the app that the user is working in.

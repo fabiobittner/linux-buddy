@@ -35,6 +35,12 @@ const QUIET_CHECK: Duration = Duration::from_millis(500);
 const MAX_STEPS: usize = 15;
 /// A guide ends if nothing is done for this long.
 const STEP_TIMEOUT: Duration = Duration::from_secs(300);
+/// A command that prints nothing for this long may have finished.
+const FINISH_PAUSE: Duration = Duration::from_secs(2);
+/// If nothing changes for this long, Claude looks anyway.
+const FINISH_PATIENCE: Duration = Duration::from_secs(60);
+/// Both get twice as long with each look, up to 32 seconds and 16 minutes.
+const MAX_DOUBLINGS: u32 = 4;
 const MAX_SUGGESTIONS: usize = 3;
 /// Tells Claude why it is asked again.
 pub const STEP_DONE: &str = "[The user clicked where the arrow pointed. This is the screen now.]";
@@ -137,6 +143,10 @@ enum Action {
     Press,
     /// Nothing. Something is still loading.
     Wait,
+    /// Nothing, maybe for minutes. Claude has already looked this often and it was still running.
+    Finish {
+        looks: u32,
+    },
 }
 
 impl Action {
@@ -146,6 +156,7 @@ impl Action {
             Self::Scroll => Phase::WaitingForScroll,
             Self::Type | Self::Press => Phase::WaitingForKeys,
             Self::Wait => Phase::Thinking,
+            Self::Finish { .. } => Phase::WaitingForEnd,
         }
     }
 
@@ -156,7 +167,7 @@ impl Action {
             Self::Scroll => SCROLLED,
             Self::Type => TYPED,
             Self::Press => PRESSED,
-            Self::Wait => WAITED,
+            Self::Wait | Self::Finish { .. } => WAITED,
         }
     }
 
@@ -167,6 +178,19 @@ impl Action {
             Self::Type => desktop.wait_for_keys(TYPING_PAUSE).await,
             Self::Press => desktop.wait_for_keys(PRESS_PAUSE).await,
             Self::Wait => desktop.wait_for_change().await,
+            Self::Finish { looks } => {
+                let factor = 1 << looks.min(MAX_DOUBLINGS);
+                desktop.wait_for_finish(FINISH_PAUSE * factor, FINISH_PATIENCE * factor).await
+            }
+        }
+    }
+
+    /// The guide ends if nothing has happened after this time.
+    fn timeout(self) -> Duration {
+        match self {
+            // The desktop ends this by itself.
+            Self::Finish { .. } => Duration::MAX,
+            _ => STEP_TIMEOUT,
         }
     }
 }
@@ -208,6 +232,8 @@ pub struct Session {
     last_press: Option<Instant>,
     /// Steps of the guide that is running.
     steps: usize,
+    /// How often Claude has seen in a row that something was still running.
+    looks: u32,
     history: VecDeque<Exchange>,
     events: mpsc::Sender<Event>,
 }
@@ -219,6 +245,7 @@ impl Session {
             state: State::Idle,
             last_press: None,
             steps: 0,
+            looks: 0,
             history: VecDeque::new(),
             events,
         }
@@ -348,6 +375,7 @@ impl Session {
             parts,
             history: self.history.iter().cloned().collect(),
             events: self.events.clone(),
+            looks: self.looks,
         };
         self.state = State::Busy(Task(tokio::spawn(turn.run(question, view))));
         Ok(())
@@ -397,6 +425,10 @@ impl Session {
         while self.history.len() > REMEMBERED_EXCHANGES + self.steps {
             self.history.pop_front();
         }
+        self.looks = match next {
+            Some(Action::Finish { looks }) => looks + 1,
+            _ => 0,
+        };
         let parts = self.parts()?;
         if let Some(action) = next.filter(|_| self.steps < MAX_STEPS) {
             self.steps += 1;
@@ -406,7 +438,7 @@ impl Session {
             announce(&parts, &self.events, action.phase()).await;
             let desktop = Arc::clone(&parts.desktop);
             self.state = State::Busy(Task(tokio::spawn(async move {
-                let Ok(done) = timeout(STEP_TIMEOUT, action.wait(&*desktop)).await else {
+                let Ok(done) = timeout(action.timeout(), action.wait(&*desktop)).await else {
                     return Ok(Outcome::GaveUp);
                 };
                 done?;
@@ -531,6 +563,7 @@ struct Turn {
     parts: Arc<Parts>,
     history: Vec<Exchange>,
     events: mpsc::Sender<Event>,
+    looks: u32,
 }
 
 /// Everything an answer contained, apart from what is shown while it is read out.
@@ -777,6 +810,10 @@ impl Turn {
                     }
                     ReplyPart::Wait => {
                         reply.action.get_or_insert(Action::Wait);
+                        continue;
+                    }
+                    ReplyPart::Running => {
+                        reply.action.get_or_insert(Action::Finish { looks: self.looks });
                         continue;
                     }
                     ReplyPart::Style(style) => {
@@ -1090,6 +1127,11 @@ mod tests {
         async fn wait_for_change(&self) -> Result<()> {
             tokio::time::sleep(self.0.click_after).await;
             self.0.note("changed");
+            Ok(())
+        }
+        async fn wait_for_finish(&self, pause: Duration, patience: Duration) -> Result<()> {
+            tokio::time::sleep(pause).await;
+            self.0.note(format!("finish {} {}", pause.as_secs(), patience.as_secs()));
             Ok(())
         }
         async fn settle(&self) {}
@@ -1462,6 +1504,22 @@ mod tests {
         let questions = rig.world.questions.lock().unwrap().clone();
         assert_eq!(questions.len(), 1 + MAX_STEPS);
         assert!(questions[1..].iter().all(|question| question == WAITED));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn looks_less_and_less_often_at_a_command_that_takes_long() {
+        let reply = Mutex::new(vec!["The command is still running. [RUNNING]"]);
+        let mut rig = Rig::start(World { reply, ..World::default() }).await;
+        rig.send(Command::Ask("Guide me".into())).await;
+        rig.until_idle().await;
+        let mut log = rig.world.log();
+        log.retain(|entry| entry.starts_with("finish"));
+        log.dedup();
+        let expected =
+            ["finish 2 60", "finish 4 120", "finish 8 240", "finish 16 480", "finish 32 960"];
+        assert_eq!(log, expected);
+        let questions = rig.world.questions.lock().unwrap().clone();
+        assert!(questions.len() > 1 && questions[1..].iter().all(|question| question == WAITED));
     }
 
     #[tokio::test(start_paused = true)]

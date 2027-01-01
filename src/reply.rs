@@ -13,9 +13,9 @@ pub const MAX_LABEL_CHARS: usize = 60;
 /// A bracket that stays open longer than this is ordinary text.
 const MAX_TAG_CHARS: usize = 1500;
 const MAX_STYLE_CHARS: usize = 300;
-const TAG_NAMES: [&str; 12] = [
+const TAG_NAMES: [&str; 13] = [
     "STYLE:", "POINT:", "LANG:", "DRAW:", "BOARD:", "SUGGEST:", "PLAN:", "NEXT]", "SCROLL]",
-    "TYPE]", "PRESS]", "WAIT]",
+    "TYPE]", "PRESS]", "WAIT]", "RUNNING]",
 ];
 
 /// A spot on one of the screenshots, in pixels of that screenshot.
@@ -51,6 +51,8 @@ pub enum ReplyPart {
     Press,
     /// Something is still loading. The answer goes on once it is there.
     Wait,
+    /// A command or an installation is running. The answer goes on once it has finished.
+    Running,
 }
 
 /// Incremental parser. Feed it text as it arrives and call [`ReplyParser::finish`] at the end.
@@ -184,6 +186,9 @@ fn parse_tag(tag: &str) -> Option<ReplyPart> {
     }
     if body == "WAIT" {
         return Some(ReplyPart::Wait);
+    }
+    if body == "RUNNING" {
+        return Some(ReplyPart::Running);
     }
     if let Some(question) = body.strip_prefix("SUGGEST:") {
         let question = clean_label(question);
@@ -348,7 +353,7 @@ mod tests {
     fn reads_the_end_of_a_guide_and_suggestions(#[case] size: usize) {
         assert_eq!(
             parse_in_chunks(
-                "Click [Next] there now. [NEXT][SCROLL][TYPE][PRESS][WAIT][PLAN:1 this. 2 that.][SUGGEST:And then?][SUGGEST: ]",
+                "Click [Next] there now. [NEXT][SCROLL][TYPE][PRESS][WAIT][RUNNING][PLAN:1 this. 2 that.][SUGGEST:And then?][SUGGEST: ]",
                 size
             ),
             vec![
@@ -358,6 +363,7 @@ mod tests {
                 ReplyPart::Type,
                 ReplyPart::Press,
                 ReplyPart::Wait,
+                ReplyPart::Running,
                 ReplyPart::Suggestion("And then?".into()),
             ]
         );

@@ -111,7 +111,7 @@ export class ScrollWatch {
             if (!after)
                 continue;
             const between = middle?.get(window) ?? after;
-            const [old, recent, current] = await Promise.all([before, between, after].map(shrink));
+            const [old, recent, current] = await Promise.all([before, between, after].map(content => shrink(content)));
             // The answer may have been stopped meanwhile, or another one has begun.
             if (this._timer !== timer)
                 return;
@@ -144,23 +144,24 @@ export function picture(window) {
     return window.get_compositor_private()?.paint_to_content(null) ?? null;
 }
 
-/** The brightness of a small version of the picture. */
-export async function shrink(content) {
+/** The brightness of a small version of a part of the picture. Its cells are `cellWidth` pixels wide. */
+export async function shrink(content, part = PART, cellWidth = null) {
     const texture = content.get_texture();
     const [width, height] = [texture.get_width(), texture.get_height()];
     const stream = Gio.MemoryOutputStream.new_resizable();
     // The only way for an extension to get at the pixels of a texture.
     const pixbuf = await Shell.Screenshot.composite_to_stream(texture,
-        Math.floor(width * PART.left), Math.floor(height * PART.top),
-        Math.max(1, Math.floor(width * PART.width)), Math.max(1, Math.floor(height * PART.height)),
+        Math.floor(width * part.left), Math.floor(height * part.top),
+        Math.max(1, Math.floor(width * part.width)), Math.max(1, Math.floor(height * part.height)),
         1, null, 0, 0, 1, stream);
     stream.close(null);
-    const rows = Math.max(1, Math.round(COLUMNS * pixbuf.height / pixbuf.width));
-    const small = pixbuf.scale_simple(COLUMNS, rows, 2 /* GdkPixbuf.InterpType.BILINEAR */);
+    const columns = cellWidth ? Math.max(1, Math.round(pixbuf.width / cellWidth)) : COLUMNS;
+    const rows = Math.max(1, Math.round(columns * pixbuf.height / pixbuf.width));
+    const small = pixbuf.scale_simple(columns, rows, 2 /* GdkPixbuf.InterpType.BILINEAR */);
     const bytes = small.read_pixel_bytes().toArray();
     const cells = [];
     for (let row = 0; row < rows; row++) {
-        for (let column = 0; column < COLUMNS; column++) {
+        for (let column = 0; column < columns; column++) {
             const start = row * small.rowstride + column * small.n_channels;
             cells.push((bytes[start] + 2 * bytes[start + 1] + bytes[start + 2]) / 4);
         }

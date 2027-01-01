@@ -33,7 +33,7 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 15;
+const OVERLAY_VERSION: u32 = 16;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
@@ -74,6 +74,9 @@ trait Overlay {
     fn watch_keys(&self, pause: u32) -> zbus::Result<()>;
     #[zbus(signal)]
     fn typed(&self) -> zbus::Result<()>;
+    fn watch_finish(&self, pause: u32, patience: u32) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn finished(&self) -> zbus::Result<()>;
     /// Looks out for what appears after the last picture.
     fn watch_change(&self) -> zbus::Result<()>;
     /// Whether something new has appeared and stands still.
@@ -537,6 +540,14 @@ impl Desktop for Gnome {
 
     async fn is_key_held(&self) -> bool {
         self.overlay.is_held().await.unwrap_or(false)
+    }
+
+    async fn wait_for_finish(&self, pause: Duration, patience: Duration) -> Result<()> {
+        let mut finished = self.overlay.receive_finished().await?;
+        let milliseconds = |time: Duration| u32::try_from(time.as_millis());
+        self.overlay.watch_finish(milliseconds(pause)?, milliseconds(patience)?).await?;
+        finished.next().await.context("the Linux Buddy extension stopped")?;
+        Ok(())
     }
 
     async fn wait_for_change(&self) -> Result<()> {

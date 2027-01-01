@@ -10,6 +10,7 @@ import sys
 import time
 
 ANSWERS = [
+    ("run the update", "[LANG:en]Type the command into the terminal and press Enter. [TYPE]"),
     ("time has passed", "[LANG:en]The page is there now."),
     ("open the slow page", "[LANG:en][POINT:960,600:Link:screen1]Click on the link in the middle of the page. [NEXT]"),
     ("clicked", "[LANG:en][POINT:830,462:Headphones:screen1]Well done. Now click on Headphones."),
@@ -67,6 +68,8 @@ class Claude(http.server.BaseHTTPRequestHandler):
             answer = f"[LANG:en]The refund code is {code[1]}." if code else "[LANG:en]I cannot read that page."
         if "clicked" in question and "slow page" in json.dumps(request["messages"][-3:-1]):
             answer = "[LANG:en]The page is still loading. [WAIT]"
+        if "update" in json.dumps(request["messages"][-3:-1]) and "typed" in question:
+            answer = "[LANG:en]The update is running. I wait until it has finished. [RUNNING]"
         if "for?" in question and not any("circled" in text for text in texts):
             answer = "[LANG:en]Nothing was circled."
         if area := re.search(r"circled the area from \d+,(\d+) to \d+,(\d+)", " ".join(texts)):

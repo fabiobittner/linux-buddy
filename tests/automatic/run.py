@@ -574,6 +574,36 @@ class Test:
             window.terminate()
             self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
 
+    def test_command(self):
+        """A command that runs for a while and then only shows a short line, as in a terminal."""
+        window = subprocess.Popen(["zenity", "--text-info", "--title=Terminal", "--width=1200", "--height=900"],
+                                  stdin=subprocess.PIPE, text=True, env=self.desktop.environment)
+
+        def show(text):
+            window.stdin.write(text)
+            window.stdin.flush()
+        show("[ada@computer:~]$ update\n")
+        self.desktop.evaluate("test.hidePicture(); 1")
+        time.sleep(2.5)
+        try:
+            self.command("ask", "Guide me through it. How do I run the update?")
+            wait_until(lambda: self.phase() == "waitingForKeys", 40, "Waiting for the command")
+            self.next_answer(5)
+            # Enter would close this window.
+            self.desktop.evaluate("test.keys([0x61], true); test.keys([0x61], false); 1")
+            wait_until(lambda: self.phase() == "waitingForEnd", 40, "Waiting for the end")
+            self.next_answer(5)
+            time.sleep(4)
+            self.check("Waits while the command is running", self.phase() == "waitingForEnd", self.phase())
+            show("[ada@computer:~]$\n")
+            start = time.monotonic()
+            wait_until(lambda: self.phase() == "thinking", 10, "Noticing the end")
+            self.check("Notices that the command has finished", True, f"after {time.monotonic() - start:.1f} s")
+            self.next_answer()
+        finally:
+            window.terminate()
+            self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
+
     def test_stop(self):
         self.command("ask", "Tell me in detail what every setting on this page does.")
         wait_until(lambda: self.phase() == "speaking", 40, "The voice")
@@ -751,6 +781,7 @@ class Test:
         self.step("Marks on a page", self.test_follow)
         self.step("Typing", self.test_typing)
         self.step("Loading", self.test_loading)
+        self.step("Command", self.test_command)
         self.step("Stopping", self.test_stop)
         self.step("Letting go", self.test_release)
         self.step("Silence", self.test_silence)
