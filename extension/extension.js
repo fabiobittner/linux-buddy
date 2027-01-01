@@ -11,6 +11,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {ChangeWatch} from './change.js';
 import {BESIDE, Chase} from './chase.js';
+import {CommandCard} from './command.js';
 import {PictureBoard, ScreenMarks} from './drawing.js';
 import {FinishWatch} from './finish.js';
 import {Follower} from './follow.js';
@@ -46,9 +47,11 @@ const INTERFACE = `
       <arg type="b" direction="in" name="isAlwaysVisible"/>
       <arg type="b" direction="in" name="hasIcon"/>
     </method>
-    <method name="SetRecent"><arg type="a(tssb)" direction="in" name="entries"/></method>
+    <method name="SetRecent"><arg type="a(tssbb)" direction="in" name="entries"/></method>
     <method name="OpenBoard"><arg type="s" direction="in" name="title"/></method>
     <method name="CloseBoard"/>
+    <method name="ShowCommand"><arg type="s" direction="in" name="command"/></method>
+    <method name="HideCommand"/>
     <method name="Caption"><arg type="s" direction="in" name="text"/></method>
     <method name="Suggest"><arg type="as" direction="in" name="questions"/></method>
     <method name="KeysChanged"/>
@@ -104,7 +107,7 @@ const CLICK_CHECK_MS = 30;
 const NEW_WINDOW_MS = 500;
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the interface changes.
-const VERSION = 16;
+const VERSION = 17;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -165,6 +168,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._follower = new Follower(() => this._scroll.before);
         this._marks = new ScreenMarks(this._scale, this._pen, this._follower);
         this._subtitles = new Subtitles(this._scale, question => this._emit('SuggestionChosen', new GLib.Variant('(s)', [question])));
+        this._command = new CommandCard(this._scale);
         this._hold = new Hold(() => this._emit('KeysReleased', null));
         this._trail = new Trail(this._scale);
         this._scroll = new ScrollWatch(() => this._emit('Scrolled', null));
@@ -224,6 +228,8 @@ export default class LinuxBuddyExtension extends Extension {
         this._stopFollowing();
         this._follower = null;
         this._subtitles.destroy();
+        this._command.destroy();
+        this._command = null;
         this._hold.destroy();
         this._hold = null;
         this._trail.destroy();
@@ -267,6 +273,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._closeBoard();
         this._marks?.clear();
         this._subtitles?.clear();
+        this._command?.hide();
         this._hold?.stop();
         this._trail?.clear();
         this._scroll?.forget();
@@ -337,6 +344,9 @@ export default class LinuxBuddyExtension extends Extension {
                 this._typing.start();
             else if (phase !== 'waitingForKeys')
                 this._typing.stop();
+            // The last sentence could cover the line that they type in.
+            if (phase === 'waitingForKeys' && this._command.isVisible)
+                this._subtitles.clear();
             if (['listening', 'thinking', 'dictating', 'writing'].includes(phase)) {
                 this._isBoardInUse = false;
                 this._isBoardUnwanted = false;
@@ -370,7 +380,8 @@ export default class LinuxBuddyExtension extends Extension {
     // The last questions with their answers, newest first.
     SetRecentAsync([entries], invocation) {
         this._answer(invocation, () => {
-            this._recent = entries.map(([id, question, answer, hasPicture]) => ({id, question, answer, hasPicture}));
+            this._recent = entries.map(([id, question, answer, hasPicture, hasCommand]) =>
+                ({id, question, answer, hasPicture, hasCommand}));
             this._indicator?.showRecent(this._recent);
         });
     }
@@ -430,6 +441,18 @@ export default class LinuxBuddyExtension extends Extension {
                 this._board.draw(mark);
             }
         });
+    }
+
+    // Stays until the app hides it or the user closes it, also during the next question.
+    ShowCommandAsync([command], invocation) {
+        this._answer(invocation, () => {
+            this._command.show(command, this._isPointing ? this._target : null);
+            this._raise();
+        });
+    }
+
+    HideCommandAsync(_params, invocation) {
+        this._answer(invocation, () => this._command.hide());
     }
 
     CaptionAsync([text], invocation) {

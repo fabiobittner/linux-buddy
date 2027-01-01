@@ -64,6 +64,7 @@ def likeness(expected, heard):
 
 def spoken(answer):
     """The answer without its tags."""
+    answer = re.sub(r"\[COMMAND\].*?\[/COMMAND\]", " ", answer, flags=re.S)
     return " ".join(re.sub(r"\[[A-Z]+(:[^\]]*)?\]", " ", answer).split())
 
 
@@ -575,24 +576,40 @@ class Test:
             self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
 
     def test_command(self):
-        """A command that runs for a while and then only shows a short line, as in a terminal."""
+        """A long command that stays visible until it is typed, and then runs for a while, as in a terminal."""
         window = subprocess.Popen(["zenity", "--text-info", "--title=Terminal", "--width=1200", "--height=900"],
                                   stdin=subprocess.PIPE, text=True, env=self.desktop.environment)
 
         def show(text):
             window.stdin.write(text)
             window.stdin.flush()
+
+        def press_a_key():
+            # Enter would close this window.
+            self.desktop.evaluate("test.keys([0x61], true); test.keys([0x61], false); 1")
         show("[ada@computer:~]$ update\n")
         self.desktop.evaluate("test.hidePicture(); 1")
         time.sleep(2.5)
         try:
             self.command("ask", "Guide me through it. How do I run the update?")
             wait_until(lambda: self.phase() == "waitingForKeys", 40, "Waiting for the command")
-            self.next_answer(5)
-            # Enter would close this window.
-            self.desktop.evaluate("test.keys([0x61], true); test.keys([0x61], false); 1")
+            answer = self.next_answer(5)["answer"]
+            written = re.search(r"\[COMMAND\](.*)\[/COMMAND\]", answer)
+            card = self.desktop.state()["command"]
+            self.check("Shows the whole command", bool(written and card) and card["text"] == written[1].strip()
+                       and not card["isCut"], card["text"] if card else "no card")
+            self.desktop.picture("command")
+            self.desktop.evaluate(f"test.click({card['copy']['x']}, {card['copy']['y']}); 1")
+            time.sleep(0.5)
+            self.check("Copies the command", self.copied() == card["text"])
+            time.sleep(3)
+            self.check("Copying is not typing", self.phase() == "waitingForKeys", self.phase())
+            press_a_key()
+            wait_until(lambda: self.phase() == "thinking", 10, "Noticing the typing")
+            self.check("The command stays while Claude looks", self.desktop.state()["command"] is not None)
             wait_until(lambda: self.phase() == "waitingForEnd", 40, "Waiting for the end")
             self.next_answer(5)
+            self.check("The command goes away once it runs", self.desktop.state()["command"] is None)
             time.sleep(4)
             self.check("Waits while the command is running", self.phase() == "waitingForEnd", self.phase())
             show("[ada@computer:~]$\n")
@@ -600,9 +617,30 @@ class Test:
             wait_until(lambda: self.phase() == "thinking", 10, "Noticing the end")
             self.check("Notices that the command has finished", True, f"after {time.monotonic() - start:.1f} s")
             self.next_answer()
+            self.show_command_again(card["text"])
         finally:
             window.terminate()
             self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
+
+    def copied(self):
+        self.desktop.evaluate("test.readClipboard(); 1")
+        time.sleep(0.5)
+        return self.desktop.evaluate("test.copied")
+
+    def show_command_again(self, command):
+        self.calm_down()
+        self.open_menu()
+        # The newest answer has no command, so the one with the command is further down.
+        self.desktop.evaluate("test.openRecent(item => item.menu._getMenuItems().length > 1); 1")
+        time.sleep(1)
+        self.desktop.picture("menu-command")
+        self.desktop.evaluate("test.chooseInMenu('Show the command again'); 1")
+        time.sleep(1)
+        card = self.desktop.state()["command"]
+        self.check("The menu shows the command again", card and card["text"] == command)
+        self.desktop.evaluate(f"test.click({card['close']['x']}, {card['close']['y']}); 1")
+        time.sleep(0.5)
+        self.check("The card can be closed", self.desktop.state()["command"] is None)
 
     def test_stop(self):
         self.command("ask", "Tell me in detail what every setting on this page does.")

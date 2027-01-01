@@ -9,8 +9,12 @@ import re
 import sys
 import time
 
+# As long as a real one, and with brackets, which also mark the tags.
+COMMAND = ("nix flake update nixpkgs --flake ~/nixos && [[ -f ~/nixos/flake.lock ]] && "
+           "sudo nixos-rebuild switch --flake ~/nixos#$(hostname) 2>&1 | grep -v '^warning: [Gg]it tree' | tee ~/update.log")
 ANSWERS = [
-    ("run the update", "[LANG:en]Type the command into the terminal and press Enter. [TYPE]"),
+    ("run the update", f"[LANG:en][COMMAND]{COMMAND}[/COMMAND]Type the command that you see on the card, and press "
+                       "Enter. It brings your system up to date. [TYPE]"),
     ("time has passed", "[LANG:en]The page is there now."),
     ("open the slow page", "[LANG:en][POINT:960,600:Link:screen1]Click on the link in the middle of the page. [NEXT]"),
     ("clicked", "[LANG:en][POINT:830,462:Headphones:screen1]Well done. Now click on Headphones."),

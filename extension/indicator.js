@@ -96,7 +96,7 @@ export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends
         this._recent.removeAll();
         if (entries.length > 0)
             this._recent.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Last questions'));
-        for (const {id, question, answer, hasPicture} of entries) {
+        for (const {id, question, answer, hasPicture, hasCommand} of entries) {
             const item = new PopupMenu.PopupSubMenuMenuItem(question);
             item.label.style = `max-width: ${RECENT_WIDTH};`;
             item.label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
@@ -104,10 +104,14 @@ export const Indicator = GObject.registerClass(class LinuxBuddyIndicator extends
             // As readable as the rest, although it can't be clicked.
             text.remove_style_pseudo_class('insensitive');
             text.label.style = `width: ${RECENT_WIDTH};`;
-            text.label.clutter_text.set({line_wrap: true, ellipsize: Pango.EllipsizeMode.NONE});
+            text.label.clutter_text.set({
+                line_wrap: true, line_wrap_mode: Pango.WrapMode.WORD_CHAR, ellipsize: Pango.EllipsizeMode.NONE,
+            });
             item.menu.addMenuItem(text);
             if (hasPicture)
                 item.menu.addAction('Show the picture again', () => this._onChoice('picture', id));
+            if (hasCommand)
+                item.menu.addAction('Show the command again', () => this._onChoice('command', id));
             this._recent.addMenuItem(item);
         }
     }

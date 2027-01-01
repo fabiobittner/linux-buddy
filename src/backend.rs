@@ -60,6 +60,7 @@ pub enum Request {
     StartAtLogin(bool),
     ShowUsage,
     ShowPicture(u64),
+    ShowCommand(u64),
     ClearHistory,
     RunChecks,
     OpenSoundSettings,
@@ -381,6 +382,7 @@ impl Backend {
                 Ok(())
             }
             Request::ShowPicture(id) => self.show_picture(id).await,
+            Request::ShowCommand(id) => self.show_command(id).await,
             Request::ClearHistory => {
                 self.history.clear()?;
                 self.session
@@ -468,10 +470,16 @@ impl Backend {
             match cue {
                 Cue::Board(title) => self.gnome.open_board(&title).await?,
                 Cue::Draw(drawing) => self.gnome.draw(&drawing).await?,
-                Cue::Point(_) => (),
+                Cue::Point(_) | Cue::Command(_) => (),
             }
         }
         Ok(())
+    }
+
+    async fn show_command(&self, id: u64) -> Result<()> {
+        let entry = self.history.find(id).context("this answer was deleted")?;
+        let command = entry.command().context("this answer has no command")?;
+        self.gnome.show_command(&command).await
     }
 
     async fn run_checks(&self) {

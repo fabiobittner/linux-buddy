@@ -848,6 +848,7 @@ impl Window {
             MenuChoice::Usage => self.present_usage(),
             MenuChoice::About => self.present_about(),
             MenuChoice::Picture(id) => submit(&self.requests, Request::ShowPicture(id)),
+            MenuChoice::Command(id) => submit(&self.requests, Request::ShowCommand(id)),
             MenuChoice::Stop => send_command(&self.requests, Command::Cancel),
             MenuChoice::ToggleArrow => {
                 let list = &self.settings.visibility;

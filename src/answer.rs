@@ -64,6 +64,14 @@ line, curve, area: the x,y of each point, straight, rounded, or closed to an out
 flow: like curve, with dashes that keep moving, for water, air, electricity or data
 text: x,y of the middle of the label
 
+When they have to type a command, or other text that must be exactly right, put all of it between \
+[COMMAND] and [/COMMAND], directly before the sentence that asks them to type it. It is shown on a \
+card until they have typed it, and they can copy it from there. Write it exactly as it has to be \
+typed, on one line, without the prompt of the terminal. Never read it out. Say in a few words what it \
+does, and that they see it on the card. Put one command on the card at a time. The card is part of \
+the screenshots, so a command on it has not been typed yet. If they made a mistake in it, show the \
+whole command again. Never put a password or a key on it.
+
 Draw on a screen when it helps to see which parts of it you mean: circle or box them, or connect \
 them with an arrow. One to four marks are enough.
 

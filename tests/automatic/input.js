@@ -55,9 +55,9 @@ globalThis.test = {
         return this.buddy()._recent;
     },
 
-    /** Shows the answer of the newest question in the open menu. */
-    openRecent() {
-        this.buddy()._indicator._recent._getMenuItems().find(item => item.menu)?.menu.open(false);
+    /** Shows the answer of the newest question that fits, in the open menu. */
+    openRecent(fits = () => true) {
+        this.buddy()._indicator._recent._getMenuItems().find(item => item.menu && fits(item))?.menu.open(false);
     },
 
     /** Scrolls down, or up with a negative number of steps. */
@@ -132,6 +132,26 @@ globalThis.test = {
             .map(b => `${a.text} and ${b.text}`));
     },
 
+    readClipboard() {
+        this.copied = null;
+        St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_clipboard, text) => {
+            this.copied = text;
+        });
+    },
+
+    /** The card with the command to type, and where its buttons are. */
+    card() {
+        const card = this.buddy()._command?._actor;
+        if (!card)
+            return null;
+        const [label, ...buttons] = card.get_children();
+        const middles = buttons.map(button => {
+            const [x, y] = button.get_transformed_position();
+            return {x: x + button.width / 2, y: y + button.height / 2};
+        });
+        return {text: label.text, isCut: label.clutter_text.get_layout().is_ellipsized(), copy: middles[0], close: middles[1]};
+    },
+
     /** Everything that the checks need to know. */
     state() {
         const buddy = this.buddy();
@@ -151,6 +171,7 @@ globalThis.test = {
             label: buddy._bubble.visible ? buddy._bubble.text : null,
             caption: buddy._subtitles?._caption?.text ?? null,
             suggestions,
+            command: this.card(),
             hasBoard: buddy._board !== null,
             drawings: buddy._board?._sheet.get_n_children() ?? 0,
             hasTrail: buddy._trail?.isVisible ?? false,

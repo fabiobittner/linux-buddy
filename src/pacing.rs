@@ -48,7 +48,7 @@ pub fn place(text: &str, cues: Vec<Cue>) -> Vec<(usize, Cue)> {
         .iter()
         .map(|cue| match cue {
             Cue::Draw(drawing) => find_label(&text, &drawing.label),
-            Cue::Point(_) | Cue::Board(_) => None,
+            Cue::Point(_) | Cue::Board(_) | Cue::Command(_) => None,
         })
         .collect();
     let (mut number, mut previous) = (0, 0);
@@ -87,7 +87,7 @@ pub fn split_late(
             let text: Vec<char> = text.to_lowercase().chars().collect();
             find_label(&text, &drawing.label).is_some()
         }
-        Cue::Point(_) | Cue::Board(_) => false,
+        Cue::Point(_) | Cue::Board(_) | Cue::Command(_) => false,
     };
     let is_on_time: Vec<_> = cues.iter().map(|cue| has(text, cue)).collect();
     let find_home = |cue: &Cue| (since..said.len()).find(|index| has(&said[*index], cue));
@@ -102,7 +102,7 @@ pub fn split_late(
     for (index, cue) in cues.into_iter().enumerate() {
         let next = homes[index..].iter().flatten().next();
         let home = match &cue {
-            Cue::Point(_) => None,
+            Cue::Point(_) | Cue::Command(_) => None,
             Cue::Board(_) => next,
             Cue::Draw(_) if are_all_late => next.or(homes[..index].iter().flatten().last()),
             Cue::Draw(_) => homes[index].as_ref(),

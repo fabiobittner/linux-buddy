@@ -8,6 +8,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {besideLine, freePlace, lengths, pointAt} from './labels.js';
 import {mayMove} from './motion.js';
+import {makeMovable} from './movable.js';
 
 // All of them have a contrast of at least 4.5 to 1 on white.
 const COLORS = {
@@ -517,35 +518,7 @@ export class PictureBoard {
         this._actor.add_child(bar);
         // Not inside the bar, which would take the click to be moved.
         this._actor.add_child(close);
-        this._makeMovable(bar);
-    }
-
-    _makeMovable(bar) {
-        let start = null;
-        const stop = () => {
-            start?.grab.dismiss();
-            start = null;
-            return Clutter.EVENT_STOP;
-        };
-        bar.connect('button-press-event', (_bar, event) => {
-            stop();
-            const [x, y] = event.get_coords();
-            start = {dx: this._actor.x - x, dy: this._actor.y - y, grab: global.stage.grab(bar)};
-            return Clutter.EVENT_STOP;
-        });
-        bar.connect('motion-event', (_bar, event) => {
-            if (!start)
-                return Clutter.EVENT_PROPAGATE;
-            const [x, y] = event.get_coords();
-            // The bar stays reachable at every edge.
-            const limit = HEADER_HEIGHT * this._scale;
-            this._actor.set_position(
-                Math.round(Math.max(limit - this._width, Math.min(x + start.dx, global.stage.width - limit))),
-                Math.round(Math.max(Main.layoutManager.panelBox.height, Math.min(y + start.dy, global.stage.height - limit))));
-            return Clutter.EVENT_STOP;
-        });
-        bar.connect('button-release-event', stop);
-        bar.connect('destroy', stop);
+        makeMovable(bar, this._actor, height);
     }
 
     draw(mark) {
