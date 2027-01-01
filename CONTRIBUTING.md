@@ -60,6 +60,17 @@ them with `--no-verify`. GitHub repeats the checks for each pull request.
   "Copy the values" and put them into `extension/look.js` and
   `extension/chase.js`. The voice behind the sound wave is made up there.
 
+## Maintenance
+
+```sh
+just audit  # look for known vulnerabilities, without changing anything
+just update # update the Rust packages, and the tools and libraries from Nix
+```
+
+Commit `Cargo.lock` and `flake.lock` separately, unless one needs the other.
+Their commit bodies list the updates in tables, as [AGENTS.md](AGENTS.md)
+describes.
+
 ## Releases
 
 Versions follow [semantic versioning](https://semver.org), without a `v` in
