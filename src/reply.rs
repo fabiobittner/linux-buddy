@@ -13,9 +13,26 @@ pub const MAX_LABEL_CHARS: usize = 60;
 /// A bracket that stays open longer than this is ordinary text.
 const MAX_TAG_CHARS: usize = 1500;
 const MAX_STYLE_CHARS: usize = 300;
-const TAG_NAMES: [&str; 13] = [
-    "STYLE:", "POINT:", "LANG:", "DRAW:", "BOARD:", "SUGGEST:", "PLAN:", "NEXT]", "SCROLL]",
-    "TYPE]", "PRESS]", "WAIT]", "RUNNING]",
+/// A command stands between two tags, because it may contain brackets itself.
+const COMMAND: &str = "[COMMAND]";
+const COMMAND_END: &str = "[/COMMAND]";
+const MAX_COMMAND_CHARS: usize = 1000;
+const TAG_NAMES: [&str; 15] = [
+    "STYLE:",
+    "POINT:",
+    "LANG:",
+    "DRAW:",
+    "BOARD:",
+    "SUGGEST:",
+    "PLAN:",
+    "NEXT]",
+    "SCROLL]",
+    "TYPE]",
+    "PRESS]",
+    "WAIT]",
+    "RUNNING]",
+    "COMMAND]",
+    "/COMMAND]",
 ];
 
 /// A spot on one of the screenshots, in pixels of that screenshot.
@@ -37,6 +54,8 @@ pub enum ReplyPart {
     /// Opens the picture board with this title.
     Board(String),
     Draw(DrawTag),
+    /// A command for the user to type, exactly as it has to be.
+    Command(String),
     /// A question that the user may want to ask next.
     Suggestion(String),
     /// How the user wants all answers from now on. Empty for no wishes.
@@ -101,7 +120,9 @@ impl ReplyParser {
             }
             return None;
         };
-        let Some(length) = self.pending[start..].find(']') else {
+        let rest = &self.pending[start..];
+        let end = if rest.starts_with(COMMAND) { COMMAND_END } else { "]" };
+        let Some(length) = rest.find(end).map(|index| index + end.len()) else {
             if at_end {
                 // A tag that was cut off is never read out.
                 let rest: String = self.pending.drain(..).take(start).collect();
@@ -110,7 +131,7 @@ impl ReplyParser {
             return None;
         };
         let before: String = self.pending.drain(..start).collect();
-        let tag: String = self.pending.drain(..=length).collect();
+        let tag: String = self.pending.drain(..length).collect();
         let mut parts = sentence_part(&before);
         parts.extend(parse_tag(&tag));
         Some(parts)
@@ -166,6 +187,9 @@ fn sentence_part(text: &str) -> Vec<ReplyPart> {
 }
 
 fn parse_tag(tag: &str) -> Option<ReplyPart> {
+    if let Some(command) = tag.strip_prefix(COMMAND) {
+        return clean_command(command.strip_suffix(COMMAND_END)?).map(ReplyPart::Command);
+    }
     let body = tag.strip_prefix('[')?.strip_suffix(']')?;
     if let Some(code) = body.strip_prefix("LANG:") {
         let code = code.trim().to_ascii_lowercase();
@@ -222,6 +246,29 @@ fn parse_point(body: &str) -> Option<PointTag> {
         label: clean_label(label),
         screen,
     })
+}
+
+/// Nothing is ever cut off, because a part of a command can do something else than the whole.
+fn clean_command(command: &str) -> Option<String> {
+    let command: String = command
+        .replace("\\\n", " ")
+        .chars()
+        .map(|c| if c == '\t' { ' ' } else { c })
+        .filter(|&c| c == '\n' || !(c.is_control() || is_invisible(c)))
+        .collect();
+    let command = command.trim();
+    let length = command.chars().count();
+    if length > MAX_COMMAND_CHARS {
+        tracing::info!("ignored a command that is too long to show");
+    }
+    (1..=MAX_COMMAND_CHARS).contains(&length).then(|| command.to_owned())
+}
+
+/// Characters that could make a command look different from what it does.
+fn is_invisible(c: char) -> bool {
+    matches!(c,
+        '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
 }
 
 pub(crate) fn clean_label(label: &str) -> String {
@@ -375,6 +422,41 @@ mod tests {
     fn reads_the_style(#[case] text: &str, #[case] style: &str) {
         let expected = vec![sentence("Sure."), ReplyPart::Style(style.into())];
         assert_eq!(parse_in_chunks(text, 3), expected);
+    }
+
+    #[rstest]
+    #[case(1)]
+    #[case(7)]
+    #[case(1000)]
+    fn keeps_a_command_exactly_and_never_reads_it_out(#[case] size: usize) {
+        let command = r#"[[ -f "$HOME/a.txt" ]] && grep -E '^[a-z]+. `x`' *.md | sed 's#a#b#'"#;
+        assert_eq!(
+            parse_in_chunks(
+                &format!("[COMMAND]{command}[/COMMAND]Type the command that you see. [TYPE]"),
+                size
+            ),
+            vec![
+                ReplyPart::Command(command.into()),
+                sentence("Type the command that you see."),
+                ReplyPart::Type,
+            ]
+        );
+    }
+
+    #[rstest]
+    #[case::spaces_around("\n ls -l \n", Some("ls -l"))]
+    #[case::wrapped("nix flake \\\n  update", Some("nix flake    update"))]
+    #[case::hidden_characters("ls \u{202e}-l\u{200b}\u{1b}", Some("ls -l"))]
+    #[case::empty("  ", None)]
+    fn cleans_a_command(#[case] text: &str, #[case] command: Option<&str>) {
+        assert_eq!(clean_command(text).as_deref(), command);
+    }
+
+    #[test]
+    fn never_shows_a_part_of_a_command() {
+        assert_eq!(clean_command(&"x".repeat(MAX_COMMAND_CHARS + 1)), None);
+        let cut_off = parse_in_chunks("Type this now. [COMMAND]rm -r /home/me/old", 5);
+        assert_eq!(cut_off, vec![sentence("Type this now.")]);
     }
 
     #[test]

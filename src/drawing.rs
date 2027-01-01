@@ -19,6 +19,8 @@ pub enum Cue {
     /// Opens an empty picture board with this title.
     Board(String),
     Draw(Drawing),
+    /// Shows a command until the user has typed it.
+    Command(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

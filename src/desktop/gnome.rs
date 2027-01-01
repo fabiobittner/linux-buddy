@@ -33,7 +33,7 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 16;
+const OVERLAY_VERSION: u32 = 17;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
@@ -59,9 +59,11 @@ trait Overlay {
     fn get_trail(&self) -> zbus::Result<Vec<(u32, f64, f64)>>;
     fn set_phase(&self, phase: &str) -> zbus::Result<()>;
     fn set_look(&self, size: f64, is_always_visible: bool, has_icon: bool) -> zbus::Result<()>;
-    fn set_recent(&self, entries: &[(u64, String, String, bool)]) -> zbus::Result<()>;
+    fn set_recent(&self, entries: &[(u64, String, String, bool, bool)]) -> zbus::Result<()>;
     fn open_board(&self, title: &str) -> zbus::Result<()>;
     fn close_board(&self) -> zbus::Result<()>;
+    fn show_command(&self, command: &str) -> zbus::Result<()>;
+    fn hide_command(&self) -> zbus::Result<()>;
     fn caption(&self, text: &str) -> zbus::Result<()>;
     fn suggest(&self, questions: &[String]) -> zbus::Result<()>;
     fn keys_changed(&self) -> zbus::Result<()>;
@@ -151,6 +153,8 @@ pub enum MenuChoice {
     About,
     /// Show the picture of this answer again.
     Picture(u64),
+    /// Show the command of this answer again.
+    Command(u64),
     Stop,
     ToggleArrow,
     Quit,
@@ -164,6 +168,7 @@ impl MenuChoice {
             "usage" => Some(Self::Usage),
             "about" => Some(Self::About),
             "picture" => Some(Self::Picture(entry)),
+            "command" => Some(Self::Command(entry)),
             "stop" => Some(Self::Stop),
             "arrow" => Some(Self::ToggleArrow),
             "quit" => Some(Self::Quit),
@@ -282,7 +287,9 @@ impl Gnome {
         let entries: Vec<_> = entries
             .iter()
             .map(|entry| {
-                (entry.id, entry.question.clone(), entry.text(), !entry.picture().is_empty())
+                let has_picture = !entry.picture().is_empty();
+                let has_command = entry.command().is_some();
+                (entry.id, entry.question.clone(), entry.text(), has_picture, has_command)
             })
             .collect();
         self.overlay.set_recent(&entries).await.context("could not show the last questions")
@@ -508,6 +515,14 @@ impl Desktop for Gnome {
             .await?)
     }
 
+    async fn show_command(&self, command: &str) -> Result<()> {
+        Ok(self.overlay.show_command(command).await?)
+    }
+
+    async fn hide_command(&self) -> Result<()> {
+        Ok(self.overlay.hide_command().await?)
+    }
+
     async fn caption(&self, text: &str) -> Result<()> {
         Ok(self.overlay.caption(text).await?)
     }
@@ -606,7 +621,7 @@ mod tests {
             let choices = menu.split(call).skip(1).filter_map(|rest| rest.split('\'').next());
             known.extend(choices.map(|name| MenuChoice::from_name(name, 1).is_some()));
         }
-        assert_eq!(known, [true; 7]);
+        assert_eq!(known, [true; 8]);
         assert_eq!(MenuChoice::from_name("explode", 1), None);
     }
 }

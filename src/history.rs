@@ -40,13 +40,32 @@ impl Entry {
         parts
     }
 
-    /// What was read out.
+    /// What was read out, with each command on a line of its own.
     pub fn text(&self) -> String {
-        let sentences = self.parts().into_iter().filter_map(|part| match part {
-            ReplyPart::Sentence(text) => Some(text),
+        let mut text = String::new();
+        for part in self.parts() {
+            let (part, is_command) = match part {
+                ReplyPart::Sentence(sentence) => (sentence, false),
+                ReplyPart::Command(command) => (command, true),
+                _ => continue,
+            };
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push(if is_command { '\n' } else { ' ' });
+            }
+            text.push_str(&part);
+            if is_command {
+                text.push('\n');
+            }
+        }
+        text.trim_end().to_owned()
+    }
+
+    /// The last command that this answer showed.
+    pub fn command(&self) -> Option<String> {
+        self.parts().into_iter().rev().find_map(|part| match part {
+            ReplyPart::Command(command) => Some(command),
             _ => None,
-        });
-        sentences.collect::<Vec<_>>().join(" ")
+        })
     }
 
     /// The picture board of this answer. Marks on the screen are left out, because the screen has
@@ -189,6 +208,20 @@ mod tests {
         let entry = history.find(1).unwrap();
         assert_eq!(entry.text(), "This is a pump. It pumps water.");
         assert_eq!(entry.picture().len(), 2);
+    }
+
+    #[test]
+    fn keeps_commands_in_full() {
+        let answer = "[COMMAND]cd /etc/nixos[/COMMAND]First go to the folder. \
+                      [COMMAND]nix flake update[/COMMAND]Then update the pin. [TYPE]";
+        let exchange = Exchange { question: "a".into(), answer: answer.into() };
+        let folder = tempfile::tempdir().unwrap();
+        let mut history = History::load(folder.path().join("history.json"));
+        history.add(exchange, String::new()).unwrap();
+        let entry = history.find(1).unwrap();
+        let text = "cd /etc/nixos\nFirst go to the folder.\nnix flake update\nThen update the pin.";
+        assert_eq!(entry.text(), text);
+        assert_eq!(entry.command().as_deref(), Some("nix flake update"));
     }
 
     #[test]

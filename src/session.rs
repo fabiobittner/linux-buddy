@@ -483,10 +483,11 @@ impl Session {
     async fn dismiss(&mut self) {
         self.steps = 0;
         self.cancel().await;
-        if let Some(parts) = &self.parts
-            && let Err(error) = parts.desktop.close_board().await
-        {
-            tracing::warn!("could not close the picture board: {error:#}");
+        if let Some(parts) = &self.parts {
+            hide_command(parts).await;
+            if let Err(error) = parts.desktop.close_board().await {
+                tracing::warn!("could not close the picture board: {error:#}");
+            }
         }
     }
 
@@ -558,6 +559,12 @@ async fn announce(parts: &Parts, events: &mpsc::Sender<Event>, phase: Phase) {
     }
 }
 
+async fn hide_command(parts: &Parts) {
+    if let Err(error) = parts.desktop.hide_command().await {
+        tracing::warn!("could not hide the command: {error:#}");
+    }
+}
+
 /// One question and its answer.
 struct Turn {
     parts: Arc<Parts>,
@@ -573,6 +580,7 @@ struct Reply {
     text: String,
     has_next: bool,
     has_pointed: bool,
+    has_command: bool,
     /// What the user has to do instead of a click.
     action: Option<Action>,
     suggestions: Vec<String>,
@@ -581,6 +589,12 @@ struct Reply {
 impl Reply {
     fn next(&self) -> Option<Action> {
         self.action.or((self.has_next && self.has_pointed).then_some(Action::Click))
+    }
+
+    /// Whether a guide has gone on, so that the command of an earlier step is done. Who still has to
+    /// type is not finished with it, even if Claude does not repeat the command.
+    fn is_past_command(&self) -> bool {
+        !self.has_command && self.action != Some(Action::Type)
     }
 }
 
@@ -699,6 +713,9 @@ impl Turn {
             tokio::try_join!(
                 async {
                     let whole = self.understand(text_out, &screens, sentence_in, &watch).await?;
+                    if !is_new && whole.is_past_command() {
+                        hide_command(&self.parts).await;
+                    }
                     reply.set(whole).ok().context("the answer came twice")?;
                     is_known.notify_one();
                     Ok(())
@@ -829,6 +846,10 @@ impl Turn {
                     ReplyPart::Board(title) => Some(Cue::Board(title)),
                     ReplyPart::Draw(tag) => tag.place(screens).map(Cue::Draw),
                     ReplyPart::Point(tag) => locate(&tag, screens).map(Cue::Point),
+                    ReplyPart::Command(command) => {
+                        reply.has_command = true;
+                        Some(Cue::Command(command))
+                    }
                 };
                 reply.has_pointed |= matches!(cue, Some(Cue::Point(_)));
                 match cue {
@@ -973,6 +994,7 @@ impl Turn {
                 }
                 Showing::Cue(Cue::Board(title)) => desktop.open_board(title).await,
                 Showing::Cue(Cue::Draw(drawing)) => desktop.draw(drawing).await,
+                Showing::Cue(Cue::Command(command)) => desktop.show_command(command).await,
             };
             if let Err(error) = result {
                 tracing::warn!("could not show {what:?}: {error:#}");
@@ -1137,6 +1159,14 @@ mod tests {
         async fn settle(&self) {}
         async fn insert(&self, text: &str) -> Result<()> {
             self.0.note(format!("insert {text}"));
+            Ok(())
+        }
+        async fn show_command(&self, command: &str) -> Result<()> {
+            self.0.note(format!("command {command}"));
+            Ok(())
+        }
+        async fn hide_command(&self) -> Result<()> {
+            self.0.note("hide command");
             Ok(())
         }
         async fn close_board(&self) -> Result<()> {
@@ -1495,6 +1525,39 @@ mod tests {
         assert!(log.contains(&entry.to_owned()) && !log.contains(&"clicked".to_owned()));
     }
 
+    #[rstest]
+    #[case::still_typing("The end is missing, so please go on. [TYPE]", false)]
+    #[case::next_step("Now press the Enter key. [PRESS]", true)]
+    #[case::done("That is it, the update has worked.", true)]
+    #[tokio::test(start_paused = true)]
+    async fn a_command_stays_until_it_is_typed(
+        #[case] then: &'static str,
+        #[case] is_hidden: bool,
+    ) {
+        let first = "[COMMAND]nix flake update[/COMMAND]Type the command that you see. [TYPE]";
+        let mut rig =
+            Rig::start(World { reply: Mutex::new(vec![first]), ..World::default() }).await;
+        rig.send(Command::Ask("Guide me".into())).await;
+        rig.until(Phase::WaitingForKeys).await;
+        let log = rig.world.log();
+        assert!(log.contains(&"command nix flake update".to_owned()), "{log:?}");
+        assert!(!log.iter().any(|entry| entry.starts_with("voice") && entry.contains("flake")));
+        assert!(!log.contains(&"hide command".to_owned()));
+
+        *rig.world.reply.lock().unwrap() = vec![then];
+        rig.until(Phase::Speaking).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(rig.world.log().contains(&"hide command".to_owned()), is_hidden);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_question_about_a_command_leaves_it_there() {
+        let mut rig = Rig::start(german_answer()).await;
+        rig.send(Command::Ask("What does the last part do?".into())).await;
+        rig.until_idle().await;
+        assert!(!rig.world.log().contains(&"hide command".to_owned()));
+    }
+
     #[tokio::test(start_paused = true)]
     async fn looks_again_by_itself_while_a_page_is_loading() {
         let reply = Mutex::new(vec!["The page is still loading. [WAIT]"]);
@@ -1692,7 +1755,7 @@ mod tests {
         rig.send(Command::Cancel).await;
         rig.until_idle().await;
         let log = rig.world.log();
-        assert_eq!(&log[log.len() - 3..], ["microphone off", "idle", "close board"]);
+        assert_eq!(&log[log.len() - 3..], ["idle", "hide command", "close board"]);
     }
 
     #[tokio::test(start_paused = true)]
