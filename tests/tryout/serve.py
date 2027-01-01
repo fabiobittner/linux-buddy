@@ -11,7 +11,12 @@ HERE = Path(__file__).resolve().parent
 ASK_FOR_ACCENT = [
     *("gdbus", "call", "--session", "--dest", "org.freedesktop.portal.Desktop"),
     *("--object-path", "/org/freedesktop/portal/desktop"),
-    *("--method", "org.freedesktop.portal.Settings.ReadOne", "org.freedesktop.appearance", "accent-color"),
+    *(
+        "--method",
+        "org.freedesktop.portal.Settings.ReadOne",
+        "org.freedesktop.appearance",
+        "accent-color",
+    ),
 ]
 FOLDERS = {"extension": HERE.parents[1] / "extension", "tryout": HERE}
 
@@ -19,7 +24,9 @@ FOLDERS = {"extension": HERE.parents[1] / "extension", "tryout": HERE}
 def accent():
     """The accent color of the desktop, like `#3584e4`. Empty if there is none."""
     try:
-        answer = subprocess.run(ASK_FOR_ACCENT, capture_output=True, text=True, timeout=2).stdout
+        answer = subprocess.run(
+            ASK_FOR_ACCENT, capture_output=True, text=True, timeout=2
+        ).stdout
     except (OSError, subprocess.TimeoutExpired):
         return ""
     shares = [float(share) for share in re.findall(r"[-+.\de]+", answer)]
@@ -43,7 +50,9 @@ class Handler(SimpleHTTPRequestHandler):
     def translate_path(self, path):
         """Serves only the page and the extension."""
         _, folder, name = (path.split("?")[0] + "//").split("/")[:3]
-        return str(FOLDERS.get(folder, HERE / "missing") / (Path(name).name or "index.html"))
+        return str(
+            FOLDERS.get(folder, HERE / "missing") / (Path(name).name or "index.html")
+        )
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")

@@ -44,9 +44,23 @@ wireplumber.profiles = {
 }
 """
 KEPT_VARIABLES = (
-    "LANG", "LANGUAGE", "LC_ALL", "LC_MESSAGES", "LOCALE_ARCHIVE", "TZDIR", "TZ", "USER", "LOGNAME",
-    "SSL_CERT_FILE", "NIX_SSL_CERT_FILE", "FONTCONFIG_FILE", "LIBGL_DRIVERS_PATH",
-    "LIBGL_ALWAYS_SOFTWARE", "__EGL_VENDOR_LIBRARY_DIRS", "GBM_BACKENDS_PATH", "GSK_RENDERER",
+    "LANG",
+    "LANGUAGE",
+    "LC_ALL",
+    "LC_MESSAGES",
+    "LOCALE_ARCHIVE",
+    "TZDIR",
+    "TZ",
+    "USER",
+    "LOGNAME",
+    "SSL_CERT_FILE",
+    "NIX_SSL_CERT_FILE",
+    "FONTCONFIG_FILE",
+    "LIBGL_DRIVERS_PATH",
+    "LIBGL_ALWAYS_SOFTWARE",
+    "__EGL_VENDOR_LIBRARY_DIRS",
+    "GBM_BACKENDS_PATH",
+    "GSK_RENDERER",
 )
 PR_SET_CHILD_SUBREAPER = 36
 
@@ -91,13 +105,23 @@ class Desktop:
 
     def _start(self):
         runtime = self.folder / "run"
-        for path in (runtime, self.data, self.config.parent, self.home / ".config/glib-2.0/settings",
-                     self.home / ".config/wireplumber/wireplumber.conf.d", self.output):
+        for path in (
+            runtime,
+            self.data,
+            self.config.parent,
+            self.home / ".config/glib-2.0/settings",
+            self.home / ".config/wireplumber/wireplumber.conf.d",
+            self.output,
+        ):
             path.mkdir(parents=True, exist_ok=True)
         runtime.chmod(0o700)
         (self.home / ".config/glib-2.0/settings/keyfile").write_text(SHORTCUTS)
-        (self.home / ".config/wireplumber/wireplumber.conf.d/no-hardware.conf").write_text(NO_HARDWARE)
-        self.environment = {name: os.environ[name] for name in KEPT_VARIABLES if name in os.environ}
+        (
+            self.home / ".config/wireplumber/wireplumber.conf.d/no-hardware.conf"
+        ).write_text(NO_HARDWARE)
+        self.environment = {
+            name: os.environ[name] for name in KEPT_VARIABLES if name in os.environ
+        }
         self.environment |= {
             "HOME": str(self.home),
             "PATH": os.environ["PATH"],
@@ -122,29 +146,60 @@ class Desktop:
         self.start("pipewire", ["pipewire"])
         time.sleep(0.5)
         self.start("wireplumber", ["wireplumber"])
-        self.start("gnome-shell", ["gnome-shell", "--headless", "--wayland", "--unsafe-mode",
-                                   "--virtual-monitor", SCREEN])
+        self.start(
+            "gnome-shell",
+            [
+                "gnome-shell",
+                "--headless",
+                "--wayland",
+                "--unsafe-mode",
+                "--virtual-monitor",
+                SCREEN,
+            ],
+        )
         self.environment["WAYLAND_DISPLAY"] = "wayland-0"
         self.bus = open_dbus_connection(self.environment["DBUS_SESSION_BUS_ADDRESS"])
         wait_until(self._is_ready, 40, "The start of the invisible desktop")
         self.evaluate((HERE / "input.js").read_text())
-        for name, kind in (("fake-mic", "Audio/Source/Virtual"), ("fake-speaker", "Audio/Sink")):
-            self.run(["pw-cli", "create-node", "adapter",
-                      f"{{ factory.name=support.null-audio-sink node.name={name} media.class={kind} "
-                      "object.linger=true audio.position=[MONO] }"])
+        for name, kind in (
+            ("fake-mic", "Audio/Source/Virtual"),
+            ("fake-speaker", "Audio/Sink"),
+        ):
+            self.run(
+                [
+                    "pw-cli",
+                    "create-node",
+                    "adapter",
+                    f"{{ factory.name=support.null-audio-sink node.name={name} media.class={kind} "
+                    "object.linger=true audio.position=[MONO] }",
+                ]
+            )
         self.start("portal-gnome", [self.tools["portal_gnome"]])
         time.sleep(1)
         self.start("portal", [self.tools["portal"]])
-        self.call("org.freedesktop.impl.portal.PermissionStore",
-                  "/org/freedesktop/impl/portal/PermissionStore",
-                  "org.freedesktop.impl.portal.PermissionStore", "SetPermission", "sbssas",
-                  ("screenshot", True, "screenshot", APP_ID, ["yes"]))
+        self.call(
+            "org.freedesktop.impl.portal.PermissionStore",
+            "/org/freedesktop/impl/portal/PermissionStore",
+            "org.freedesktop.impl.portal.PermissionStore",
+            "SetPermission",
+            "sbssas",
+            ("screenshot", True, "screenshot", APP_ID, ["yes"]),
+        )
 
     def _start_bus(self, name):
         address = f"unix:path={self.folder}/{name}-bus"
-        self.start(f"{name}-bus", ["dbus-daemon", f"--config-file={self.tools['bus_config']}",
-                                   f"--address={address}", "--nofork"])
-        wait_until((self.folder / f"{name}-bus").exists, 5, "The start of the message bus")
+        self.start(
+            f"{name}-bus",
+            [
+                "dbus-daemon",
+                f"--config-file={self.tools['bus_config']}",
+                f"--address={address}",
+                "--nofork",
+            ],
+        )
+        wait_until(
+            (self.folder / f"{name}-bus").exists, 5, "The start of the message bus"
+        )
         return address
 
     def _is_ready(self):
@@ -155,25 +210,45 @@ class Desktop:
 
     def start(self, name, command, more=None):
         log = open(self.folder / f"{name}.log", "a")
-        process = subprocess.Popen(command, env=self.environment | (more or {}), stdout=log, stderr=log,
-                                   stdin=subprocess.DEVNULL, start_new_session=True)
+        process = subprocess.Popen(
+            command,
+            env=self.environment | (more or {}),
+            stdout=log,
+            stderr=log,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
         self.processes.append(process)
         return process
 
     def run(self, command, more=None, seconds=30):
-        return subprocess.run(command, env=self.environment | (more or {}), capture_output=True,
-                              text=True, timeout=seconds, stdin=subprocess.DEVNULL)
+        return subprocess.run(
+            command,
+            env=self.environment | (more or {}),
+            capture_output=True,
+            text=True,
+            timeout=seconds,
+            stdin=subprocess.DEVNULL,
+        )
 
     def call(self, name, path, interface, method, signature=None, body=()):
         address = DBusAddress(path, bus_name=name, interface=interface)
-        reply = self.bus.send_and_get_reply(new_method_call(address, method, signature, body), timeout=30)
+        reply = self.bus.send_and_get_reply(
+            new_method_call(address, method, signature, body), timeout=30
+        )
         if reply.header.message_type is MessageType.error:
             raise Problem(f"{method}: {reply.body}")
         return reply.body
 
     def evaluate(self, script):
-        worked, result = self.call("org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell", "Eval",
-                                   "s", (script,))
+        worked, result = self.call(
+            "org.gnome.Shell",
+            "/org/gnome/Shell",
+            "org.gnome.Shell",
+            "Eval",
+            "s",
+            (script,),
+        )
         if not worked:
             raise Problem(f"GNOME Shell: {result}")
         return json.loads(result) if result else None
@@ -183,8 +258,14 @@ class Desktop:
 
     def picture(self, name):
         path = self.output / f"{name}.png"
-        self.call("org.gnome.Shell.Screenshot", "/org/gnome/Shell/Screenshot",
-                  "org.gnome.Shell.Screenshot", "Screenshot", "bbs", (True, False, str(path)))
+        self.call(
+            "org.gnome.Shell.Screenshot",
+            "/org/gnome/Shell/Screenshot",
+            "org.gnome.Shell.Screenshot",
+            "Screenshot",
+            "bbs",
+            (True, False, str(path)),
+        )
         return path
 
     def stop(self):

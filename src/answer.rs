@@ -221,7 +221,10 @@ impl Style {
     }
 
     fn get(&self) -> String {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -301,7 +304,10 @@ impl Claude {
             Ok(url) => client.base_url(url),
             Err(_) => client,
         };
-        Ok(Self::new(client.build().map_err(|_| AnswerError::BadKey)?, model))
+        Ok(Self::new(
+            client.build().map_err(|_| AnswerError::BadKey)?,
+            model,
+        ))
     }
 
     fn request(
@@ -324,7 +330,11 @@ impl Claude {
             );
         }
         for (index, screen) in screens.iter().enumerate() {
-            if let Some(CloseUp { area: [left, top, right, bottom], jpeg }) = &screen.circled {
+            if let Some(CloseUp {
+                area: [left, top, right, bottom],
+                jpeg,
+            }) = &screen.circled
+            {
                 content.push(ContentBlockParam::text(format!(
                     "While speaking, the user circled the area from {left},{top} to {right},{bottom} \
                      on screen {}. The question is about that. Close-up:",
@@ -346,8 +356,16 @@ impl Claude {
                 TextBlockParam::new(self.system(can_read)).cache_control(CacheControl::ephemeral())
             ])
             .output_config(OutputConfig::new().effort(EffortLevel::Low));
-        let params = if can_read { params.add_tool(read_page_tool()) } else { params };
-        if self.can_think { params } else { params.thinking(ThinkingConfigParam::disabled()) }
+        let params = if can_read {
+            params.add_tool(read_page_tool())
+        } else {
+            params
+        };
+        if self.can_think {
+            params
+        } else {
+            params.thinking(ThinkingConfigParam::disabled())
+        }
     }
 }
 
@@ -357,7 +375,10 @@ fn describe(number: usize, screen: &Screen) -> String {
         None if screen.has_pointer => ", the mouse is here".to_owned(),
         None => String::new(),
     };
-    format!("Screen {number} ({}x{} pixels{pointer}):", screen.width, screen.height)
+    format!(
+        "Screen {number} ({}x{} pixels{pointer}):",
+        screen.width, screen.height
+    )
 }
 
 #[async_trait]
@@ -380,7 +401,11 @@ impl AnswerEngine for Claude {
         for reads in 0.. {
             if unread.is_some() || page.is_some() {
                 let can_go_on = reads < MAX_READS;
-                let choice = if can_go_on { ToolChoice::auto() } else { ToolChoice::none() };
+                let choice = if can_go_on {
+                    ToolChoice::auto()
+                } else {
+                    ToolChoice::none()
+                };
                 request = request.tool_choice(choice);
             }
             let Some(message) = self.write(&request, &mut meter, &text).await? else {
@@ -404,7 +429,9 @@ impl AnswerEngine for Claude {
                 .collect();
             meter.go_on();
             let has_spoken = !message.text().is_empty();
-            request = request.add_message(message).add_message(MessageParam::user(results));
+            request = request
+                .add_message(message)
+                .add_message(MessageParam::user(results));
             // Keeps the words before and after the reading apart.
             if has_spoken && text.send(" ".to_owned()).await.is_err() {
                 return Ok(());
@@ -453,7 +480,11 @@ impl Claude {
                 return Ok(None);
             }
         }
-        stream.final_message().await.map(Some).map_err(explain_stream)
+        stream
+            .final_message()
+            .await
+            .map(Some)
+            .map_err(explain_stream)
     }
 }
 
@@ -479,7 +510,9 @@ fn read_part(page: Option<&Page>, input: &serde_json::Value) -> String {
                 and open it again once, because it only starts to share its pages when it opens."
             .to_owned();
     };
-    let number = input["part"].as_u64().and_then(|number| usize::try_from(number).ok());
+    let number = input["part"]
+        .as_u64()
+        .and_then(|number| usize::try_from(number).ok());
     page.part(number.unwrap_or(1))
 }
 
@@ -568,7 +601,10 @@ mod tests {
             )
         }));
         events.extend([
-            ("content_block_stop", serde_json::json!({"type":"content_block_stop","index":0})),
+            (
+                "content_block_stop",
+                serde_json::json!({"type":"content_block_stop","index":0}),
+            ),
             (
                 "message_delta",
                 serde_json::json!({"type": "message_delta",
@@ -582,7 +618,9 @@ mod tests {
 
     async fn ask(mock: &MockHttpClient, history: &[Exchange]) -> (String, Result<(), AnswerError>) {
         let (sender, mut receiver) = mpsc::channel(64);
-        let result = claude(mock).answer("Where?", &[screen()], history, None, sender).await;
+        let result = claude(mock)
+            .answer("Where?", &[screen()], history, None, sender)
+            .await;
         let mut text = String::new();
         while let Some(piece) = receiver.recv().await {
             text.push_str(&piece);
@@ -606,9 +644,16 @@ mod tests {
         let (reports, mut spent) = mpsc::unbounded_channel();
         let (sender, _receiver) = mpsc::channel(64);
         let claude = claude(&mock).reporting_to(reports);
-        claude.answer("Where?", &[screen()], &[], None, sender).await.unwrap();
-        let expected =
-            Spent { model: "claude-sonnet-5-6".into(), input: 1, output: 5, ..Spent::default() };
+        claude
+            .answer("Where?", &[screen()], &[], None, sender)
+            .await
+            .unwrap();
+        let expected = Spent {
+            model: "claude-sonnet-5-6".into(),
+            input: 1,
+            output: 5,
+            ..Spent::default()
+        };
         assert_eq!(spent.recv().await, Some(expected));
     }
 
@@ -618,7 +663,10 @@ mod tests {
         let budget = Arc::new(Budget::default());
         budget.update(&today(), 2.0, Some(1.0));
         let (sender, _receiver) = mpsc::channel(64);
-        let result = claude(&mock).within(budget).answer("Where?", &[], &[], None, sender).await;
+        let result = claude(&mock)
+            .within(budget)
+            .answer("Where?", &[], &[], None, sender)
+            .await;
         assert!(matches!(result, Err(AnswerError::OverLimit)));
     }
 
@@ -627,9 +675,17 @@ mod tests {
         let mock = MockHttpClient::new();
         reply(&mock, &["ok"], "end_turn");
         let (sender, _receiver) = mpsc::channel(64);
-        claude(&mock).always_in("German").answer("Where?", &[], &[], None, sender).await.unwrap();
+        claude(&mock)
+            .always_in("German")
+            .answer("Where?", &[], &[], None, sender)
+            .await
+            .unwrap();
         let body = mock.last_request().json();
-        assert!(body["system"].to_string().contains("always answer in German"));
+        assert!(
+            body["system"]
+                .to_string()
+                .contains("always answer in German")
+        );
         // Without this mark, Claude would read the instructions at the full price each time.
         assert_eq!(body["system"][0]["cache_control"]["type"], "ephemeral");
     }
@@ -641,21 +697,45 @@ mod tests {
         let claude = claude(&mock).in_style(Arc::clone(&style));
         assert_eq!(claude.system(false), SYSTEM_PROMPT);
         style.set("Very short.");
-        assert!(claude.system(false).ends_with("described above: Very short."));
+        assert!(
+            claude
+                .system(false)
+                .ends_with("described above: Very short.")
+        );
     }
 
     #[tokio::test]
     async fn sends_what_the_user_circled() {
         let mock = MockHttpClient::new();
         reply(&mock, &["ok"], "end_turn");
-        let close_up = CloseUp { area: [1, 2, 30, 40], jpeg: vec![4, 5] };
-        let screen = Screen { pointer: Some((9, 8)), circled: Some(close_up), ..screen() };
+        let close_up = CloseUp {
+            area: [1, 2, 30, 40],
+            jpeg: vec![4, 5],
+        };
+        let screen = Screen {
+            pointer: Some((9, 8)),
+            circled: Some(close_up),
+            ..screen()
+        };
         let (sender, _receiver) = mpsc::channel(64);
-        claude(&mock).answer("What is this?", &[screen], &[], None, sender).await.unwrap();
+        claude(&mock)
+            .answer("What is this?", &[screen], &[], None, sender)
+            .await
+            .unwrap();
         let body = mock.last_request().json();
         let content = body["messages"][0]["content"].as_array().unwrap();
-        assert!(content[0]["text"].as_str().unwrap().contains("the mouse is here at 9,8"));
-        assert!(content[2]["text"].as_str().unwrap().contains("from 1,2 to 30,40 on screen 1"));
+        assert!(
+            content[0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("the mouse is here at 9,8")
+        );
+        assert!(
+            content[2]["text"]
+                .as_str()
+                .unwrap()
+                .contains("from 1,2 to 30,40 on screen 1")
+        );
         assert_eq!(content[3]["type"], "image");
         assert_eq!(content[4]["text"], "What is this?");
     }
@@ -680,7 +760,10 @@ mod tests {
                 serde_json::json!({"type": "content_block_delta", "index": 0,
                 "delta": {"type": "input_json_delta", "partial_json": input}}),
             ),
-            ("content_block_stop", serde_json::json!({"type":"content_block_stop","index":0})),
+            (
+                "content_block_stop",
+                serde_json::json!({"type":"content_block_stop","index":0}),
+            ),
             (
                 "message_delta",
                 serde_json::json!({"type": "message_delta",
@@ -709,14 +792,20 @@ mod tests {
         let (reports, mut spent) = mpsc::unbounded_channel();
         let (sender, mut text) = mpsc::channel(64);
         let claude = claude(&mock).reporting_to(reports);
-        claude.answer("How long?", &[screen()], &[], unread(page), sender).await.unwrap();
+        claude
+            .answer("How long?", &[screen()], &[], unread(page), sender)
+            .await
+            .unwrap();
 
         let body = mock.last_request().json();
         assert_eq!(body["tools"][0]["name"], READ_PAGE);
         let messages = body["messages"].as_array().unwrap();
         assert_eq!(messages.len(), 3);
         assert_eq!(messages[2]["content"][0]["tool_use_id"], "call_1");
-        assert!(messages[2]["content"].to_string().contains(expected), "{messages:?}");
+        assert!(
+            messages[2]["content"].to_string().contains(expected),
+            "{messages:?}"
+        );
         assert_eq!(text.recv().await.as_deref(), Some("Thirty days."));
         // Both requests count as one answer.
         assert_eq!(spent.recv().await.map(|spent| spent.output), Some(10));
@@ -732,7 +821,10 @@ mod tests {
         reply(&mock, &["Done."], "end_turn");
         let (sender, _text) = mpsc::channel(64);
         let page = unread(Ok(Page::default()));
-        claude(&mock).answer("Sum it up", &[], &[], page, sender).await.unwrap();
+        claude(&mock)
+            .answer("Sum it up", &[], &[], page, sender)
+            .await
+            .unwrap();
         assert_eq!(mock.last_request().json()["tool_choice"]["type"], "none");
     }
 
@@ -750,7 +842,11 @@ mod tests {
         let mock = MockHttpClient::new();
         reply(&mock, &["ok"], "end_turn");
         let (sender, _receiver) = mpsc::channel(64);
-        claude(&mock).without_thinking().answer("Where?", &[], &[], None, sender).await.unwrap();
+        claude(&mock)
+            .without_thinking()
+            .answer("Where?", &[], &[], None, sender)
+            .await
+            .unwrap();
         assert_eq!(mock.last_request().json()["thinking"]["type"], "disabled");
     }
 
@@ -758,7 +854,10 @@ mod tests {
     async fn sends_history_screens_and_question_in_order() {
         let mock = MockHttpClient::new();
         reply(&mock, &["ok"], "end_turn");
-        let history = [Exchange { question: "First?".into(), answer: "Yes.".into() }];
+        let history = [Exchange {
+            question: "First?".into(),
+            answer: "Yes.".into(),
+        }];
         ask(&mock, &history).await.1.unwrap();
 
         let body = mock.last_request().json();
@@ -769,7 +868,10 @@ mod tests {
         assert_eq!(messages.len(), 3);
         assert_eq!(messages[1]["role"], "assistant");
         let content = messages[2]["content"].as_array().unwrap();
-        assert_eq!(content[0]["text"], "Screen 1 (640x480 pixels, the mouse is here):");
+        assert_eq!(
+            content[0]["text"],
+            "Screen 1 (640x480 pixels, the mouse is here):"
+        );
         assert_eq!(content[1]["source"]["media_type"], "image/jpeg");
         assert_eq!(content[1]["source"]["data"], "AQID");
         assert_eq!(content[2]["text"], "Where?");
@@ -784,7 +886,12 @@ mod tests {
 
     #[rstest]
     #[case(401, "authentication_error", "invalid x-api-key", "API key")]
-    #[case(400, "invalid_request_error", "Your credit balance is too low", "credit is used up")]
+    #[case(
+        400,
+        "invalid_request_error",
+        "Your credit balance is too low",
+        "credit is used up"
+    )]
     #[case(402, "billing_error", "Payment required", "credit is used up")]
     #[case(429, "rate_limit_error", "Slow down", "too many requests")]
     #[case(400, "invalid_request_error", "bad image", "bad image")]

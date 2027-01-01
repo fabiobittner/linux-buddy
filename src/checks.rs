@@ -18,8 +18,13 @@ pub enum Check {
 }
 
 impl Check {
-    pub const ALL: [Self; 5] =
-        [Self::Extension, Self::Microphone, Self::Screenshots, Self::Speech, Self::Claude];
+    pub const ALL: [Self; 5] = [
+        Self::Extension,
+        Self::Microphone,
+        Self::Screenshots,
+        Self::Speech,
+        Self::Claude,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -58,6 +63,13 @@ mod tests {
     #[case(vec![0, 0, 0], false)]
     #[case(vec![0, -3, 2], true)]
     fn tells_a_muted_microphone_from_a_quiet_room(#[case] samples: Vec<i16>, #[case] works: bool) {
-        assert_eq!(ensure_sound(&Sound { rate: 16_000, samples }).is_ok(), works);
+        assert_eq!(
+            ensure_sound(&Sound {
+                rate: 16_000,
+                samples
+            })
+            .is_ok(),
+            works
+        );
     }
 }

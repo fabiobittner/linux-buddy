@@ -49,8 +49,10 @@ impl Model {
 
 /// Downloads what is missing. `progress` runs from 0 to 1 over all missing models.
 pub async fn install_missing(data: &Path, progress: impl Fn(f64) + Send + Sync) -> Result<()> {
-    let missing: Vec<Model> =
-        [VOICE, RECOGNITION].into_iter().filter(|model| !model.is_installed(data)).collect();
+    let missing: Vec<Model> = [VOICE, RECOGNITION]
+        .into_iter()
+        .filter(|model| !model.is_installed(data))
+        .collect();
     let total: u64 = missing.iter().map(|model| model.bytes).sum();
     let mut finished = 0;
     for model in missing {
@@ -79,15 +81,25 @@ async fn install(model: &Model, url: &str, data: &Path, progress: impl Fn(u64)) 
     while let Some(chunk) = body.next().await {
         let chunk = chunk.context("the download was interrupted")?;
         received += chunk.len() as u64;
-        ensure!(received <= model.bytes, "the download is larger than expected");
+        ensure!(
+            received <= model.bytes,
+            "the download is larger than expected"
+        );
         hash.update(&chunk);
         file.write_all(&chunk).await?;
         progress(received);
     }
     file.flush().await?;
     drop(file);
-    let hash: String = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
-    ensure!(hash == model.sha256, "the downloaded file is not the expected one");
+    let hash: String = hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    ensure!(
+        hash == model.sha256,
+        "the downloaded file is not the expected one"
+    );
 
     let unpacked = workspace.0.join("unpacked");
     let target = unpacked.clone();
@@ -134,7 +146,8 @@ mod tests {
         header.set_size(5);
         header.set_mode(0o644);
         header.set_cksum();
-        tar.append_data(&mut header, format!("{folder}/tokens.txt"), &b"hello"[..]).unwrap();
+        tar.append_data(&mut header, format!("{folder}/tokens.txt"), &b"hello"[..])
+            .unwrap();
         tar.into_inner().unwrap().finish().unwrap()
     }
 
@@ -154,8 +167,16 @@ mod tests {
     }
 
     fn model(body: &[u8]) -> Model {
-        let hash: String = Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();
-        Model { name: "tiny", release: "", sha256: hash.leak(), bytes: body.len() as u64 }
+        let hash: String = Sha256::digest(body)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        Model {
+            name: "tiny",
+            release: "",
+            sha256: hash.leak(),
+            bytes: body.len() as u64,
+        }
     }
 
     #[tokio::test]
@@ -165,32 +186,57 @@ mod tests {
         let model = model(&body);
         let seen = AtomicU64::new(0);
         let url = serve(body).await;
-        install(&model, &url, data.path(), |n| seen.store(n, Ordering::Relaxed)).await.unwrap();
+        install(&model, &url, data.path(), |n| {
+            seen.store(n, Ordering::Relaxed)
+        })
+        .await
+        .unwrap();
 
         assert!(model.is_installed(data.path()));
-        assert_eq!(std::fs::read(model.folder(data.path()).join("tokens.txt")).unwrap(), b"hello");
+        assert_eq!(
+            std::fs::read(model.folder(data.path()).join("tokens.txt")).unwrap(),
+            b"hello"
+        );
         assert_eq!(seen.load(Ordering::Relaxed), model.bytes);
-        assert_eq!(std::fs::read_dir(data.path().join("models")).unwrap().count(), 1);
+        assert_eq!(
+            std::fs::read_dir(data.path().join("models"))
+                .unwrap()
+                .count(),
+            1
+        );
     }
 
     #[tokio::test]
     async fn refuses_a_file_that_was_changed() {
         let data = tempfile::tempdir().unwrap();
         let body = archive("tiny");
-        let expected = Model { sha256: "00", ..model(&body) };
+        let expected = Model {
+            sha256: "00",
+            ..model(&body)
+        };
         let url = serve(body).await;
         assert!(install(&expected, &url, data.path(), |_| ()).await.is_err());
         assert!(!expected.is_installed(data.path()));
-        assert_eq!(std::fs::read_dir(data.path().join("models")).unwrap().count(), 0);
+        assert_eq!(
+            std::fs::read_dir(data.path().join("models"))
+                .unwrap()
+                .count(),
+            0
+        );
     }
 
     #[tokio::test]
     async fn stops_a_download_that_is_too_large() {
         let data = tempfile::tempdir().unwrap();
         let body = archive("tiny");
-        let expected = Model { bytes: 10, ..model(&body) };
+        let expected = Model {
+            bytes: 10,
+            ..model(&body)
+        };
         let url = serve(body).await;
-        let error = install(&expected, &url, data.path(), |_| ()).await.unwrap_err();
+        let error = install(&expected, &url, data.path(), |_| ())
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("larger"), "{error}");
     }
 }

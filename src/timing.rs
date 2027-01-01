@@ -49,7 +49,10 @@ pub struct Stopwatch {
 
 impl Stopwatch {
     pub fn since(start: Instant) -> Self {
-        Self { start, moments: Mutex::default() }
+        Self {
+            start,
+            moments: Mutex::default(),
+        }
     }
 
     /// Only the first time counts.
@@ -61,7 +64,10 @@ impl Stopwatch {
     }
 
     pub fn times(&self) -> Times {
-        self.moments.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.moments
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 }
 
@@ -85,6 +91,9 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(1_000)).await;
         watch.note(Moment::Pictured);
         watch.note(Moment::Heard);
-        assert_eq!(describe(&watch.times()), "picture ready 0.50 s, voice starts 1.50 s");
+        assert_eq!(
+            describe(&watch.times()),
+            "picture ready 0.50 s, voice starts 1.50 s"
+        );
     }
 }

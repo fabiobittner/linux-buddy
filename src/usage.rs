@@ -45,8 +45,9 @@ pub struct Spent {
 impl Spent {
     /// `None` if this version does not know the price.
     pub fn dollars(&self) -> Option<f64> {
-        let (_, input, recalled, output) =
-            PRICES.iter().find(|(name, ..)| self.model.starts_with(name))?;
+        let (_, input, recalled, output) = PRICES
+            .iter()
+            .find(|(name, ..)| self.model.starts_with(name))?;
         let sum = self.input as f64 * input
             + self.stored as f64 * input * REMEMBER_FACTOR
             + self.recalled as f64 * recalled
@@ -74,7 +75,11 @@ impl Budget {
     }
 
     pub fn update(&self, day: &str, dollars: f64, limit: Option<f64>) {
-        *self.funds() = Funds { month: month(day).to_owned(), dollars, limit };
+        *self.funds() = Funds {
+            month: month(day).to_owned(),
+            dollars,
+            limit,
+        };
     }
 
     pub fn is_used_up(&self, day: &str) -> bool {
@@ -106,8 +111,15 @@ pub struct Meter {
 
 impl Meter {
     pub fn new(model: &str, reports: Option<mpsc::UnboundedSender<Spent>>) -> Self {
-        let spent = Spent { model: model.to_owned(), ..Spent::default() };
-        Self { before: spent.clone(), spent, reports }
+        let spent = Spent {
+            model: model.to_owned(),
+            ..Spent::default()
+        };
+        Self {
+            before: spent.clone(),
+            spent,
+            reports,
+        }
     }
 
     pub fn set_input(&mut self, tokens: i64, stored: i64, recalled: i64) {
@@ -118,12 +130,21 @@ impl Meter {
 
     /// The next request belongs to the same answer, so that both count as one.
     pub fn go_on(&mut self) {
-        let Spent { input, stored, recalled, output, .. } = self.spent;
+        let Spent {
+            input,
+            stored,
+            recalled,
+            output,
+            ..
+        } = self.spent;
         self.before.input += input;
         self.before.stored += stored;
         self.before.recalled += recalled;
         self.before.output += output;
-        self.spent = Spent { model: self.spent.model.clone(), ..Spent::default() };
+        self.spent = Spent {
+            model: self.spent.model.clone(),
+            ..Spent::default()
+        };
     }
 
     pub fn set_output(&mut self, tokens: i64) {
@@ -169,8 +190,22 @@ pub struct Period {
 impl AddAssign<(&str, Tally)> for Period {
     fn add_assign(&mut self, (model, tally): (&str, Tally)) {
         self.answers += tally.answers;
-        let Tally { input, stored, recalled, output, .. } = tally;
-        match (Spent { model: model.to_owned(), input, stored, recalled, output }).dollars() {
+        let Tally {
+            input,
+            stored,
+            recalled,
+            output,
+            ..
+        } = tally;
+        match (Spent {
+            model: model.to_owned(),
+            input,
+            stored,
+            recalled,
+            output,
+        })
+        .dollars()
+        {
             Some(dollars) => self.dollars += dollars,
             None => self.is_incomplete = true,
         }
@@ -212,8 +247,12 @@ impl UsageLog {
     }
 
     pub fn add(&mut self, day: &str, spent: &Spent) {
-        let tally =
-            self.0.entry(day.to_owned()).or_default().entry(spent.model.clone()).or_default();
+        let tally = self
+            .0
+            .entry(day.to_owned())
+            .or_default()
+            .entry(spent.model.clone())
+            .or_default();
         tally.answers += 1;
         tally.input += spent.input;
         tally.stored += spent.stored;
@@ -257,7 +296,12 @@ mod tests {
     use rstest::rstest;
 
     fn spent(model: &str) -> Spent {
-        Spent { model: model.into(), input: 1_000_000, output: 100_000, ..Spent::default() }
+        Spent {
+            model: model.into(),
+            input: 1_000_000,
+            output: 100_000,
+            ..Spent::default()
+        }
     }
 
     #[test]
@@ -268,7 +312,10 @@ mod tests {
         log.add("2026-12-27", &spent("claude-haiku-5-5"));
         log.add("2026-12-27", &spent("claude-haiku-5-5"));
         let summary = log.summary("2026-12-27");
-        assert_eq!([summary.today, summary.month, summary.total].map(|p| p.answers), [2, 3, 4]);
+        assert_eq!(
+            [summary.today, summary.month, summary.total].map(|p| p.answers),
+            [2, 3, 4]
+        );
         let cents = [summary.today, summary.month, summary.total]
             .map(|period| (period.dollars * 100.0).round());
         assert_eq!(cents, [30.0, 630.0, 930.0]);
@@ -279,9 +326,20 @@ mod tests {
     fn knows_that_remembered_input_is_cheaper() {
         let million = 1_000_000;
         let model = "claude-sonnet-5-6".to_owned();
-        let stored = Spent { model: model.clone(), stored: million, ..Spent::default() };
-        let recalled = Spent { model, recalled: million, ..Spent::default() };
-        assert_eq!([stored, recalled].map(|spent| spent.dollars()), [Some(2.5), Some(0.1)]);
+        let stored = Spent {
+            model: model.clone(),
+            stored: million,
+            ..Spent::default()
+        };
+        let recalled = Spent {
+            model,
+            recalled: million,
+            ..Spent::default()
+        };
+        assert_eq!(
+            [stored, recalled].map(|spent| spent.dollars()),
+            [Some(2.5), Some(0.1)]
+        );
     }
 
     #[test]
@@ -290,7 +348,10 @@ mod tests {
         let path = folder.path().join("usage.toml");
         let text = "[2026-12-27.claude-sonnet-5-6]\nanswers = 1\ninput = 1000000\noutput = 0\n";
         std::fs::write(&path, text).unwrap();
-        assert_eq!(UsageLog::load(&path).summary("2026-12-27").today.dollars, 2.0);
+        assert_eq!(
+            UsageLog::load(&path).summary("2026-12-27").today.dollars,
+            2.0
+        );
     }
 
     #[test]
@@ -363,7 +424,13 @@ mod tests {
         }
         drop(meter);
         let model = "claude-sonnet-5-6".to_owned();
-        let sum = Spent { model, input: 1200, stored: 2, recalled: 4, output: 14 };
+        let sum = Spent {
+            model,
+            input: 1200,
+            stored: 2,
+            recalled: 4,
+            output: 14,
+        };
         assert_eq!(receiver.try_recv(), Ok(sum));
         assert!(receiver.try_recv().is_err());
     }

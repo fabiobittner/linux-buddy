@@ -121,7 +121,11 @@ impl ReplyParser {
             return None;
         };
         let rest = &self.pending[start..];
-        let end = if rest.starts_with(COMMAND) { COMMAND_END } else { "]" };
+        let end = if rest.starts_with(COMMAND) {
+            COMMAND_END
+        } else {
+            "]"
+        };
         let Some(length) = rest.find(end).map(|index| index + end.len()) else {
             if at_end {
                 // A tag that was cut off is never read out.
@@ -149,7 +153,9 @@ fn find_tag_start(text: &str) -> Option<usize> {
             }
             None => {
                 rest.len() <= MAX_TAG_CHARS
-                    && TAG_NAMES.iter().any(|name| rest.starts_with(name) || name.starts_with(rest))
+                    && TAG_NAMES
+                        .iter()
+                        .any(|name| rest.starts_with(name) || name.starts_with(rest))
             }
         }
     })
@@ -177,7 +183,10 @@ fn sentence_end(text: &str) -> Option<usize> {
 }
 
 fn sentence_part(text: &str) -> Vec<ReplyPart> {
-    let speakable = text.chars().filter(|c| !matches!(c, '*' | '`' | '#')).collect::<String>();
+    let speakable = text
+        .chars()
+        .filter(|c| !matches!(c, '*' | '`' | '#'))
+        .collect::<String>();
     let trimmed = speakable.trim();
     if trimmed.chars().any(char::is_alphanumeric) {
         vec![ReplyPart::Sentence(trimmed.to_owned())]
@@ -220,8 +229,14 @@ fn parse_tag(tag: &str) -> Option<ReplyPart> {
     }
     if let Some(style) = body.strip_prefix("STYLE:") {
         let style = style.trim();
-        let style = if style.eq_ignore_ascii_case("none") { "" } else { style };
-        return Some(ReplyPart::Style(style.chars().take(MAX_STYLE_CHARS).collect()));
+        let style = if style.eq_ignore_ascii_case("none") {
+            ""
+        } else {
+            style
+        };
+        return Some(ReplyPart::Style(
+            style.chars().take(MAX_STYLE_CHARS).collect(),
+        ));
     }
     if let Some(title) = body.strip_prefix("BOARD:") {
         return Some(ReplyPart::Board(clean_label(title)));
@@ -261,7 +276,9 @@ fn clean_command(command: &str) -> Option<String> {
     if length > MAX_COMMAND_CHARS {
         tracing::info!("ignored a command that is too long to show");
     }
-    (1..=MAX_COMMAND_CHARS).contains(&length).then(|| command.to_owned())
+    (1..=MAX_COMMAND_CHARS)
+        .contains(&length)
+        .then(|| command.to_owned())
 }
 
 /// Characters that could make a command look different from what it does.
@@ -302,7 +319,12 @@ mod tests {
     }
 
     fn point(x: u32, y: u32, label: &str, screen: usize) -> ReplyPart {
-        ReplyPart::Point(PointTag { x, y, label: label.to_owned(), screen })
+        ReplyPart::Point(PointTag {
+            x,
+            y,
+            label: label.to_owned(),
+            screen,
+        })
     }
 
     #[rstest]
@@ -351,18 +373,27 @@ mod tests {
 
     #[test]
     fn assumes_the_first_screen_when_none_is_named() {
-        assert_eq!(parse_in_chunks("[POINT:5,6:a: b]", 4), vec![point(5, 6, "a: b", 1)]);
+        assert_eq!(
+            parse_in_chunks("[POINT:5,6:a: b]", 4),
+            vec![point(5, 6, "a: b", 1)]
+        );
     }
 
     #[test]
     fn shortens_long_labels_and_removes_control_characters() {
         let text = format!("[POINT:1,2:\u{7}{}:screen1]", "x".repeat(90));
-        assert_eq!(parse_in_chunks(&text, 7), vec![point(1, 2, &"x".repeat(MAX_LABEL_CHARS), 1)]);
+        assert_eq!(
+            parse_in_chunks(&text, 7),
+            vec![point(1, 2, &"x".repeat(MAX_LABEL_CHARS), 1)]
+        );
     }
 
     #[test]
     fn never_reads_out_a_tag_that_was_cut_off() {
-        assert_eq!(parse_in_chunks("Click it. [POINT:12,3", 5), vec![sentence("Click it.")]);
+        assert_eq!(
+            parse_in_chunks("Click it. [POINT:12,3", 5),
+            vec![sentence("Click it.")]
+        );
     }
 
     #[test]

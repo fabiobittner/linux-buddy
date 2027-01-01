@@ -41,6 +41,7 @@
             nixfmt
             prek
             reuse
+            ruff
             rumdl
             rustc
             rustfmt

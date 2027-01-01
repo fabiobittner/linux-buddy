@@ -26,15 +26,22 @@ const VARIANTS: [(&str, bool, u32); 6] = [
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let key = secrets::load(Service::Claude).await?.context("there is no Claude key")?;
+    let key = secrets::load(Service::Claude)
+        .await?
+        .context("there is no Claude key")?;
     let budget = Arc::new(Budget::default());
     let mut output = std::io::stdout();
     let mut total = 0.0;
     for (model, can_think, width) in VARIANTS {
         let (reports, mut spent) = mpsc::unbounded_channel();
-        let engine =
-            Claude::with_key(&key, model)?.reporting_to(reports).within(Arc::clone(&budget));
-        let engine = if can_think { engine } else { engine.without_thinking() };
+        let engine = Claude::with_key(&key, model)?
+            .reporting_to(reports)
+            .within(Arc::clone(&budget));
+        let engine = if can_think {
+            engine
+        } else {
+            engine.without_thinking()
+        };
         let thinking = if can_think { "" } else { ", no thinking" };
         writeln!(output, "{model}{thinking}, picture {width} wide")?;
         let mut cost = 0.0;

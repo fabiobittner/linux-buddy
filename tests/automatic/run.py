@@ -46,11 +46,16 @@ ROWS = {
 SUSPEND_ROW = (760, 510, 1501, 575)
 OTHER_ROWS = ("battery level", "power mode", "dim screen", "battery percentage")
 # Words that say nothing. The voice would start with them and only seem fast.
-FILLER = re.compile(r"(sure|of course|okay|ok|great|good question|let me|klar|gerne|natürlich|gute frage)\b", re.I)
+FILLER = re.compile(
+    r"(sure|of course|okay|ok|great|good question|let me|klar|gerne|natürlich|gute frage)\b",
+    re.I,
+)
 # Seconds. A drawing may be this far from its word, and the voice may pause this long at a comma.
 MAX_DISTANCE = 1.0
 MAX_PAUSE = 0.25
-GERMAN = re.compile(r"\b(der|die|das|du|dort|klick|klicke|hier|links|auf|und|kannst)\b", re.I)
+GERMAN = re.compile(
+    r"\b(der|die|das|du|dort|klick|klicke|hier|links|auf|und|kannst)\b", re.I
+)
 
 
 def words(text):
@@ -79,7 +84,9 @@ def words_of_drawings(answer):
         nearby = words(own) + words(spoken(before))
         for label in re.findall(r"\[DRAW:(?:[^|\]]*\|){3}([^|\]]+)\|", tags):
             parts = words(label)
-            useful = parts if len(parts) == 1 else [part for part in parts if len(part) >= 4]
+            useful = (
+                parts if len(parts) == 1 else [part for part in parts if len(part) >= 4]
+            )
             yield label, next((part for part in useful if part in nearby), None)
 
 
@@ -106,19 +113,29 @@ class Test:
 
     def check(self, name, is_right, detail=""):
         self.failures += not is_right
-        self.say(f"{'OK  ' if is_right else 'FAIL'} {name}{': ' if detail else ''}{detail}")
+        self.say(
+            f"{'OK  ' if is_right else 'FAIL'} {name}{': ' if detail else ''}{detail}"
+        )
 
     def step(self, name, action):
         """Runs one part. A problem in it does not stop the others."""
         self.say(f"\n{name}")
         try:
             action()
-        except (Problem, OSError, subprocess.SubprocessError, KeyError, ValueError) as problem:
+        except (
+            Problem,
+            OSError,
+            subprocess.SubprocessError,
+            KeyError,
+            ValueError,
+        ) as problem:
             self.check(name, False, f"{type(problem).__name__}: {problem}")
             self.desktop.picture(f"problem-{len(self.lines)}")
-            for reason in re.findall(r"WARN linux_buddy::session: (.*)", self.app_log())[-1:]:
+            for reason in re.findall(
+                r"WARN linux_buddy::session: (.*)", self.app_log()
+            )[-1:]:
                 self.say(f"     Linux Buddy says: {reason}")
-            for entry in self.history()[self.seen_answers:]:
+            for entry in self.history()[self.seen_answers :]:
                 self.say(f"     meanwhile “{entry['question']}”, “{entry['answer']}”")
         self.calm_down()
 
@@ -145,7 +162,9 @@ class Test:
         except Problem as problem:
             self.say(f"     {problem}")
         self.seen_answers = len(self.history())
-        self.desktop.evaluate("test.buddy()._closeBoard?.(); test.clearNotifications(); 1")
+        self.desktop.evaluate(
+            "test.buddy()._closeBoard?.(); test.clearNotifications(); 1"
+        )
 
     def history(self):
         try:
@@ -158,9 +177,25 @@ class Test:
         self.desktop.evaluate(f"test.keys({list(keys)}, true); 1")
         time.sleep(0.4)
         file = next(self.speech.glob(f"{speech}-*.raw"))
-        player = self.desktop.start("speech", [
-            "pw-cat", "--playback", "--raw", "--format", "s16", "--channels", "1",
-            "--rate", file.stem.rsplit("-", 1)[1], "--target", "0", "-P", "{ node.name=asker }", str(file)])
+        player = self.desktop.start(
+            "speech",
+            [
+                "pw-cat",
+                "--playback",
+                "--raw",
+                "--format",
+                "s16",
+                "--channels",
+                "1",
+                "--rate",
+                file.stem.rsplit("-", 1)[1],
+                "--target",
+                "0",
+                "-P",
+                "{ node.name=asker }",
+                str(file),
+            ],
+        )
         time.sleep(0.15)
         self.desktop.run(["pw-link", "asker:output_MONO", "fake-mic:input_MONO"])
         if during:
@@ -172,21 +207,27 @@ class Test:
 
     def next_answer(self, seconds=60):
         """Waits until the next answer is in the history."""
+
         def newest():
             entries = self.history()
             return entries if len(entries) > self.seen_answers else None
+
         entries = wait_until(newest, seconds, "The answer")
         self.seen_answers = len(entries)
         entry = max(entries, key=lambda entry: entry["id"])
         # With the tags, which the report leaves out.
         self.answers.append({"question": entry["question"], "answer": entry["answer"]})
-        (self.desktop.output / "answers.json").write_text(json.dumps(self.answers, indent=2, ensure_ascii=False))
+        (self.desktop.output / "answers.json").write_text(
+            json.dumps(self.answers, indent=2, ensure_ascii=False)
+        )
         self.say(f"     heard “{entry['question']}”")
         self.say(f"     answered “{spoken(entry['answer'])}”")
         return entry
 
     def app_log(self):
-        return re.sub(r"\x1b\[[0-9;]*m", "", (self.desktop.folder / "app.log").read_text())
+        return re.sub(
+            r"\x1b\[[0-9;]*m", "", (self.desktop.folder / "app.log").read_text()
+        )
 
     def last_times(self):
         times = re.findall(r"answered: (.*)", self.app_log())
@@ -194,8 +235,11 @@ class Test:
 
     def arrow_at(self, row, seconds=30):
         """Waits until the arrow has arrived, which is when its label appears, and says where it points."""
-        state = wait_until(lambda: (s := self.desktop.state()).get("isPointing") and s["label"] and s, seconds,
-                           "The arrow with its label")
+        state = wait_until(
+            lambda: (s := self.desktop.state()).get("isPointing") and s["label"] and s,
+            seconds,
+            "The arrow with its label",
+        )
         x, y = state["target"]["x"], state["target"]["y"]
         left, top, right, bottom = row
         is_right = left <= x <= right and top <= y <= bottom
@@ -209,16 +253,25 @@ class Test:
         self.desktop.picture(name)
         entry = self.next_answer()
         question = SPEECH[name][1]
-        self.check("Speech recognition", likeness(question, entry["question"]) >= 60,
-                   f"{likeness(question, entry['question'])}% of the words")
-        self.check("Language", f"[LANG:{language}]" in entry["answer"].replace(" ", ""), language)
+        self.check(
+            "Speech recognition",
+            likeness(question, entry["question"]) >= 60,
+            f"{likeness(question, entry['question'])}% of the words",
+        )
+        self.check(
+            "Language",
+            f"[LANG:{language}]" in entry["answer"].replace(" ", ""),
+            language,
+        )
         self.say(f"     {self.last_times()}")
         return entry
 
     # The parts
 
     def test_start(self):
-        wait_until(lambda: self.desktop.state().get("hasIcon"), 40, "The start of Linux Buddy")
+        wait_until(
+            lambda: self.desktop.state().get("hasIcon"), 40, "The start of Linux Buddy"
+        )
         time.sleep(4)
         self.check("App, extension and top bar icon", True)
         self.command()
@@ -233,12 +286,23 @@ class Test:
         self.desktop.evaluate("test.move(1300, 250); test.watchArrow(); 1")
         entry = self.ask_and_point("volume")
         seen = self.desktop.evaluate("test.arrowClock.stop(); test.arrow")
-        self.check("Arrow becomes a sound wave, a ring and an arrow again",
-                   seen["shapes"][-3:] == ["wave", "ring", "arrow"], ", ".join(seen["shapes"]))
-        self.check("Sound wave moves with the voice", seen["loudest"] > 0.4, f"up to {seen['loudest']:.0%}")
-        self.check("Arrow turns and grows in flight, and lands straight",
-                   seen["turned"] > 45 and seen["grown"] > 1.2 and self.desktop.state()["rotation"] == 0,
-                   f"{seen['turned']:.0f} degrees, {seen['grown']:.1f} times as large")
+        self.check(
+            "Arrow becomes a sound wave, a ring and an arrow again",
+            seen["shapes"][-3:] == ["wave", "ring", "arrow"],
+            ", ".join(seen["shapes"]),
+        )
+        self.check(
+            "Sound wave moves with the voice",
+            seen["loudest"] > 0.4,
+            f"up to {seen['loudest']:.0%}",
+        )
+        self.check(
+            "Arrow turns and grows in flight, and lands straight",
+            seen["turned"] > 45
+            and seen["grown"] > 1.2
+            and self.desktop.state()["rotation"] == 0,
+            f"{seen['turned']:.0f} degrees, {seen['grown']:.1f} times as large",
+        )
         self.desktop.evaluate("test.move(960, 1000); 1")
         wait_until(lambda: self.phase() == "idle", 30, "The end")
         recorder.terminate()
@@ -249,7 +313,9 @@ class Test:
         if state["suggestions"]:
             suggestion = state["suggestions"][0]
             self.desktop.picture("suggestions")
-            self.desktop.evaluate(f"test.click({suggestion['x']}, {suggestion['y']}); 1")
+            self.desktop.evaluate(
+                f"test.click({suggestion['x']}, {suggestion['y']}); 1"
+            )
             followed = self.next_answer()
             self.check("Suggested question", followed["question"] == suggestion["text"])
         else:
@@ -258,15 +324,33 @@ class Test:
     def start_recording(self):
         file = self.desktop.folder / "heard.raw"
         file.unlink(missing_ok=True)
-        recorder = self.desktop.start("recorder", [
-            "pw-cat", "--record", "--raw", "--format", "s16", "--channels", "1", "--rate", "16000",
-            "--target", "fake-speaker", "-P", "{ stream.capture.sink=true }", str(file)])
+        recorder = self.desktop.start(
+            "recorder",
+            [
+                "pw-cat",
+                "--record",
+                "--raw",
+                "--format",
+                "s16",
+                "--channels",
+                "1",
+                "--rate",
+                "16000",
+                "--target",
+                "fake-speaker",
+                "-P",
+                "{ stream.capture.sink=true }",
+                str(file),
+            ],
+        )
         return recorder, file
 
     def start_of(self, file):
         """When a running recording began. Its newest sample was heard just now."""
+
         def began():
             return time.monotonic() - file.stat().st_size / 2 / 16000
+
         wait_until(lambda: file.exists() and file.stat().st_size, 5, "The recording")
         earliest = began()
         for _ in range(50):
@@ -277,12 +361,18 @@ class Test:
     def check_voice(self, file, answer):
         sound = array.array("h", file.read_bytes()[: file.stat().st_size // 2 * 2])
         piece = 1600
-        loud = [math.sqrt(sum(s * s for s in sound[i:i + piece]) / piece) > 200
-                for i in range(0, len(sound) - piece, piece)]
+        loud = [
+            math.sqrt(sum(s * s for s in sound[i : i + piece]) / piece) > 200
+            for i in range(0, len(sound) - piece, piece)
+        ]
         seconds = sum(loud) / 10
         # People speak about 2.5 words a second.
         expected = len(words(answer)) / 2.5
-        self.check("Voice", seconds > expected * 0.4, f"{seconds:.1f} s of sound for {len(words(answer))} words")
+        self.check(
+            "Voice",
+            seconds > expected * 0.4,
+            f"{seconds:.1f} s of sound for {len(words(answer))} words",
+        )
 
     def test_guide(self):
         self.hold(TALK, "guide")
@@ -291,10 +381,14 @@ class Test:
         wait_until(lambda: self.phase() == "speaking", 20, "The voice")
         x, y = middle(ROWS["guide"])
         # The window opens the page that was clicked, a moment later like a real one.
-        self.desktop.evaluate(f"test.click({x}, {y}); test.later(300, () => test.showPicture({json.dumps(str(self.next_page))})); 1")
+        self.desktop.evaluate(
+            f"test.click({x}, {y}); test.later(300, () => test.showPicture({json.dumps(str(self.next_page))})); 1"
+        )
         clicked = time.monotonic()
         try:
-            wait_until(lambda: self.phase() == "thinking", 10, "The reaction to the click")
+            wait_until(
+                lambda: self.phase() == "thinking", 10, "The reaction to the click"
+            )
             reaction = time.monotonic() - clicked
             self.next_answer(10)
             self.check("Click during the voice counts", True)
@@ -304,9 +398,13 @@ class Test:
             times = self.last_times()
             voice = re.search(r"voice starts ([\d.]+)", times)
             if voice:
-                self.say(f"     next step heard {reaction + float(voice[1]):.1f} s after the click")
+                self.say(
+                    f"     next step heard {reaction + float(voice[1]):.1f} s after the click"
+                )
             self.say(f"     {times}")
-            self.check("Next step fits the new page", "headphones" in spoken(answer).lower())
+            self.check(
+                "Next step fits the new page", "headphones" in spoken(answer).lower()
+            )
         finally:
             self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
 
@@ -315,7 +413,10 @@ class Test:
         wait_until(lambda: self.phase() in ("idle", "waiting"), 30, "The end")
         self.hold(TALK, "short")
         entry = self.next_answer()
-        self.check("Short question stays in German", bool(GERMAN.search(spoken(entry["answer"]))))
+        self.check(
+            "Short question stays in German",
+            bool(GERMAN.search(spoken(entry["answer"]))),
+        )
 
     def check_rest(self):
         """Waits until the arrow stands still, because it may still be on its way back to the mouse."""
@@ -325,11 +426,15 @@ class Test:
             time.sleep(0.2)
             places.append(self.desktop.state()["tip"])
             return places[-1] == places[-2]
+
         wait_until(stands, 5, "The way of the arrow to the mouse")
         x, y, _ = self.desktop.evaluate("global.get_pointer()")
         right, down = places[-1]["x"] - x, places[-1]["y"] - y
-        self.check("Arrow rests right beside the mouse", 18 <= right <= 25 and 7 <= down <= 12,
-                   f"{right:.0f} to the right, {down:.0f} down")
+        self.check(
+            "Arrow rests right beside the mouse",
+            18 <= right <= 25 and 7 <= down <= 12,
+            f"{right:.0f} to the right, {down:.0f} down",
+        )
 
     def test_circle(self):
         x, y = middle(SUSPEND_ROW)
@@ -338,20 +443,33 @@ class Test:
 
         def circle():
             self.check_rest()
-            self.desktop.evaluate(f"test.circle({x}, {y}, {half_width}, {half_height}, 900); 1")
+            self.desktop.evaluate(
+                f"test.circle({x}, {y}, {half_width}, {half_height}, 900); 1"
+            )
             time.sleep(1)
             self.check("Tail follows the mouse", self.desktop.state()["hasTrail"])
             self.desktop.picture("circle")
             time.sleep(0.9)
             points = self.desktop.evaluate("test.buddy()._trail.points.length")
-            self.check("Tail fades, but the circle is remembered",
-                       points > 20 and not self.desktop.state()["hasTrail"], f"{points} points")
+            self.check(
+                "Tail fades, but the circle is remembered",
+                points > 20 and not self.desktop.state()["hasTrail"],
+                f"{points} points",
+            )
+
         self.hold(TALK, "circle", circle)
         entry = self.next_answer()
         answer = spoken(entry["answer"]).lower()
         others = [row for row in OTHER_ROWS if row in answer]
-        self.check("Claude knows what was circled", any(word in answer for word in ("suspend", "sleep")))
-        self.check("Claude explains nothing else", not others, f"but also {', '.join(others)}" if others else "")
+        self.check(
+            "Claude knows what was circled",
+            any(word in answer for word in ("suspend", "sleep")),
+        )
+        self.check(
+            "Claude explains nothing else",
+            not others,
+            f"but also {', '.join(others)}" if others else "",
+        )
 
     def test_board(self):
         self.desktop.evaluate("test.watchDrawings(); 1")
@@ -359,7 +477,9 @@ class Test:
         self.hold(TALK, "board")
         wait_until(lambda: self.desktop.state()["hasBoard"], 40, "The picture board")
         recording_began = self.start_of(recording)
-        wait_until(lambda: self.desktop.state()["isDrawing"], 30, "The arrow that draws")
+        wait_until(
+            lambda: self.desktop.state()["isDrawing"], 30, "The arrow that draws"
+        )
         self.desktop.picture("drawing")
         entry = self.next_answer(120)
         wait_until(lambda: self.phase() == "idle", 60, "The end")
@@ -370,9 +490,17 @@ class Test:
         # The sheet also holds its dots and the labels.
         drawn = self.desktop.state()["drawings"]
         self.desktop.picture("board")
-        self.check("Picture board", written >= 5 and drawn > written, f"{written} drawings by Claude")
+        self.check(
+            "Picture board",
+            written >= 5 and drawn > written,
+            f"{written} drawings by Claude",
+        )
         covered = self.desktop.evaluate("test.coveredLabels()")
-        self.check("Labels on the board don't cover each other", not covered, ", ".join(covered))
+        self.check(
+            "Labels on the board don't cover each other",
+            not covered,
+            ", ".join(covered),
+        )
         self.say(f"     {self.last_times()}")
         self.check_sync(entry["answer"], recording, recording_began)
         self.show_board_again(drawn)
@@ -385,18 +513,31 @@ class Test:
         self.desktop.evaluate("test.chooseInMenu('Show the picture again'); 1")
         time.sleep(2)
         state = self.desktop.state()
-        self.check("The menu shows the picture again", state["hasBoard"] and state["drawings"] == drawn)
+        self.check(
+            "The menu shows the picture again",
+            state["hasBoard"] and state["drawings"] == drawn,
+        )
 
     def check_sync(self, answer, recording, began):
         """Compares when words were really heard with when their drawings really appeared."""
-        result = self.desktop.run([self.listen, str(self.desktop.data), str(recording), "16000"], seconds=120)
-        heard = [(began + float(seconds), "".join(words(word)))
-                 for seconds, word in (line.split(" ", 1) for line in result.stdout.splitlines())]
+        result = self.desktop.run(
+            [self.listen, str(self.desktop.data), str(recording), "16000"], seconds=120
+        )
+        heard = [
+            (began + float(seconds), "".join(words(word)))
+            for seconds, word in (
+                line.split(" ", 1) for line in result.stdout.splitlines()
+            )
+        ]
         if not heard:
             raise Problem(f"Nothing was heard. {result.stderr[-200:]}")
         drawn = self.desktop.evaluate("test.drawn")
         first = min(drawing["time"] for drawing in drawn) - heard[0][0]
-        self.check("Drawings wait for the voice", first > -0.3, f"the first one after {first:.1f} s")
+        self.check(
+            "Drawings wait for the voice",
+            first > -0.3,
+            f"the first one after {first:.1f} s",
+        )
         distances, missing = [], []
         for label, word in words_of_drawings(answer):
             times = [time for time, other in heard if word and other.startswith(word)]
@@ -404,29 +545,63 @@ class Test:
                 missing.append(label)
             for drawing in drawn:
                 if drawing["label"] == label and times:
-                    distances.append((min((drawing["time"] - time for time in times), key=abs), label))
+                    distances.append(
+                        (
+                            min((drawing["time"] - time for time in times), key=abs),
+                            label,
+                        )
+                    )
         if missing:
-            self.say(f"     not compared, because the voice doesn't say it nearby: {', '.join(missing)}")
+            self.say(
+                f"     not compared, because the voice doesn't say it nearby: {', '.join(missing)}"
+            )
         if not distances:
-            self.check("Drawings appear with their words", False, "there was nothing to compare")
+            self.check(
+                "Drawings appear with their words",
+                False,
+                "there was nothing to compare",
+            )
             return
-        self.say("     " + ", ".join(f"{label} {distance:+.1f} s" for distance, label in distances))
+        self.say(
+            "     "
+            + ", ".join(f"{label} {distance:+.1f} s" for distance, label in distances)
+        )
         worst, label = max(distances, key=lambda pair: abs(pair[0]))
-        self.check("Drawings appear with their words", abs(worst) <= MAX_DISTANCE,
-                   f"{len(distances)} compared, “{label}” is the furthest with {worst:+.1f} s")
+        self.check(
+            "Drawings appear with their words",
+            abs(worst) <= MAX_DISTANCE,
+            f"{len(distances)} compared, “{label}” is the furthest with {worst:+.1f} s",
+        )
 
     def test_flow(self):
         """Looks back at all answers."""
         pauses = re.findall(r"the voice paused for ([\d.]+) s (.*)", self.app_log())
-        inside = [float(seconds) for seconds, place in pauses if place == "within a sentence"]
-        between = [float(seconds) for seconds, place in pauses if place == "between sentences"]
-        self.check("No pause at a comma", max(inside, default=0) <= MAX_PAUSE,
-                   f"{len(inside)} sentences were split, longest pause {max(inside, default=0):.2f} s")
-        self.say(f"     longest pause between sentences {max(between, default=0):.2f} s")
+        inside = [
+            float(seconds) for seconds, place in pauses if place == "within a sentence"
+        ]
+        between = [
+            float(seconds) for seconds, place in pauses if place == "between sentences"
+        ]
+        self.check(
+            "No pause at a comma",
+            max(inside, default=0) <= MAX_PAUSE,
+            f"{len(inside)} sentences were split, longest pause {max(inside, default=0):.2f} s",
+        )
+        self.say(
+            f"     longest pause between sentences {max(between, default=0):.2f} s"
+        )
         # Whoever asks for another style may well hear “Sure”.
-        empty = [text for entry in self.history() if "[STYLE:" not in entry["answer"]
-                 if FILLER.match(text := spoken(entry["answer"]))]
-        self.check("Answers begin with something useful", not empty, "; ".join(text[:40] for text in empty))
+        empty = [
+            text
+            for entry in self.history()
+            if "[STYLE:" not in entry["answer"]
+            if FILLER.match(text := spoken(entry["answer"]))
+        ]
+        self.check(
+            "Answers begin with something useful",
+            not empty,
+            "; ".join(text[:40] for text in empty),
+        )
 
     def test_typed(self):
         self.command("ask", "What is the battery level?")
@@ -435,9 +610,15 @@ class Test:
     def test_page(self):
         """The answer is far below what the window shows."""
         page = self.desktop.folder / "rules.txt"
-        rules = "".join(f"Rule {number}: Goods come back within a month.\n" for number in range(1, 301))
+        rules = "".join(
+            f"Rule {number}: Goods come back within a month.\n"
+            for number in range(1, 301)
+        )
         page.write_text(f"{rules}The refund code is MARMALADE 42.\n")
-        window = self.desktop.start("page", ["zenity", "--text-info", "--title=Shop rules", f"--filename={page}"])
+        window = self.desktop.start(
+            "page",
+            ["zenity", "--text-info", "--title=Shop rules", f"--filename={page}"],
+        )
         self.desktop.evaluate("test.hidePicture(); 1")
         time.sleep(2.5)
         self.command("ask", "What is the refund code on this page?")
@@ -445,7 +626,10 @@ class Test:
         self.desktop.picture("whole-page")
         window.terminate()
         self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
-        self.check("Reads what is below the visible part", "marmalade" in entry["answer"].lower())
+        self.check(
+            "Reads what is below the visible part",
+            "marmalade" in entry["answer"].lower(),
+        )
         reads = re.findall(r"read \d+ elements of the page in [\d.]+ s", self.app_log())
         self.say(f"     {reads[-1] if reads else 'nothing was read'}")
 
@@ -453,27 +637,52 @@ class Test:
         """Linux Buddy asks to scroll, and goes on by itself once that has happened."""
         page = self.desktop.folder / "prices.txt"
         # Lines of different lengths, as in a real text.
-        page.write_text("".join(f"{number} " + "goods " * (number * 7 % 13) + "\n" for number in range(1, 301)))
-        window = self.desktop.start("prices", ["zenity", "--text-info", "--title=Prices", "--width=1200",
-                                               "--height=900", f"--filename={page}"])
+        page.write_text(
+            "".join(
+                f"{number} " + "goods " * (number * 7 % 13) + "\n"
+                for number in range(1, 301)
+            )
+        )
+        window = self.desktop.start(
+            "prices",
+            [
+                "zenity",
+                "--text-info",
+                "--title=Prices",
+                "--width=1200",
+                "--height=900",
+                f"--filename={page}",
+            ],
+        )
         self.desktop.evaluate("test.hidePicture(); test.move(960, 600); 1")
         time.sleep(2.5)
         self.command("ask", "Show me the prices on this page.")
         try:
-            wait_until(lambda: self.phase() == "waitingForScroll", 40, "Asking to scroll")
+            wait_until(
+                lambda: self.phase() == "waitingForScroll", 40, "Asking to scroll"
+            )
             self.next_answer(5)
             self.desktop.picture("asks-to-scroll")
             self.desktop.evaluate("test.move(900, 500); 1")
             time.sleep(3)
-            self.check("Moving the mouse is not scrolling", self.phase() == "waitingForScroll", self.phase())
+            self.check(
+                "Moving the mouse is not scrolling",
+                self.phase() == "waitingForScroll",
+                self.phase(),
+            )
             self.desktop.evaluate("test.scroll(960, 600, 6); 1")
             start = time.monotonic()
             wait_until(lambda: self.phase() == "thinking", 10, "Noticing the scrolling")
-            self.check("Notices the scrolling", True, f"after {time.monotonic() - start:.1f} s")
+            self.check(
+                "Notices the scrolling", True, f"after {time.monotonic() - start:.1f} s"
+            )
             self.arrow_at(ROWS["guide"])
             self.desktop.picture("scrolled")
             self.next_answer()
-            self.check("Goes on after the scrolling", self.history()[-1]["question"] == "After scrolling")
+            self.check(
+                "Goes on after the scrolling",
+                self.history()[-1]["question"] == "After scrolling",
+            )
         finally:
             window.terminate()
             self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
@@ -481,9 +690,23 @@ class Test:
     def test_follow(self):
         """A mark stays on its target while the user scrolls, and goes away with the window."""
         page = self.desktop.folder / "list.txt"
-        page.write_text("".join(f"{number} " + "goods " * (number * 7 % 13) + "\n" for number in range(1, 301)))
-        window = self.desktop.start("list", ["zenity", "--text-info", "--title=List", "--width=1200",
-                                             "--height=900", f"--filename={page}"])
+        page.write_text(
+            "".join(
+                f"{number} " + "goods " * (number * 7 % 13) + "\n"
+                for number in range(1, 301)
+            )
+        )
+        window = self.desktop.start(
+            "list",
+            [
+                "zenity",
+                "--text-info",
+                "--title=List",
+                "--width=1200",
+                "--height=900",
+                f"--filename={page}",
+            ],
+        )
         self.desktop.evaluate("test.hidePicture(); test.move(1400, 600); 1")
         time.sleep(2.5)
         left, top, right, bottom = 380, 600, 700, 660
@@ -492,25 +715,44 @@ class Test:
         def inside(name, down=0):
             """What the box surrounds, without its line and the arrow that has drawn it."""
             with Image.open(self.desktop.picture(name)) as picture:
-                return picture.convert("RGB").crop((left + 10, top + down + 10, right - 40, bottom + down - 10)).tobytes()
+                return (
+                    picture.convert("RGB")
+                    .crop((left + 10, top + down + 10, right - 40, bottom + down - 10))
+                    .tobytes()
+                )
+
         try:
             self.desktop.evaluate(f"test.drawBox({left}, {top}, {right}, {bottom}); 1")
-            wait_until(lambda: not self.desktop.state()["isDrawing"], 5, "The end of the drawing")
+            wait_until(
+                lambda: not self.desktop.state()["isDrawing"],
+                5,
+                "The end of the drawing",
+            )
             target = inside("mark")
             self.desktop.evaluate("test.scroll(1400, 600, 3); 1")
             time.sleep(1.5)
             places = self.desktop.evaluate(moved)
-            is_right = len(places) == 1 and places[0] < 0 and inside("mark-scrolled", round(places[0])) == target
+            is_right = (
+                len(places) == 1
+                and places[0] < 0
+                and inside("mark-scrolled", round(places[0])) == target
+            )
             self.check("A mark stays on its target", is_right, f"moved by {places}")
             self.desktop.evaluate("test.scroll(1400, 600, 30); 1")
             time.sleep(2)
             self.desktop.evaluate("test.scroll(1400, 600, -40); 1")
             time.sleep(2)
             places = self.desktop.evaluate(moved)
-            self.check("It is back after scrolling there and back", places == [0], f"moved by {places}")
+            self.check(
+                "It is back after scrolling there and back",
+                places == [0],
+                f"moved by {places}",
+            )
             window.terminate()
             window.wait(timeout=5)
-            wait_until(lambda: not self.desktop.evaluate(moved), 3, "The end of the mark")
+            wait_until(
+                lambda: not self.desktop.evaluate(moved), 3, "The end of the mark"
+            )
             self.check("It goes away with the window", True)
         finally:
             window.terminate()
@@ -519,21 +761,35 @@ class Test:
     def test_typing(self):
         """A guide goes on by itself after typing and after a key, but not after a click."""
         log = "name"
-        window = self.desktop.start(log, ["zenity", "--entry", "--title=Name", "--text=Your name"])
+        window = self.desktop.start(
+            log, ["zenity", "--entry", "--title=Name", "--text=Your name"]
+        )
         self.desktop.evaluate("test.hidePicture(); 1")
         time.sleep(2.5)
 
         def press(*keys):
-            self.desktop.evaluate(f"test.keys({list(keys)}, true); test.keys({list(keys)[::-1]}, false); 1")
+            self.desktop.evaluate(
+                f"test.keys({list(keys)}, true); test.keys({list(keys)[::-1]}, false); 1"
+            )
+
         try:
             self.command("ask", "Guide me through it. How do I enter my name?")
-            wait_until(lambda: self.phase() == "waitingForKeys", 40, "Waiting for the typing")
+            wait_until(
+                lambda: self.phase() == "waitingForKeys", 40, "Waiting for the typing"
+            )
             self.next_answer(5)
-            self.check("The plan stays silent", "PLAN" not in (self.desktop.state()["caption"] or ""))
+            self.check(
+                "The plan stays silent",
+                "PLAN" not in (self.desktop.state()["caption"] or ""),
+            )
             # A click outside of the field, whose movement and buttons are no keys.
             self.desktop.evaluate("test.click(960, 900); 1")
             time.sleep(3.5)
-            self.check("The mouse is not typing", self.phase() == "waitingForKeys", self.phase())
+            self.check(
+                "The mouse is not typing",
+                self.phase() == "waitingForKeys",
+                self.phase(),
+            )
             for letter in b"Ada":
                 press(letter)
                 time.sleep(1.5)
@@ -541,29 +797,45 @@ class Test:
                     raise Problem("It did not wait for the end of the typing")
             start = time.monotonic()
             wait_until(lambda: self.phase() == "thinking", 5, "Noticing the typing")
-            self.check("Notices the end of the typing", True, f"{1.5 + time.monotonic() - start:.1f} s after the last key")
-            wait_until(lambda: self.phase() == "waitingForKeys", 40, "Waiting for the key")
+            self.check(
+                "Notices the end of the typing",
+                True,
+                f"{1.5 + time.monotonic() - start:.1f} s after the last key",
+            )
+            wait_until(
+                lambda: self.phase() == "waitingForKeys", 40, "Waiting for the key"
+            )
             self.next_answer(5)
             self.desktop.picture("waits-for-a-key")
             press(0xFF0D)
             wait_until(lambda: self.phase() == "thinking", 5, "Noticing the key")
             self.next_answer()
-            self.check("Goes on after a key", self.history()[-1]["question"] == "After pressing a key")
+            self.check(
+                "Goes on after a key",
+                self.history()[-1]["question"] == "After pressing a key",
+            )
             window.wait(timeout=5)
             text = (self.desktop.folder / f"{log}.log").read_text().strip().splitlines()
-            self.check("The app gets the keys as well", text[-1:] == ["Ada"], str(text[-1:]))
+            self.check(
+                "The app gets the keys as well", text[-1:] == ["Ada"], str(text[-1:])
+            )
         finally:
             window.terminate()
             self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
 
     def test_loading(self):
         """A page that loads slowly after a click. The user has nothing to do until it is there."""
-        window = subprocess.Popen(["zenity", "--text-info", "--title=Slow", "--width=1200", "--height=900"],
-                                  stdin=subprocess.PIPE, text=True, env=self.desktop.environment)
+        window = subprocess.Popen(
+            ["zenity", "--text-info", "--title=Slow", "--width=1200", "--height=900"],
+            stdin=subprocess.PIPE,
+            text=True,
+            env=self.desktop.environment,
+        )
 
         def show(text):
             window.stdin.write(text)
             window.stdin.flush()
+
         show("Link to the slow page\n")
         self.desktop.evaluate("test.hidePicture(); 1")
         time.sleep(2.5)
@@ -574,21 +846,47 @@ class Test:
             self.desktop.evaluate("test.click(960, 600); 1")
             self.next_answer()
             time.sleep(2)
-            self.check("Waits while nothing has changed", self.phase() == "thinking", self.phase())
-            show("".join(f"{number} " + "goods " * (number * 7 % 23) + "\n" for number in range(1, 80)))
+            self.check(
+                "Waits while nothing has changed",
+                self.phase() == "thinking",
+                self.phase(),
+            )
+            show(
+                "".join(
+                    f"{number} " + "goods " * (number * 7 % 23) + "\n"
+                    for number in range(1, 80)
+                )
+            )
             start = time.monotonic()
             wait_until(lambda: self.phase() == "speaking", 9, "Noticing the page")
-            self.check("Goes on once the page is there", True, f"speaks after {time.monotonic() - start:.1f} s")
+            self.check(
+                "Goes on once the page is there",
+                True,
+                f"speaks after {time.monotonic() - start:.1f} s",
+            )
             self.next_answer()
-            self.check("Looks again by itself", self.history()[-1]["question"] == "After waiting")
+            self.check(
+                "Looks again by itself",
+                self.history()[-1]["question"] == "After waiting",
+            )
         finally:
             window.terminate()
             self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
 
     def test_command(self):
         """A long command that stays visible until it is typed, and then runs for a while, as in a terminal."""
-        window = subprocess.Popen(["zenity", "--text-info", "--title=Terminal", "--width=1200", "--height=900"],
-                                  stdin=subprocess.PIPE, text=True, env=self.desktop.environment)
+        window = subprocess.Popen(
+            [
+                "zenity",
+                "--text-info",
+                "--title=Terminal",
+                "--width=1200",
+                "--height=900",
+            ],
+            stdin=subprocess.PIPE,
+            text=True,
+            env=self.desktop.environment,
+        )
 
         def show(text):
             window.stdin.write(text)
@@ -596,36 +894,66 @@ class Test:
 
         def press_a_key():
             # Enter would close this window.
-            self.desktop.evaluate("test.keys([0x61], true); test.keys([0x61], false); 1")
+            self.desktop.evaluate(
+                "test.keys([0x61], true); test.keys([0x61], false); 1"
+            )
+
         show("[ada@computer:~]$ update\n")
         self.desktop.evaluate("test.hidePicture(); 1")
         time.sleep(2.5)
         try:
             self.command("ask", "Guide me through it. How do I run the update?")
-            wait_until(lambda: self.phase() == "waitingForKeys", 40, "Waiting for the command")
+            wait_until(
+                lambda: self.phase() == "waitingForKeys", 40, "Waiting for the command"
+            )
             answer = self.next_answer(5)["answer"]
             written = re.search(r"\[COMMAND\](.*)\[/COMMAND\]", answer)
             card = self.desktop.state()["command"]
-            self.check("Shows the whole command", bool(written and card) and card["text"] == written[1].strip()
-                       and not card["isCut"], card["text"] if card else "no card")
+            self.check(
+                "Shows the whole command",
+                bool(written and card)
+                and card["text"] == written[1].strip()
+                and not card["isCut"],
+                card["text"] if card else "no card",
+            )
             self.desktop.picture("command")
-            self.desktop.evaluate(f"test.click({card['copy']['x']}, {card['copy']['y']}); 1")
+            self.desktop.evaluate(
+                f"test.click({card['copy']['x']}, {card['copy']['y']}); 1"
+            )
             time.sleep(0.5)
             self.check("Copies the command", self.copied() == card["text"])
             time.sleep(3)
-            self.check("Copying is not typing", self.phase() == "waitingForKeys", self.phase())
+            self.check(
+                "Copying is not typing", self.phase() == "waitingForKeys", self.phase()
+            )
             press_a_key()
             wait_until(lambda: self.phase() == "thinking", 10, "Noticing the typing")
-            self.check("The command stays while Claude looks", self.desktop.state()["command"] is not None)
-            wait_until(lambda: self.phase() == "waitingForEnd", 40, "Waiting for the end")
+            self.check(
+                "The command stays while Claude looks",
+                self.desktop.state()["command"] is not None,
+            )
+            wait_until(
+                lambda: self.phase() == "waitingForEnd", 40, "Waiting for the end"
+            )
             self.next_answer(5)
-            self.check("The command goes away once it runs", self.desktop.state()["command"] is None)
+            self.check(
+                "The command goes away once it runs",
+                self.desktop.state()["command"] is None,
+            )
             time.sleep(4)
-            self.check("Waits while the command is running", self.phase() == "waitingForEnd", self.phase())
+            self.check(
+                "Waits while the command is running",
+                self.phase() == "waitingForEnd",
+                self.phase(),
+            )
             show("[ada@computer:~]$\n")
             start = time.monotonic()
             wait_until(lambda: self.phase() == "thinking", 10, "Noticing the end")
-            self.check("Notices that the command has finished", True, f"after {time.monotonic() - start:.1f} s")
+            self.check(
+                "Notices that the command has finished",
+                True,
+                f"after {time.monotonic() - start:.1f} s",
+            )
             self.next_answer()
             self.show_command_again(card["text"])
         finally:
@@ -641,35 +969,53 @@ class Test:
         self.calm_down()
         self.open_menu()
         # The newest answer has no command, so the one with the command is further down.
-        self.desktop.evaluate("test.openRecent(item => item.menu._getMenuItems().length > 1); 1")
+        self.desktop.evaluate(
+            "test.openRecent(item => item.menu._getMenuItems().length > 1); 1"
+        )
         time.sleep(1)
         self.desktop.picture("menu-command")
         self.desktop.evaluate("test.chooseInMenu('Show the command again'); 1")
         time.sleep(1)
         card = self.desktop.state()["command"]
         self.check("The menu shows the command again", card and card["text"] == command)
-        self.desktop.evaluate(f"test.click({card['close']['x']}, {card['close']['y']}); 1")
+        self.desktop.evaluate(
+            f"test.click({card['close']['x']}, {card['close']['y']}); 1"
+        )
         time.sleep(0.5)
         self.check("The card can be closed", self.desktop.state()["command"] is None)
         self.desktop.evaluate("test.buddy()._command.show('cd /tmp\\nls', null); 1")
         card = self.desktop.state()["command"]
-        self.check("Several lines can't be copied, because pasting could run them", card["text"] == "cd /tmp\nls"
-                   and card["copy"] is None)
+        self.check(
+            "Several lines can't be copied, because pasting could run them",
+            card["text"] == "cd /tmp\nls" and card["copy"] is None,
+        )
         self.desktop.evaluate("test.buddy()._command.hide(); 1")
 
     def test_stop(self):
         self.command("ask", "Tell me in detail what every setting on this page does.")
         wait_until(lambda: self.phase() == "speaking", 40, "The voice")
-        self.check("The icon shows bars while Linux Buddy speaks", self.desktop.state()["hasBars"])
+        self.check(
+            "The icon shows bars while Linux Buddy speaks",
+            self.desktop.state()["hasBars"],
+        )
         time.sleep(1)
         start = time.monotonic()
-        self.desktop.evaluate(f"test.keys({list(TALK)}, true); test.later(60, () => test.keys({list(reversed(TALK))}, false)); 1")
+        self.desktop.evaluate(
+            f"test.keys({list(TALK)}, true); test.later(60, () => test.keys({list(reversed(TALK))}, false)); 1"
+        )
         wait_until(lambda: self.phase() == "idle", 5, "Stopping with a tap")
-        self.check("A tap on the key stops the answer", True, f"after {time.monotonic() - start:.1f} s")
+        self.check(
+            "A tap on the key stops the answer",
+            True,
+            f"after {time.monotonic() - start:.1f} s",
+        )
 
     def test_release(self):
         """People let go of the keys in any order. GNOME reports it only if the last key comes up first."""
-        for name, keys, phase in (("ask", TALK, "listening"), ("dictate", DICTATE, "dictating")):
+        for name, keys, phase in (
+            ("ask", TALK, "listening"),
+            ("dictate", DICTATE, "dictating"),
+        ):
             missed, wrong_icon = [], []
             for order in itertools.permutations(keys):
                 self.desktop.evaluate(f"test.keys({list(keys)}, true); 1")
@@ -686,10 +1032,18 @@ class Test:
                 # The other keys come up a little later.
                 time.sleep(0.3)
                 self.calm_down()
-            self.check(f"Stops when you let go of the keys to {name}", not missed,
-                       f"but not in the order {', '.join(missed)}" if missed else "in every order")
-            self.check("The icon is orange only while the microphone is on", not wrong_icon,
-                       f"but not in the order {', '.join(wrong_icon)}" if wrong_icon else "")
+            self.check(
+                f"Stops when you let go of the keys to {name}",
+                not missed,
+                f"but not in the order {', '.join(missed)}"
+                if missed
+                else "in every order",
+            )
+            self.check(
+                "The icon is orange only while the microphone is on",
+                not wrong_icon,
+                f"but not in the order {', '.join(wrong_icon)}" if wrong_icon else "",
+            )
 
     def test_silence(self):
         """A lost release must not record for minutes, but whoever holds the keys may think in peace."""
@@ -697,20 +1051,27 @@ class Test:
         time.sleep(1)
         self.desktop.picture("dictating")
         time.sleep(12)
-        self.check("Keeps listening while you hold the keys", self.phase() == "dictating")
+        self.check(
+            "Keeps listening while you hold the keys", self.phase() == "dictating"
+        )
         self.desktop.evaluate(f"test.release({list(DICTATE)}, 70); 1")
         self.calm_down()
         self.command("dictate", "toggle")
         wait_until(lambda: self.phase() == "dictating", 5, "Listening")
         start = time.monotonic()
         wait_until(lambda: self.phase() != "dictating", 15, "Stopping after a silence")
-        self.check("Stops after a long silence", True, f"after {time.monotonic() - start:.0f} s")
+        self.check(
+            "Stops after a long silence",
+            True,
+            f"after {time.monotonic() - start:.0f} s",
+        )
 
     def test_dictation(self):
         self.dictate("Dictation into another app")
 
     def test_menu(self):
         """The keys of apps normally do nothing while a menu of the desktop is open."""
+
         def open_calendar():
             self.desktop.evaluate("test.click(960, 14); 1")
             wait_until(self.has_calendar, 5, "Opening the calendar")
@@ -719,6 +1080,7 @@ class Test:
             wait_until(lambda: self.phase() == "dictating", 5, "Listening")
             self.check("The calendar stays open while you speak", self.has_calendar())
             self.desktop.picture("dictating-with-calendar")
+
         self.dictate("Dictation while the calendar is open", open_calendar, look)
 
     def has_calendar(self):
@@ -726,7 +1088,9 @@ class Test:
 
     def dictate(self, name, prepare=None, during=None):
         log = f"dictation-{len(self.lines)}"
-        window = self.desktop.start(log, ["zenity", "--entry", "--title=Dictation", "--text=Text"])
+        window = self.desktop.start(
+            log, ["zenity", "--entry", "--title=Dictation", "--text=Text"]
+        )
         time.sleep(2.5)
         self.desktop.evaluate("test.hidePicture(); 1")
         if prepare:
@@ -736,7 +1100,9 @@ class Test:
         wait_until(lambda: self.phase() == "idle", 20, "The dictation")
         time.sleep(1)
         self.desktop.picture(log)
-        self.desktop.evaluate("test.keys([0xff0d], true); test.keys([0xff0d], false); 1")
+        self.desktop.evaluate(
+            "test.keys([0xff0d], true); test.keys([0xff0d], false); 1"
+        )
         window.wait(timeout=5)
         text = (self.desktop.folder / f"{log}.log").read_text().strip().splitlines()
         share = likeness(SPEECH["dictation"][1], text[-1] if text else "")
@@ -745,7 +1111,9 @@ class Test:
     def test_style(self):
         self.hold(TALK, "style")
         self.next_answer()
-        style = wait_until(lambda: self.settings().get("answer_style"), 5, "Remembering the wish")
+        style = wait_until(
+            lambda: self.settings().get("answer_style"), 5, "Remembering the wish"
+        )
         self.check("Remembers how you like the answers", True, f"“{style}”")
 
     def settings(self):
@@ -756,15 +1124,22 @@ class Test:
         time.sleep(20)
         state = self.desktop.state()
         self.check("Arrow hides when nobody uses it", not state["isVisible"])
-        self.check("Captions and suggestions go away", state["caption"] is None and not state["suggestions"])
+        self.check(
+            "Captions and suggestions go away",
+            state["caption"] is None and not state["suggestions"],
+        )
         self.desktop.picture("nothing-left")
 
     def test_window(self):
         self.open_menu()
         self.desktop.picture("menu")
         recent = self.desktop.evaluate("test.recent()")
-        self.check("Last questions in the menu", [entry["question"] for entry in recent]
-                   == [entry["question"] for entry in self.history()[:-4:-1]], f"{len(recent)} questions")
+        self.check(
+            "Last questions in the menu",
+            [entry["question"] for entry in recent]
+            == [entry["question"] for entry in self.history()[:-4:-1]],
+            f"{len(recent)} questions",
+        )
         self.desktop.evaluate("test.openRecent(); 1")
         time.sleep(1)
         self.desktop.picture("menu-answer")
@@ -776,18 +1151,32 @@ class Test:
             title = self.front_window()
             # GNOME translates the title of the about dialog.
             is_about = title not in (None, "Linux Buddy Settings")
-            self.check(f"{entry} in the menu", title and is_about == entry.startswith("About"), title or "no window")
+            self.check(
+                f"{entry} in the menu",
+                title and is_about == entry.startswith("About"),
+                title or "no window",
+            )
             self.close_windows()
-        self.check("History", len(self.history()) >= 8, f"{len(self.history())} answers")
+        self.check(
+            "History", len(self.history()) >= 8, f"{len(self.history())} answers"
+        )
 
     def test_deleting(self):
         self.command("settings")
         time.sleep(2)
-        for keys in ([0xffe9, 0x64], [0xff0d]):  # Alt and D, then Enter for the question whether it is meant
-            self.desktop.evaluate(f"test.keys({keys}, true); test.keys({keys[::-1]}, false); 1")
+        for keys in (
+            [0xFFE9, 0x64],
+            [0xFF0D],
+        ):  # Alt and D, then Enter for the question whether it is meant
+            self.desktop.evaluate(
+                f"test.keys({keys}, true); test.keys({keys[::-1]}, false); 1"
+            )
             time.sleep(1)
             self.desktop.picture(f"deleting-{len(keys)}")
-        self.check("Delete All", not self.history() and not self.desktop.evaluate("test.recent()"))
+        self.check(
+            "Delete All",
+            not self.history() and not self.desktop.evaluate("test.recent()"),
+        )
         self.close_windows()
 
     def open_menu(self):
@@ -797,10 +1186,13 @@ class Test:
     def front_window(self):
         """The title of the window in front, if it belongs to Linux Buddy."""
         return self.desktop.evaluate(
-            "const w = global.display.focus_window; w?.get_wm_class()?.includes('linuxbuddy') ? w.title : null")
+            "const w = global.display.focus_window; w?.get_wm_class()?.includes('linuxbuddy') ? w.title : null"
+        )
 
     def close_windows(self):
-        self.desktop.evaluate("global.get_window_actors().forEach(a => a.meta_window.delete(global.get_current_time())); 1")
+        self.desktop.evaluate(
+            "global.get_window_actors().forEach(a => a.meta_window.delete(global.get_current_time())); 1"
+        )
         time.sleep(1)
 
     def cost(self):
@@ -813,9 +1205,15 @@ class Test:
             for tally in models.values():
                 for name in answers:
                     answers[name] += tally.get(name, 0)
-        dollars = (answers["input"] * 2 + answers["stored"] * 2.5 + answers["recalled"] * 0.1
-                   + answers["output"] * 10) / 1e6
-        self.say(f"\nCost of these answers: ${dollars:.3f} for {answers['answers']}, {answers}")
+        dollars = (
+            answers["input"] * 2
+            + answers["stored"] * 2.5
+            + answers["recalled"] * 0.1
+            + answers["output"] * 10
+        ) / 1e6
+        self.say(
+            f"\nCost of these answers: ${dollars:.3f} for {answers['answers']}, {answers}"
+        )
 
     def run_all(self):
         self.step("Start", self.test_start)
@@ -851,26 +1249,55 @@ class Test:
 def record_speech(desktop, speak, models):
     folder = desktop.folder / "speech"
     folder.mkdir()
-    text = "".join(f"{name}|{language}|{line}\n" for name, (language, line) in SPEECH.items())
-    subprocess.run([speak, str(models), str(folder)], input=text, text=True, check=True,
-                   env=desktop.environment, stderr=subprocess.DEVNULL, timeout=120)
+    text = "".join(
+        f"{name}|{language}|{line}\n" for name, (language, line) in SPEECH.items()
+    )
+    subprocess.run(
+        [speak, str(models), str(folder)],
+        input=text,
+        text=True,
+        check=True,
+        env=desktop.environment,
+        stderr=subprocess.DEVNULL,
+        timeout=120,
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("linux-buddy-test"))
-    parser.add_argument("--data", type=Path,
-                        default=Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "linux-buddy",
-                        help="folder with the speech models, which is only read")
-    parser.add_argument("--pretend", metavar="URL", help="stand-in for Claude, for development builds")
-    parser.add_argument("--without-comparison", action="store_true", help="leave out the other models")
+    parser.add_argument(
+        "--data",
+        type=Path,
+        default=Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+        / "linux-buddy",
+        help="folder with the speech models, which is only read",
+    )
+    parser.add_argument(
+        "--pretend", metavar="URL", help="stand-in for Claude, for development builds"
+    )
+    parser.add_argument(
+        "--without-comparison", action="store_true", help="leave out the other models"
+    )
     options = parser.parse_args()
-    tools = {name: os.environ[f"BUDDY_TEST_{name.upper()}"] for name in
-             ("app", "examples", "data_dirs", "portals", "portal", "portal_gnome", "bus_config")}
+    tools = {
+        name: os.environ[f"BUDDY_TEST_{name.upper()}"]
+        for name in (
+            "app",
+            "examples",
+            "data_dirs",
+            "portals",
+            "portal",
+            "portal_gnome",
+            "bus_config",
+        )
+    }
     models = options.data / "models"
     if not models.is_dir():
         sys.exit(f"The speech models are missing in {models}.")
-    keyring = os.environ.get("DBUS_SESSION_BUS_ADDRESS", f"unix:path=/run/user/{os.getuid()}/bus")
+    keyring = os.environ.get(
+        "DBUS_SESSION_BUS_ADDRESS", f"unix:path=/run/user/{os.getuid()}/bus"
+    )
     output = options.output.resolve()
 
     with Desktop(tools, output) as desktop:
@@ -881,14 +1308,26 @@ def main():
         test.keyring_bus = keyring
         test.listen = f"{tools['examples']}/listen"
         desktop.start("app", [tools["app"], "--background"], test.app_environment())
-        test.page = shutil.copy(HERE / "../../data/test-screen.png", desktop.folder / "screen.png")
-        test.next_page = shutil.copy(HERE / "next-screen.png", desktop.folder / "next-screen.png")
+        test.page = shutil.copy(
+            HERE / "../../data/test-screen.png", desktop.folder / "screen.png"
+        )
+        test.next_page = shutil.copy(
+            HERE / "next-screen.png", desktop.folder / "next-screen.png"
+        )
         test.run_all()
         if not options.without_comparison and test.history():
             test.say("\nOther models and smaller pictures")
-            result = desktop.run([f"{tools['examples']}/compare"], test.app_environment(), 900)
-            test.say(result.stdout if result.returncode == 0 else f"FAIL {result.stderr[-500:]}")
-    test.say(f"\n{'Everything works' if not test.failures else f'{test.failures} checks failed'}")
+            result = desktop.run(
+                [f"{tools['examples']}/compare"], test.app_environment(), 900
+            )
+            test.say(
+                result.stdout
+                if result.returncode == 0
+                else f"FAIL {result.stderr[-500:]}"
+            )
+    test.say(
+        f"\n{'Everything works' if not test.failures else f'{test.failures} checks failed'}"
+    )
     (output / "report.txt").write_text("\n".join(test.lines) + "\n")
     print(f"The report and the pictures are in {output}")
     sys.exit(bool(test.failures))

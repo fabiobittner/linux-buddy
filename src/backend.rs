@@ -243,7 +243,9 @@ impl Backend {
     ) -> Result<Self> {
         let config = Config::load(&config_file())?;
         let gnome = Arc::new(
-            Gnome::connect().await.context("Linux Buddy could not connect to the GNOME desktop")?,
+            Gnome::connect()
+                .await
+                .context("Linux Buddy could not connect to the GNOME desktop")?,
         );
         let (events_in, mut events_out) = mpsc::channel(64);
         let (session, commands) = mpsc::channel(16);
@@ -293,7 +295,11 @@ impl Backend {
         if let Err(error) = backend.gnome.set_look(&backend.config.look).await {
             tracing::warn!("{error:#}");
         }
-        if let Err(error) = backend.gnome.listen_for_suggestions(backend.session.clone()).await {
+        if let Err(error) = backend
+            .gnome
+            .listen_for_suggestions(backend.session.clone())
+            .await
+        {
             tracing::warn!("suggestions can't be clicked: {error:#}");
         }
         let menu = backend.updates.clone();
@@ -412,9 +418,12 @@ impl Backend {
                 Ok(())
             }
             Request::StopTest => self.stop_test().await,
-            Request::Conversation(command) => {
-                self.session.send(command).await.ok().context("the conversation stopped")
-            }
+            Request::Conversation(command) => self
+                .session
+                .send(command)
+                .await
+                .ok()
+                .context("the conversation stopped"),
         }
     }
 
@@ -436,7 +445,8 @@ impl Backend {
     async fn show_usage(&self) {
         let day = today();
         let summary = self.usage.summary(&day);
-        self.budget.update(&day, summary.month.dollars, self.config.monthly_limit);
+        self.budget
+            .update(&day, summary.month.dollars, self.config.monthly_limit);
         report(&self.updates, Update::Usage(summary)).await;
     }
 
@@ -497,34 +507,56 @@ impl Backend {
     }
 
     async fn check_screenshots(&self) -> Result<()> {
-        ensure!(self.gnome.may_take_screenshots().await, "GNOME does not allow them yet.");
+        ensure!(
+            self.gnome.may_take_screenshots().await,
+            "GNOME does not allow them yet."
+        );
         Ok(())
     }
 
     fn check_speech(&self) -> Result<()> {
-        ensure!(self.engines.is_some(), "The speech models or keys are missing.");
+        ensure!(
+            self.engines.is_some(),
+            "The speech models or keys are missing."
+        );
         Ok(())
     }
 
     async fn check_claude(&self) -> Result<()> {
-        let key = secrets::load(Service::Claude).await?.context("There is no API key yet.")?;
-        ensure!(!self.budget.is_used_up(&today()), "Your monthly limit is used up.");
-        Claude::with_key(&key, self.config.claude_model.as_str())?.check().await?;
+        let key = secrets::load(Service::Claude)
+            .await?
+            .context("There is no API key yet.")?;
+        ensure!(
+            !self.budget.is_used_up(&today()),
+            "Your monthly limit is used up."
+        );
+        Claude::with_key(&key, self.config.claude_model.as_str())?
+            .check()
+            .await?;
         Ok(())
     }
 
     async fn start_test(&mut self, with_claude: bool) -> Result<()> {
         self.stop_test().await?;
-        let real = self.parts.clone().context("Please finish the setup first.")?;
-        let keys = lock(&self.keys).clone().context("Please set up the keys first.")?;
+        let real = self
+            .parts
+            .clone()
+            .context("Please finish the setup first.")?;
+        let keys = lock(&self.keys)
+            .clone()
+            .context("Please set up the keys first.")?;
         let claude = if with_claude {
-            let key = secrets::load(Service::Claude).await?.context("There is no API key yet.")?;
+            let key = secrets::load(Service::Claude)
+                .await?
+                .context("There is no API key yet.")?;
             let (reports, budget) = (self.reports.clone(), Arc::clone(&self.budget));
             Some(ClaudeBench {
                 model: self.config.claude_model.clone(),
                 engine: Box::new(move |model| {
                     let claude = Claude::with_key(&key, model)?;
-                    Ok(claude.reporting_to(reports.clone()).within(Arc::clone(&budget)))
+                    Ok(claude
+                        .reporting_to(reports.clone())
+                        .within(Arc::clone(&budget)))
                 }),
             })
         } else {
@@ -576,7 +608,11 @@ impl Backend {
         };
         let sound = engines.voice.speak(VOICE_SAMPLE, "en").await?;
         let (sounds, playing) = mpsc::channel(1);
-        sounds.send(sound).await.ok().context("the sound was lost")?;
+        sounds
+            .send(sound)
+            .await
+            .ok()
+            .context("the sound was lost")?;
         drop(sounds);
         PipeWire.play(playing).await
     }
@@ -585,17 +621,26 @@ impl Backend {
         if self.shortcuts.is_some() {
             return Ok(());
         }
-        let Config { shortcut, dictation_shortcut, .. } = &self.config;
+        let Config {
+            shortcut,
+            dictation_shortcut,
+            ..
+        } = &self.config;
         let updates = self.updates.clone();
         let known = Arc::clone(&self.keys);
         let shortcuts = self
             .gnome
-            .listen_for_shortcuts(shortcut, dictation_shortcut, self.session.clone(), move |keys| {
-                *lock(&known) = Some(keys.clone());
-                if updates.try_send(Update::Shortcuts(keys)).is_err() {
-                    tracing::warn!("the window does not show the new keys");
-                }
-            })
+            .listen_for_shortcuts(
+                shortcut,
+                dictation_shortcut,
+                self.session.clone(),
+                move |keys| {
+                    *lock(&known) = Some(keys.clone());
+                    if updates.try_send(Update::Shortcuts(keys)).is_err() {
+                        tracing::warn!("the window does not show the new keys");
+                    }
+                },
+            )
             .await?;
         self.shortcuts = Some(shortcuts);
         Ok(())
@@ -646,21 +691,41 @@ impl Backend {
         };
         let parts = Arc::new(parts);
         self.parts = Some(Arc::clone(&parts));
-        self.session.send(Command::Use(parts)).await.ok().context("no conversation")?;
+        self.session
+            .send(Command::Use(parts))
+            .await
+            .ok()
+            .context("no conversation")?;
         self.set_up_shortcut().await
     }
 
     async fn engines(&mut self) -> Result<(Arc<dyn SpeechToText>, Arc<dyn TextToSpeech>)> {
         let is_current = self.engines.as_ref().is_some_and(|engines| {
             let (old, new) = (&engines.config, &self.config);
-            (old.speech, old.offline_voice, old.speaking_speed, &old.elevenlabs_voice)
-                == (new.speech, new.offline_voice, new.speaking_speed, &new.elevenlabs_voice)
+            (
+                old.speech,
+                old.offline_voice,
+                old.speaking_speed,
+                &old.elevenlabs_voice,
+            ) == (
+                new.speech,
+                new.offline_voice,
+                new.speaking_speed,
+                &new.elevenlabs_voice,
+            )
         });
         if !is_current {
             let (ears, voice) = self.speech().await?;
-            self.engines = Some(Engines { config: self.config.clone(), ears, voice });
+            self.engines = Some(Engines {
+                config: self.config.clone(),
+                ears,
+                voice,
+            });
         }
-        let engines = self.engines.as_ref().context("the speech engines are missing")?;
+        let engines = self
+            .engines
+            .as_ref()
+            .context("the speech engines are missing")?;
         Ok((Arc::clone(&engines.ears), Arc::clone(&engines.voice)))
     }
 
@@ -669,12 +734,19 @@ impl Backend {
     async fn speech(&self) -> Result<(Arc<dyn SpeechToText>, Arc<dyn TextToSpeech>)> {
         match self.config.speech {
             SpeechMode::Offline => {
-                let Config { offline_voice: voice, speaking_speed: speed, .. } = self.config;
+                let Config {
+                    offline_voice: voice,
+                    speaking_speed: speed,
+                    ..
+                } = self.config;
                 tokio::task::spawn_blocking(move || {
                     let data = data_dir();
                     let ears = Parakeet::load(&models::RECOGNITION.folder(&data))?;
                     let voice = Supertonic::load(&models::VOICE.folder(&data), voice, speed)?;
-                    Ok((Arc::new(ears) as Arc<dyn SpeechToText>, Arc::new(voice) as _))
+                    Ok((
+                        Arc::new(ears) as Arc<dyn SpeechToText>,
+                        Arc::new(voice) as _,
+                    ))
                 })
                 .await?
             }

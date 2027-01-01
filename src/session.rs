@@ -186,7 +186,9 @@ impl Action {
             Self::Wait => desktop.wait_for_change().await,
             Self::Finish { looks } => {
                 let factor = 1 << looks.min(MAX_DOUBLINGS);
-                desktop.wait_for_finish(FINISH_PAUSE * factor, FINISH_PATIENCE * factor).await
+                desktop
+                    .wait_for_finish(FINISH_PAUSE * factor, FINISH_PATIENCE * factor)
+                    .await
             }
         }
     }
@@ -315,7 +317,9 @@ impl Session {
     }
 
     fn parts(&self) -> Result<Arc<Parts>> {
-        self.parts.clone().context("Please finish the setup in the Linux Buddy window first.")
+        self.parts
+            .clone()
+            .context("Please finish the setup in the Linux Buddy window first.")
     }
 
     async fn start_listening(&mut self) -> Result<()> {
@@ -354,8 +358,12 @@ impl Session {
         if !matches!(self.state, State::Listening { .. }) {
             return Ok(());
         }
-        let State::Listening { recording, purpose, since, .. } =
-            std::mem::replace(&mut self.state, State::Idle)
+        let State::Listening {
+            recording,
+            purpose,
+            since,
+            ..
+        } = std::mem::replace(&mut self.state, State::Idle)
         else {
             return Ok(());
         };
@@ -370,7 +378,9 @@ impl Session {
                 announce(&parts, &self.events, Phase::Writing).await;
                 let ears = Arc::clone(&parts.ears);
                 self.state = State::Busy(Task(tokio::spawn(async move {
-                    Ok(Outcome::Dictated(ears.transcribe(recording.stop().await?).await?))
+                    Ok(Outcome::Dictated(
+                        ears.transcribe(recording.stop().await?).await?,
+                    ))
                 })));
                 Ok(())
             }
@@ -434,7 +444,12 @@ impl Session {
     }
 
     async fn finish_answer(&mut self, answer: Answer) -> Result<()> {
-        let Answer { exchange, next, has_acted, suggestions } = answer;
+        let Answer {
+            exchange,
+            next,
+            has_acted,
+            suggestions,
+        } = answer;
         send(&self.events, Event::Answered(exchange.clone())).await;
         self.history.push_back(exchange);
         // A guide keeps its beginning, where the user said what they want.
@@ -526,11 +541,18 @@ fn take_picture(parts: &Parts) -> Task<Result<View>> {
 async fn next_result(state: &mut State, parts: Option<&Parts>) -> Result<Outcome> {
     match state {
         State::Idle => std::future::pending().await,
-        State::Listening { recording, since, purpose, .. } => tokio::select! {
+        State::Listening {
+            recording,
+            since,
+            purpose,
+            ..
+        } => tokio::select! {
             () = silence(recording.as_ref(), parts) => Ok(Outcome::Unattended),
             result = longest_recording(*since, purpose) => result,
         },
-        State::Busy(task) => (&mut task.0).await.context("the answer stopped unexpectedly")?,
+        State::Busy(task) => (&mut task.0)
+            .await
+            .context("the answer stopped unexpectedly")?,
     }
 }
 
@@ -624,7 +646,8 @@ struct Reply {
 
 impl Reply {
     fn next(&self) -> Option<Action> {
-        self.action.or((self.has_next && self.has_pointed).then_some(Action::Click))
+        self.action
+            .or((self.has_next && self.has_pointed).then_some(Action::Click))
     }
 
     /// Whether a guide has gone on, so that the command of an earlier step is done. Who still has to
@@ -666,7 +689,12 @@ struct Part {
 
 impl Part {
     fn new(first: usize, text: &str, starts: Instant, length: Duration) -> Self {
-        Self { first, count: text.chars().count().max(1), starts, length }
+        Self {
+            first,
+            count: text.chars().count().max(1),
+            starts,
+            length,
+        }
     }
 
     /// When the voice reaches this letter of the sentence.
@@ -724,8 +752,12 @@ impl Turn {
         if is_new {
             send(&self.events, Event::Heard(question.clone())).await;
         }
-        let View { mut screens, window } =
-            (&mut view.0).await.context("the screenshot stopped unexpectedly")??;
+        let View {
+            mut screens,
+            window,
+        } = (&mut view.0)
+            .await
+            .context("the screenshot stopped unexpectedly")??;
         if trail.len() > 1 {
             screens = tokio::task::spawn_blocking(move || {
                 if let Err(error) = add_trail(&mut screens, &trail) {
@@ -748,7 +780,9 @@ impl Turn {
         let answering = async {
             tokio::try_join!(
                 async {
-                    let whole = self.understand(text_out, &screens, sentence_in, &watch).await?;
+                    let whole = self
+                        .understand(text_out, &screens, sentence_in, &watch)
+                        .await?;
                     if !is_new && whole.is_past_command() {
                         hide_command(&self.parts).await;
                     }
@@ -757,10 +791,17 @@ impl Turn {
                     Ok(())
                 },
                 async {
-                    let Parts { brain, desktop, reads_pages, .. } = &*self.parts;
+                    let Parts {
+                        brain,
+                        desktop,
+                        reads_pages,
+                        ..
+                    } = &*self.parts;
                     let window = window.as_deref().filter(|_| *reads_pages);
                     let page = window.map(|window| desktop.read_page(window));
-                    Ok(brain.answer(&question, &screens, &self.history, page, text_in).await?)
+                    Ok(brain
+                        .answer(&question, &screens, &self.history, page, text_in)
+                        .await?)
                 },
                 self.read_out(sentence_out, sound_in, scene_in, &watch),
                 self.perform(scene_out, &has_pointed),
@@ -791,7 +832,10 @@ impl Turn {
         Ok(Outcome::Answered(Answer {
             next: reply.next(),
             has_acted,
-            exchange: Exchange { question, answer: reply.text },
+            exchange: Exchange {
+                question,
+                answer: reply.text,
+            },
             suggestions: reply.suggestions,
         }))
     }
@@ -841,8 +885,16 @@ impl Turn {
                             since = said.len();
                         }
                         said.push(text.clone());
-                        let sentence = Sentence { text, language: language.clone(), cues, late };
-                        sentences.send(sentence).await.context("the voice stopped")?;
+                        let sentence = Sentence {
+                            text,
+                            language: language.clone(),
+                            cues,
+                            late,
+                        };
+                        sentences
+                            .send(sentence)
+                            .await
+                            .context("the voice stopped")?;
                         continue;
                     }
                     ReplyPart::Next => {
@@ -866,7 +918,9 @@ impl Turn {
                         continue;
                     }
                     ReplyPart::Running => {
-                        reply.action.get_or_insert(Action::Finish { looks: self.looks });
+                        reply
+                            .action
+                            .get_or_insert(Action::Finish { looks: self.looks });
                         continue;
                     }
                     ReplyPart::Style(style) => {
@@ -898,8 +952,16 @@ impl Turn {
                 anyhow::ensure!(!said.is_empty(), "Claude gave an empty answer.");
                 if !cues.is_empty() {
                     let (cues, late) = split_late(cues, &said, since, "");
-                    let sentence = Sentence { text: String::new(), language, cues, late };
-                    sentences.send(sentence).await.context("the voice stopped")?;
+                    let sentence = Sentence {
+                        text: String::new(),
+                        language,
+                        cues,
+                        late,
+                    };
+                    sentences
+                        .send(sentence)
+                        .await
+                        .context("the voice stopped")?;
                 }
                 return Ok(reply);
             }
@@ -914,15 +976,27 @@ impl Turn {
         watch: &Stopwatch,
     ) -> Result<()> {
         let mut has_started = false;
-        let mut track = Track { starts: Instant::now(), ends: None };
+        let mut track = Track {
+            starts: Instant::now(),
+            ends: None,
+        };
         // Every sentence so far, for drawings that arrive too late.
         let mut heard: Vec<(String, Vec<Part>)> = Vec::new();
-        while let Some(Sentence { text, language, mut cues, late }) = sentences.recv().await {
+        while let Some(Sentence {
+            text,
+            language,
+            mut cues,
+            late,
+        }) = sentences.recv().await
+        {
             for (index, cues) in late {
                 let (text, parts) = &heard[index];
                 let cues = place(text, cues).into_iter().map(|(position, cue)| {
                     let part = parts.iter().rfind(|part| part.first <= position);
-                    (part.map_or(track.starts, |part| part.time_of(position)), cue)
+                    (
+                        part.map_or(track.starts, |part| part.time_of(position)),
+                        cue,
+                    )
                 });
                 self.show(&scenes, track.starts, "", cues.collect()).await?;
             }
@@ -936,13 +1010,19 @@ impl Turn {
             }
             let mut cues = place(&text, cues);
             if text.is_empty() {
-                let cues = cues.into_iter().map(|(_, cue)| (track.starts, cue)).collect();
+                let cues = cues
+                    .into_iter()
+                    .map(|(_, cue)| (track.starts, cue))
+                    .collect();
                 self.show(&scenes, track.starts, &text, cues).await?;
                 continue;
             }
             // The user hears the beginning while the voice still prepares the rest.
-            let (beginning, rest) =
-                if is_first { split_for_quick_start(&text) } else { (text.as_str(), "") };
+            let (beginning, rest) = if is_first {
+                split_for_quick_start(&text)
+            } else {
+                (text.as_str(), "")
+            };
             let speaking = Instant::now();
             let sound = self.parts.voice.speak(beginning, &language).await?;
             let mut rest_sound = self.parts.voice.speak(rest, &language);
@@ -960,10 +1040,16 @@ impl Turn {
             let caption = if is_first { "" } else { &text };
             track.add(sound.length(), "between sentences");
             let part = Part::new(0, beginning, track.starts, sound.length());
-            let cues = cues.into_iter().map(|(at, cue)| (part.time_of(at), cue)).collect();
+            let cues = cues
+                .into_iter()
+                .map(|(at, cue)| (part.time_of(at), cue))
+                .collect();
             let mut parts = vec![part];
             self.show(&scenes, track.starts, caption, cues).await?;
-            sounds.send(sound).await.context("the loudspeaker stopped")?;
+            sounds
+                .send(sound)
+                .await
+                .context("the loudspeaker stopped")?;
             if !rest.is_empty() {
                 let sound = match early_rest {
                     Some(sound) => sound,
@@ -971,10 +1057,16 @@ impl Turn {
                 }?;
                 track.add(sound.length(), "within a sentence");
                 let part = Part::new(rest_starts, rest, track.starts, sound.length());
-                let cues = rest_cues.into_iter().map(|(at, cue)| (part.time_of(at), cue)).collect();
+                let cues = rest_cues
+                    .into_iter()
+                    .map(|(at, cue)| (part.time_of(at), cue))
+                    .collect();
                 parts.push(part);
                 self.show(&scenes, track.starts, "", cues).await?;
-                sounds.send(sound).await.context("the loudspeaker stopped")?;
+                sounds
+                    .send(sound)
+                    .await
+                    .context("the loudspeaker stopped")?;
             }
             heard.push((text.clone(), parts));
         }
@@ -993,7 +1085,10 @@ impl Turn {
         let caption = has_caption.then(|| (starts, Showing::Caption(text.to_owned())));
         let cues = cues.into_iter().map(|(at, cue)| (at, Showing::Cue(cue)));
         for (at, what) in caption.into_iter().chain(cues) {
-            scenes.send(Scene { at, what }).await.context("the drawing stopped")?;
+            scenes
+                .send(Scene { at, what })
+                .await
+                .context("the drawing stopped")?;
         }
         Ok(())
     }
@@ -1020,7 +1115,9 @@ impl Turn {
                 }
                 () = sleep_until(next), if !waiting.is_empty() => {}
             }
-            let Some(Scene { what, .. }) = waiting.pop_front() else { continue };
+            let Some(Scene { what, .. }) = waiting.pop_front() else {
+                continue;
+            };
             let result = match &what {
                 Showing::Caption(text) => desktop.caption(text).await,
                 Showing::Cue(Cue::Point(target)) => {
@@ -1151,7 +1248,8 @@ mod tests {
             Ok(())
         }
         async fn point(&self, target: &Target) -> Result<()> {
-            self.0.note(format!("point {} {}", target.monitor, target.label));
+            self.0
+                .note(format!("point {} {}", target.monitor, target.label));
             Ok(())
         }
         async fn open_board(&self, title: &str) -> Result<()> {
@@ -1195,7 +1293,8 @@ mod tests {
         }
         async fn wait_for_finish(&self, pause: Duration, patience: Duration) -> Result<()> {
             tokio::time::sleep(pause).await;
-            self.0.note(format!("finish {} {}", pause.as_secs(), patience.as_secs()));
+            self.0
+                .note(format!("finish {} {}", pause.as_secs(), patience.as_secs()));
             Ok(())
         }
         async fn settle(&self) {}
@@ -1227,12 +1326,15 @@ mod tests {
     #[async_trait]
     impl Recording for FakeRecording {
         async fn stop(self: Box<Self>) -> Result<Sound> {
-            Ok(Sound { rate: 1, samples: vec![] })
+            Ok(Sound {
+                rate: 1,
+                samples: vec![],
+            })
         }
         fn quiet(&self) -> Duration {
-            self.0
-                .quiet_since
-                .map_or(Duration::ZERO, |quiet| self.0.started.elapsed().saturating_sub(quiet))
+            self.0.quiet_since.map_or(Duration::ZERO, |quiet| {
+                self.0.started.elapsed().saturating_sub(quiet)
+            })
         }
         fn loudness(&self) -> tokio::sync::watch::Receiver<f64> {
             let (sender, receiver) = tokio::sync::watch::channel(0.0);
@@ -1257,7 +1359,11 @@ mod tests {
             while let Some(sound) = sounds.recv().await {
                 let seconds = self.0.started.elapsed().as_secs_f64();
                 self.0.note(format!("play {}", sound.rate));
-                self.0.sounds.lock().unwrap().push((seconds, sound.length().as_secs_f64()));
+                self.0
+                    .sounds
+                    .lock()
+                    .unwrap()
+                    .push((seconds, sound.length().as_secs_f64()));
                 tokio::time::sleep(sound.length()).await;
             }
             Ok(())
@@ -1278,7 +1384,10 @@ mod tests {
             tokio::time::sleep(self.0.voice_takes * text.len() as u32).await;
             // Every sentence takes three seconds.
             let rate = text.len() as u32;
-            Ok(Sound { rate, samples: vec![0; text.len() * 3] })
+            Ok(Sound {
+                rate,
+                samples: vec![0; text.len() * 3],
+            })
         }
     }
 
@@ -1333,7 +1442,11 @@ mod tests {
             let (commands, receiver) = mpsc::channel(8);
             let (sender, events) = mpsc::channel(256);
             tokio::spawn(Session::new(sender).run(receiver));
-            let mut rig = Self { world, commands, events };
+            let mut rig = Self {
+                world,
+                commands,
+                events,
+            };
             rig.send(Command::Use(Arc::new(parts))).await;
             rig.until_idle().await;
             rig.world.log.lock().unwrap().clear();
@@ -1341,7 +1454,10 @@ mod tests {
         }
 
         async fn send(&self, command: Command) {
-            self.commands.send(command).await.unwrap_or_else(|_| panic!("session ended"));
+            self.commands
+                .send(command)
+                .await
+                .unwrap_or_else(|_| panic!("session ended"));
         }
 
         async fn until(&mut self, phase: Phase) -> Vec<Event> {
@@ -1391,7 +1507,10 @@ mod tests {
             "speaking",
             "play 34",
         ] {
-            assert!(log.iter().any(|entry| entry == expected), "{expected} missing in {log:?}");
+            assert!(
+                log.iter().any(|entry| entry == expected),
+                "{expected} missing in {log:?}"
+            );
         }
         assert_eq!(log.last().unwrap(), "idle");
     }
@@ -1420,7 +1539,13 @@ mod tests {
             .collect();
         assert_eq!(
             shown,
-            ["board Pump", "draw A at 0", "draw B at 1", "draw C at 3", "draw D at 3"]
+            [
+                "board Pump",
+                "draw A at 0",
+                "draw B at 1",
+                "draw C at 3",
+                "draw D at 3"
+            ]
         );
         assert_eq!(rig.world.log().last().unwrap(), "idle");
     }
@@ -1444,13 +1569,24 @@ mod tests {
     ])]
     #[tokio::test(start_paused = true)]
     async fn draws_at_the_right_words_in_any_order(#[case] reply: &[&'static str]) {
-        let world = World { reply: Mutex::new(reply.to_vec()), ..World::default() };
+        let world = World {
+            reply: Mutex::new(reply.to_vec()),
+            ..World::default()
+        };
         let mut rig = Rig::start(world).await;
         rig.send(Command::Ask("How does it work?".into())).await;
         rig.until_idle().await;
         let mut log = rig.world.log();
         log.retain(|entry| entry.starts_with("board") || entry.starts_with("draw"));
-        assert_eq!(log, ["board Pump", "draw Fan at 0", "draw Pump at 3", "draw House at 6"]);
+        assert_eq!(
+            log,
+            [
+                "board Pump",
+                "draw Fan at 0",
+                "draw Pump at 3",
+                "draw House at 6"
+            ]
+        );
     }
 
     #[rstest]
@@ -1474,8 +1610,13 @@ mod tests {
         rig.send(Command::Ask("How does it work?".into())).await;
         rig.until_idle().await;
         let sounds = rig.world.sounds.lock().unwrap().clone();
-        let [(first, length), (second, _)] = sounds[..] else { panic!("{sounds:?}") };
-        assert!((first + length - second).abs() < 0.01, "a pause in {sounds:?}");
+        let [(first, length), (second, _)] = sounds[..] else {
+            panic!("{sounds:?}")
+        };
+        assert!(
+            (first + length - second).abs() < 0.01,
+            "a pause in {sounds:?}"
+        );
         assert!((first - starts).abs() < 0.3, "{sounds:?}");
         let log = rig.world.log();
         let (water, heater) = (first + 3.0 * 9.0 / 30.0, second + 3.0 * 28.0 / 51.0);
@@ -1512,7 +1653,10 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_click_counts_while_the_voice_is_still_reading() {
-        let world = World { click_after: Duration::from_millis(100), ..guide() };
+        let world = World {
+            click_after: Duration::from_millis(100),
+            ..guide()
+        };
         let mut rig = Rig::start(world).await;
         rig.send(Command::Ask("Guide me".into())).await;
         let events = rig.until_idle().await;
@@ -1523,7 +1667,11 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_guide_ends_when_nobody_clicks() {
-        let mut rig = Rig::start(World { never_clicks: true, ..guide() }).await;
+        let mut rig = Rig::start(World {
+            never_clicks: true,
+            ..guide()
+        })
+        .await;
         rig.send(Command::Ask("Guide me".into())).await;
         rig.until(Phase::Waiting).await;
         rig.until_idle().await;
@@ -1536,10 +1684,19 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn goes_on_after_scrolling(#[case] scroll_after: Duration, #[case] has_waited: bool) {
         let reply = Mutex::new(vec!["Scroll down to the refunds. [SCROLL]"]);
-        let mut rig = Rig::start(World { reply, scroll_after, ..World::default() }).await;
-        rig.send(Command::Ask("Where are the refunds?".into())).await;
+        let mut rig = Rig::start(World {
+            reply,
+            scroll_after,
+            ..World::default()
+        })
+        .await;
+        rig.send(Command::Ask("Where are the refunds?".into()))
+            .await;
         let events = rig.until_idle().await;
-        assert_eq!(events.contains(&Event::Phase(Phase::WaitingForScroll)), has_waited);
+        assert_eq!(
+            events.contains(&Event::Phase(Phase::WaitingForScroll)),
+            has_waited
+        );
         let questions = rig.world.questions.lock().unwrap().clone();
         assert_eq!(questions.len(), 1 + MAX_STEPS);
         assert!(questions[1..].iter().all(|question| question == SCROLLED));
@@ -1561,7 +1718,11 @@ mod tests {
         #[case] entry: &str,
     ) {
         let reply = Mutex::new(vec![reply]);
-        let mut rig = Rig::start(World { reply, ..World::default() }).await;
+        let mut rig = Rig::start(World {
+            reply,
+            ..World::default()
+        })
+        .await;
         rig.send(Command::Ask("Guide me".into())).await;
         let events = rig.until_idle().await;
         assert!(events.contains(&Event::Phase(Phase::WaitingForKeys)));
@@ -1582,25 +1743,38 @@ mod tests {
         #[case] is_hidden: bool,
     ) {
         let first = "[COMMAND]nix flake update[/COMMAND]Type the command that you see. [TYPE]";
-        let mut rig =
-            Rig::start(World { reply: Mutex::new(vec![first]), ..World::default() }).await;
+        let mut rig = Rig::start(World {
+            reply: Mutex::new(vec![first]),
+            ..World::default()
+        })
+        .await;
         rig.send(Command::Ask("Guide me".into())).await;
         rig.until(Phase::WaitingForKeys).await;
         let log = rig.world.log();
-        assert!(log.contains(&"command nix flake update".to_owned()), "{log:?}");
-        assert!(!log.iter().any(|entry| entry.starts_with("voice") && entry.contains("flake")));
+        assert!(
+            log.contains(&"command nix flake update".to_owned()),
+            "{log:?}"
+        );
+        assert!(
+            !log.iter()
+                .any(|entry| entry.starts_with("voice") && entry.contains("flake"))
+        );
         assert!(!log.contains(&"hide command".to_owned()));
 
         *rig.world.reply.lock().unwrap() = vec![then];
         rig.until(Phase::Speaking).await;
         tokio::time::sleep(Duration::from_secs(1)).await;
-        assert_eq!(rig.world.log().contains(&"hide command".to_owned()), is_hidden);
+        assert_eq!(
+            rig.world.log().contains(&"hide command".to_owned()),
+            is_hidden
+        );
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_question_about_a_command_leaves_it_there() {
         let mut rig = Rig::start(german_answer()).await;
-        rig.send(Command::Ask("What does the last part do?".into())).await;
+        rig.send(Command::Ask("What does the last part do?".into()))
+            .await;
         rig.until_idle().await;
         assert!(!rig.world.log().contains(&"hide command".to_owned()));
     }
@@ -1608,7 +1782,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn looks_again_by_itself_while_a_page_is_loading() {
         let reply = Mutex::new(vec!["The page is still loading. [WAIT]"]);
-        let mut rig = Rig::start(World { reply, ..World::default() }).await;
+        let mut rig = Rig::start(World {
+            reply,
+            ..World::default()
+        })
+        .await;
         rig.send(Command::Ask("Guide me".into())).await;
         rig.until_idle().await;
         let questions = rig.world.questions.lock().unwrap().clone();
@@ -1619,14 +1797,23 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn looks_less_and_less_often_at_a_command_that_takes_long() {
         let reply = Mutex::new(vec!["The command is still running. [RUNNING]"]);
-        let mut rig = Rig::start(World { reply, ..World::default() }).await;
+        let mut rig = Rig::start(World {
+            reply,
+            ..World::default()
+        })
+        .await;
         rig.send(Command::Ask("Guide me".into())).await;
         rig.until_idle().await;
         let mut log = rig.world.log();
         log.retain(|entry| entry.starts_with("finish"));
         log.dedup();
-        let expected =
-            ["finish 2 60", "finish 4 120", "finish 8 240", "finish 16 480", "finish 32 960"];
+        let expected = [
+            "finish 2 60",
+            "finish 4 120",
+            "finish 8 240",
+            "finish 16 480",
+            "finish 32 960",
+        ];
         assert_eq!(log, expected);
         let questions = rig.world.questions.lock().unwrap().clone();
         assert!(questions.len() > 1 && questions[1..].iter().all(|question| question == WAITED));
@@ -1635,14 +1822,22 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn remembers_the_plan_of_a_guide_without_reading_it_out() {
         let answer = "Click on the menu there please. [PLAN:1 menu, 2 refunds, further down]";
-        let mut rig =
-            Rig::start(World { reply: Mutex::new(vec![answer]), ..World::default() }).await;
+        let mut rig = Rig::start(World {
+            reply: Mutex::new(vec![answer]),
+            ..World::default()
+        })
+        .await;
         rig.send(Command::Ask("Guide me".into())).await;
         let events = rig.until_idle().await;
         assert!(events.iter().any(|event| {
             matches!(event, Event::Answered(exchange) if exchange.answer == answer)
         }));
-        assert!(!rig.world.log().iter().any(|entry| entry.contains("refunds")));
+        assert!(
+            !rig.world
+                .log()
+                .iter()
+                .any(|entry| entry.contains("refunds"))
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -1660,7 +1855,10 @@ mod tests {
         while !matches!(offered, Event::Suggestions(_)) {
             offered = rig.events.recv().await.unwrap();
         }
-        assert_eq!(offered, Event::Suggestions(["A", "B", "C"].map(String::from).to_vec()));
+        assert_eq!(
+            offered,
+            Event::Suggestions(["A", "B", "C"].map(String::from).to_vec())
+        );
         let log = rig.world.log();
         assert!(log.contains(&"caption That is the file manager.".to_owned()));
         assert_eq!(&log[log.len() - 2..], ["idle", "suggest A|B|C"]);
@@ -1674,7 +1872,11 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(2)).await;
         rig.send(Command::StopListening).await;
         rig.until_idle().await;
-        assert!(rig.world.log().contains(&"insert Wo sind die Einstellungen? ".to_owned()));
+        assert!(
+            rig.world
+                .log()
+                .contains(&"insert Wo sind die Einstellungen? ".to_owned())
+        );
         assert!(rig.world.questions.lock().unwrap().is_empty());
     }
 
@@ -1683,7 +1885,12 @@ mod tests {
         let mut rig = Rig::start(german_answer()).await;
         rig.send(Command::ToggleDictation).await;
         rig.until_idle().await;
-        assert!(rig.world.log().iter().any(|entry| entry.starts_with("insert")));
+        assert!(
+            rig.world
+                .log()
+                .iter()
+                .any(|entry| entry.starts_with("insert"))
+        );
     }
 
     #[rstest]
@@ -1694,7 +1901,10 @@ mod tests {
         #[case] start: Command,
         #[case] next: &str,
     ) {
-        let world = World { quiet_since: Some(Duration::from_secs(5)), ..german_answer() };
+        let world = World {
+            quiet_since: Some(Duration::from_secs(5)),
+            ..german_answer()
+        };
         let rig = Rig::start(world).await;
         let begin = Instant::now();
         rig.send(start).await;
@@ -1707,8 +1917,11 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn waits_for_someone_who_thinks_while_holding_the_key() {
-        let world =
-            World { quiet_since: Some(Duration::ZERO), is_key_held: true, ..german_answer() };
+        let world = World {
+            quiet_since: Some(Duration::ZERO),
+            is_key_held: true,
+            ..german_answer()
+        };
         let mut rig = Rig::start(world).await;
         rig.send(Command::StartDictation).await;
         rig.until(Phase::Dictating).await;
@@ -1723,7 +1936,10 @@ mod tests {
     #[case::dictation(|| Command::StartDictation)]
     #[tokio::test(start_paused = true)]
     async fn shows_the_voice_while_listening(#[case] start: fn() -> Command) {
-        let world = World { loudness: 0.5, ..german_answer() };
+        let world = World {
+            loudness: 0.5,
+            ..german_answer()
+        };
         let rig = Rig::start(world).await;
         // A held key repeats itself.
         for _ in 0..30 {
@@ -1732,7 +1948,11 @@ mod tests {
         }
         let log = rig.world.log();
         // Only once, because it stays the same.
-        assert_eq!(log.iter().filter(|entry| *entry == "loudness 0.5").count(), 1, "{log:?}");
+        assert_eq!(
+            log.iter().filter(|entry| *entry == "loudness 0.5").count(),
+            1,
+            "{log:?}"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -1743,7 +1963,11 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(1)).await;
         rig.send(Command::ToggleDictation).await;
         let events = rig.until_idle().await;
-        assert!(events.iter().any(|event| matches!(event, Event::Problem(_))));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, Event::Problem(_)))
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -1759,14 +1983,27 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn tells_where_the_mouse_went_only_for_spoken_questions() {
-        let trail = [0.25, 0.5].map(|x| Trace { monitor: 4, x, y: 0.5 }).to_vec();
-        let mut rig = Rig::start(World { trail, ..german_answer() }).await;
+        let trail = [0.25, 0.5]
+            .map(|x| Trace {
+                monitor: 4,
+                x,
+                y: 0.5,
+            })
+            .to_vec();
+        let mut rig = Rig::start(World {
+            trail,
+            ..german_answer()
+        })
+        .await;
         rig.hold_key(Duration::from_secs(2)).await;
         rig.until_idle().await;
         rig.send(Command::Ask("Und jetzt?".into())).await;
         rig.until_idle().await;
         let pointers = rig.world.pointers.lock().unwrap().clone();
-        assert!(pointers[0].is_some() && pointers[1].is_none(), "{pointers:?}");
+        assert!(
+            pointers[0].is_some() && pointers[1].is_none(),
+            "{pointers:?}"
+        );
     }
 
     #[rstest]
@@ -1779,10 +2016,19 @@ mod tests {
         #[case] reads_pages: bool,
         #[case] times: usize,
     ) {
-        let mut rig = Rig::start(World { reads_pages, ..german_answer() }).await;
+        let mut rig = Rig::start(World {
+            reads_pages,
+            ..german_answer()
+        })
+        .await;
         rig.send(Command::Ask(question.into())).await;
         rig.until_idle().await;
-        let reads = rig.world.log().iter().filter(|entry| *entry == "read Shop").count();
+        let reads = rig
+            .world
+            .log()
+            .iter()
+            .filter(|entry| *entry == "read Shop")
+            .count();
         assert_eq!(reads, times);
     }
 
@@ -1793,7 +2039,8 @@ mod tests {
             ..World::default()
         })
         .await;
-        rig.send(Command::Ask("Shorter answers, please".into())).await;
+        rig.send(Command::Ask("Shorter answers, please".into()))
+            .await;
         let events = rig.until_idle().await;
         assert!(events.contains(&Event::Style("Short.".into())));
     }
@@ -1811,7 +2058,11 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_new_question_silences_the_old_answer() {
-        let mut rig = Rig::start(World { never_ends: true, ..german_answer() }).await;
+        let mut rig = Rig::start(World {
+            never_ends: true,
+            ..german_answer()
+        })
+        .await;
         rig.send(Command::Ask("Erste Frage".into())).await;
         rig.until(Phase::Speaking).await;
         rig.send(Command::StartListening).await;
@@ -1819,7 +2070,10 @@ mod tests {
         rig.send(Command::Cancel).await;
         rig.until_idle().await;
         let log = rig.world.log();
-        assert_eq!(&log[log.len() - 3..], ["idle", "hide command", "close board"]);
+        assert_eq!(
+            &log[log.len() - 3..],
+            ["idle", "hide command", "close board"]
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -1839,7 +2093,13 @@ mod tests {
             rig.send(Command::StartListening).await;
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
-        let starts = |rig: &Rig| rig.world.log().iter().filter(|e| *e == "microphone on").count();
+        let starts = |rig: &Rig| {
+            rig.world
+                .log()
+                .iter()
+                .filter(|e| *e == "microphone on")
+                .count()
+        };
         assert_eq!(starts(&rig), 1);
 
         rig.send(Command::StopListening).await;
@@ -1864,28 +2124,50 @@ mod tests {
         let mut rig = Rig::start(german_answer()).await;
         rig.send(Command::StartListening).await;
         let events = rig.until_idle().await;
-        assert!(events.iter().any(|e| matches!(e, Event::Problem(p) if p.contains("one minute"))));
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, Event::Problem(p) if p.contains("one minute")))
+        );
         assert!(rig.world.log().contains(&"microphone off".to_owned()));
     }
 
     #[tokio::test(start_paused = true)]
     async fn explains_problems_and_is_ready_again() {
-        let world = World { fails: Mutex::new(Some(AnswerError::OutOfCredit)), ..german_answer() };
+        let world = World {
+            fails: Mutex::new(Some(AnswerError::OutOfCredit)),
+            ..german_answer()
+        };
         let mut rig = Rig::start(world).await;
         rig.send(Command::Ask("Hallo?".into())).await;
         let events = rig.until_idle().await;
         assert!(events.contains(&Event::Problem(AnswerError::OutOfCredit.to_string())));
         rig.send(Command::Ask("Hallo?".into())).await;
-        assert!(!rig.until_idle().await.iter().any(|e| matches!(e, Event::Problem(_))));
+        assert!(
+            !rig.until_idle()
+                .await
+                .iter()
+                .any(|e| matches!(e, Event::Problem(_)))
+        );
     }
 
     #[tokio::test(start_paused = true)]
     async fn asks_nothing_without_a_question_or_a_picture() {
         let mut silent = Rig::start(World::default()).await;
         silent.hold_key(Duration::from_secs(1)).await;
-        assert!(silent.until_idle().await.iter().any(|e| matches!(e, Event::Problem(_))));
+        assert!(
+            silent
+                .until_idle()
+                .await
+                .iter()
+                .any(|e| matches!(e, Event::Problem(_)))
+        );
 
-        let mut blind = Rig::start(World { capture_fails: true, ..german_answer() }).await;
+        let mut blind = Rig::start(World {
+            capture_fails: true,
+            ..german_answer()
+        })
+        .await;
         blind.send(Command::Ask("Hallo?".into())).await;
         let events = blind.until_idle().await;
         assert!(events.contains(&Event::Problem("no screenshot allowed".into())));
@@ -1897,7 +2179,10 @@ mod tests {
         let (sender, mut events) = mpsc::channel(8);
         let (commands, receiver) = mpsc::channel(8);
         tokio::spawn(Session::new(sender).run(receiver));
-        commands.send(Command::StartListening).await.unwrap_or_else(|_| panic!("ended"));
+        commands
+            .send(Command::StartListening)
+            .await
+            .unwrap_or_else(|_| panic!("ended"));
         assert!(matches!(events.recv().await, Some(Event::Problem(p)) if p.contains("setup")));
     }
 }

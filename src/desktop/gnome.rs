@@ -191,23 +191,34 @@ impl From<&[Shortcut]> for Keys {
     fn from(shortcuts: &[Shortcut]) -> Self {
         let describe = |id: &str| {
             let shortcut = shortcuts.iter().find(|shortcut| shortcut.id() == id);
-            shortcut.map(|shortcut| readable(shortcut.trigger_description())).unwrap_or_default()
+            shortcut
+                .map(|shortcut| readable(shortcut.trigger_description()))
+                .unwrap_or_default()
         };
-        Self { talk: describe(TALK), dictate: describe(DICTATE) }
+        Self {
+            talk: describe(TALK),
+            dictate: describe(DICTATE),
+        }
     }
 }
 
 /// GNOME describes keys with words in the language of the system, such as `Trykk på Ctrl+Alt+space`,
 /// or in its technical spelling, such as `<Control><Alt>space`. Only the keys fit into a sentence.
 fn readable(description: &str) -> String {
-    let text =
-        [("<Control>", "Ctrl+"), ("<Alt>", "Alt+"), ("<Shift>", "Shift+"), ("<Super>", "Super+")]
-            .into_iter()
-            .fold(description.to_owned(), |text, (technical, plain)| {
-                text.replace(technical, plain)
-            });
+    let text = [
+        ("<Control>", "Ctrl+"),
+        ("<Alt>", "Alt+"),
+        ("<Shift>", "Shift+"),
+        ("<Super>", "Super+"),
+    ]
+    .into_iter()
+    .fold(description.to_owned(), |text, (technical, plain)| {
+        text.replace(technical, plain)
+    });
     let is_keys = |word: &&str| word.trim_matches('+').contains('+');
-    text.split_whitespace().find(is_keys).map_or(text.clone(), str::to_owned)
+    text.split_whitespace()
+        .find(is_keys)
+        .map_or(text.clone(), str::to_owned)
 }
 
 /// The registered keys. They stop working as soon as this is dropped.
@@ -233,7 +244,9 @@ pub struct Gnome {
 
 impl Gnome {
     pub async fn connect() -> Result<Self> {
-        let connection = Connection::session().await.context("no connection to the desktop")?;
+        let connection = Connection::session()
+            .await
+            .context("no connection to the desktop")?;
         connection
             .request_name(OVERLAY_CLIENT)
             .await
@@ -244,7 +257,10 @@ impl Gnome {
             .await
             .context("the desktop portal did not accept the app. Is its desktop file installed?")?;
         let overlay = OverlayProxy::new(&connection).await?;
-        Ok(Self { connection, overlay })
+        Ok(Self {
+            connection,
+            overlay,
+        })
     }
 
     /// Makes sure that the extension runs, and says what to do if it can't.
@@ -262,7 +278,10 @@ impl Gnome {
             extensions.user_extensions_enabled().await.unwrap_or(true),
             "GNOME extensions are switched off. Please switch them on in the Extensions app."
         );
-        let found = extensions.enable_extension(EXTENSION).await.unwrap_or(false);
+        let found = extensions
+            .enable_extension(EXTENSION)
+            .await
+            .unwrap_or(false);
         ensure!(
             found,
             "GNOME has not loaded the Linux Buddy extension yet. Please log out and log in again."
@@ -290,10 +309,19 @@ impl Gnome {
             .map(|entry| {
                 let has_picture = !entry.picture().is_empty();
                 let has_command = entry.command().is_some();
-                (entry.id, entry.question.clone(), entry.text(), has_picture, has_command)
+                (
+                    entry.id,
+                    entry.question.clone(),
+                    entry.text(),
+                    has_picture,
+                    has_command,
+                )
             })
             .collect();
-        self.overlay.set_recent(&entries).await.context("could not show the last questions")
+        self.overlay
+            .set_recent(&entries)
+            .await
+            .context("could not show the last questions")
     }
 
     pub async fn ask_apps_to_share(&self) -> Result<()> {
@@ -312,7 +340,8 @@ impl Gnome {
         };
         // Until an app has asked for the first time, the store has no entry and returns an error.
         permissions.await.is_ok_and(|(apps, _)| {
-            apps.get(APP_ID).is_some_and(|answer| answer.iter().any(|word| word == "yes"))
+            apps.get(APP_ID)
+                .is_some_and(|answer| answer.iter().any(|word| word == "yes"))
         })
     }
 
@@ -342,7 +371,11 @@ impl Gnome {
                 let Ok(arguments) = signal.args() else {
                     continue;
                 };
-                if commands.send(Command::Ask(arguments.question.clone())).await.is_err() {
+                if commands
+                    .send(Command::Ask(arguments.question.clone()))
+                    .await
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -366,8 +399,9 @@ impl Gnome {
         let mut released = portal.receive_deactivated().await?;
         let mut let_go = self.overlay.receive_keys_released().await?;
         let mut changed = portal.receive_shortcuts_changed().await?;
-        let session: Session<GlobalShortcuts> =
-            portal.create_session(CreateSessionOptions::default()).await?;
+        let session: Session<GlobalShortcuts> = portal
+            .create_session(CreateSessionOptions::default())
+            .await?;
         let shortcuts = [
             NewShortcut::new(TALK, "Hold to ask Linux Buddy").preferred_trigger(Some(talk)),
             NewShortcut::new(DICTATE, "Hold to dictate").preferred_trigger(Some(dictate)),
@@ -378,7 +412,10 @@ impl Gnome {
             .response()
             .context("the shortcut was not allowed")?;
         let keys = Keys::from(bound.shortcuts());
-        ensure!(!keys.talk.is_empty(), "GNOME assigned no key. {CHANGE_KEYS_BY_HAND}");
+        ensure!(
+            !keys.talk.is_empty(),
+            "GNOME assigned no key. {CHANGE_KEYS_BY_HAND}"
+        );
         on_change(keys);
         self.let_keys_work_in_menus().await;
 
@@ -421,8 +458,11 @@ impl Gnome {
     }
 
     async fn state(&self) -> Result<OverlayState> {
-        let json =
-            self.overlay.get_state().await.context("the Linux Buddy extension does not answer")?;
+        let json = self
+            .overlay
+            .get_state()
+            .await
+            .context("the Linux Buddy extension does not answer")?;
         serde_json::from_str(&json).context("the Linux Buddy extension has a different version")
     }
 }
@@ -443,9 +483,13 @@ async fn take_screenshot(connection: Connection) -> Result<Vec<u8>> {
         .ok()
         .and_then(|url| url.to_file_path().ok())
         .context("the desktop returned no screenshot file")?;
-    let bytes = tokio::fs::read(&path).await.context("could not read the screenshot");
+    let bytes = tokio::fs::read(&path)
+        .await
+        .context("could not read the screenshot");
     // Never leave a picture of the screen behind, even if it could not be read.
-    tokio::fs::remove_file(&path).await.context("could not delete the screenshot after use")?;
+    tokio::fs::remove_file(&path)
+        .await
+        .context("could not delete the screenshot after use")?;
     bytes
 }
 
@@ -459,7 +503,10 @@ impl Desktop for Gnome {
         if let Err(error) = self.overlay.remember_windows().await {
             tracing::warn!("scrolling will go unnoticed: {error}");
         }
-        tracing::debug!("GNOME took {:.2} s for the picture", start.elapsed().as_secs_f64());
+        tracing::debug!(
+            "GNOME took {:.2} s for the picture",
+            start.elapsed().as_secs_f64()
+        );
         tokio::task::spawn_blocking(move || {
             let picture = image::load_from_memory(&bytes).context("the screenshot is damaged")?;
             split_by_monitor(&picture, &state.monitors, state.pointer_monitor)
@@ -479,7 +526,10 @@ impl Desktop for Gnome {
 
     async fn trail(&self) -> Result<Vec<Trace>> {
         let trail = self.overlay.get_trail().await?;
-        Ok(trail.into_iter().map(|(monitor, x, y)| Trace { monitor, x, y }).collect())
+        Ok(trail
+            .into_iter()
+            .map(|(monitor, x, y)| Trace { monitor, x, y })
+            .collect())
     }
 
     async fn show(&self, phase: Phase) -> Result<()> {
@@ -491,7 +541,10 @@ impl Desktop for Gnome {
     }
 
     async fn point(&self, target: &Target) -> Result<()> {
-        Ok(self.overlay.point_at(target.monitor, target.x, target.y, &target.label).await?)
+        Ok(self
+            .overlay
+            .point_at(target.monitor, target.x, target.y, &target.label)
+            .await?)
     }
 
     async fn open_board(&self, title: &str) -> Result<()> {
@@ -540,21 +593,32 @@ impl Desktop for Gnome {
         // Listens first, so that a fast click is not missed.
         let mut clicked = self.overlay.receive_target_clicked().await?;
         self.overlay.watch_target().await?;
-        clicked.next().await.context("the Linux Buddy extension stopped")?;
+        clicked
+            .next()
+            .await
+            .context("the Linux Buddy extension stopped")?;
         Ok(())
     }
 
     async fn wait_for_scroll(&self) -> Result<()> {
         let mut scrolled = self.overlay.receive_scrolled().await?;
         self.overlay.watch_scroll().await?;
-        scrolled.next().await.context("the Linux Buddy extension stopped")?;
+        scrolled
+            .next()
+            .await
+            .context("the Linux Buddy extension stopped")?;
         Ok(())
     }
 
     async fn wait_for_keys(&self, pause: Duration) -> Result<()> {
         let mut typed = self.overlay.receive_typed().await?;
-        self.overlay.watch_keys(u32::try_from(pause.as_millis())?).await?;
-        typed.next().await.context("the Linux Buddy extension stopped")?;
+        self.overlay
+            .watch_keys(u32::try_from(pause.as_millis())?)
+            .await?;
+        typed
+            .next()
+            .await
+            .context("the Linux Buddy extension stopped")?;
         Ok(())
     }
 
@@ -565,8 +629,13 @@ impl Desktop for Gnome {
     async fn wait_for_finish(&self, pause: Duration, patience: Duration) -> Result<()> {
         let mut finished = self.overlay.receive_finished().await?;
         let milliseconds = |time: Duration| u32::try_from(time.as_millis());
-        self.overlay.watch_finish(milliseconds(pause)?, milliseconds(patience)?).await?;
-        finished.next().await.context("the Linux Buddy extension stopped")?;
+        self.overlay
+            .watch_finish(milliseconds(pause)?, milliseconds(patience)?)
+            .await?;
+        finished
+            .next()
+            .await
+            .context("the Linux Buddy extension stopped")?;
         Ok(())
     }
 
@@ -579,7 +648,9 @@ impl Desktop for Gnome {
             anyhow::Ok(())
         };
         // Claude looks again even if nothing has changed, and then decides what to do.
-        tokio::time::timeout(MAX_CHANGE_TIME, changed).await.unwrap_or(Ok(()))
+        tokio::time::timeout(MAX_CHANGE_TIME, changed)
+            .await
+            .unwrap_or(Ok(()))
     }
 
     async fn settle(&self) {
@@ -599,7 +670,10 @@ impl Desktop for Gnome {
     }
 
     async fn insert(&self, text: &str) -> Result<()> {
-        self.overlay.insert(text).await.context("could not write the text into the app")
+        self.overlay
+            .insert(text)
+            .await
+            .context("could not write the text into the app")
     }
 }
 
@@ -620,10 +694,16 @@ mod tests {
 
     #[test]
     fn knows_every_choice_of_the_menu() {
-        let menu = include_str!("../../extension/indicator.js");
+        // The formatter may break a line between the parenthesis and the name.
+        let menu: String = include_str!("../../extension/indicator.js")
+            .split_whitespace()
+            .collect();
         let mut known = Vec::new();
-        for call in ["onChoice('", "_addDialog('"] {
-            let choices = menu.split(call).skip(1).filter_map(|rest| rest.split('\'').next());
+        for call in ["onChoice(\"", "_addDialog(\""] {
+            let choices = menu
+                .split(call)
+                .skip(1)
+                .filter_map(|rest| rest.split('"').next());
             known.extend(choices.map(|name| MenuChoice::from_name(name, 1).is_some()));
         }
         assert_eq!(known, [true; 8]);

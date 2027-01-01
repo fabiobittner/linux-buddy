@@ -26,20 +26,38 @@ const MARGIN: i32 = 24;
 const PAGE_WIDTH: i32 = 640;
 /// The models to choose from. Another one can be named in the settings file.
 const MODELS: [(&str, &str); 3] = [
-    ("claude-haiku-5-5", "Haiku 5.5 (fast, about 1/20 of the price)"),
+    (
+        "claude-haiku-5-5",
+        "Haiku 5.5 (fast, about 1/20 of the price)",
+    ),
     ("claude-sonnet-5-6", "Sonnet 5.6 (recommended)"),
-    ("claude-opus-5-6", "Opus 5.6 (most thorough, twice the price)"),
+    (
+        "claude-opus-5-6",
+        "Opus 5.6 (most thorough, twice the price)",
+    ),
 ];
 /// The offline voices, in the order of the voice model: F1 to F5, then M1 to M5. The words come from
 /// its makers: <https://github.com/supertone-inc/supertonic-py/blob/main/docs/voices.md>
 const VOICES: [(&str, [&str; 5]); 2] = [
-    ("Female", ["Calm", "Cheerful", "Clear", "Confident", "Gentle"]),
+    (
+        "Female",
+        ["Calm", "Cheerful", "Clear", "Confident", "Gentle"],
+    ),
     ("Male", ["Lively", "Deep", "Confident", "Friendly", "Warm"]),
 ];
-const SPEEDS: [(f32, &str); 4] =
-    [(0.85, "Slower"), (1.0, "Normal"), (1.15, "Faster"), (1.3, "Much faster")];
-const SIZES: [(f64, &str); 5] =
-    [(0.75, "Small"), (1.0, "Normal"), (1.5, "Large"), (2.0, "Very large"), (3.0, "Huge")];
+const SPEEDS: [(f32, &str); 4] = [
+    (0.85, "Slower"),
+    (1.0, "Normal"),
+    (1.15, "Faster"),
+    (1.3, "Much faster"),
+];
+const SIZES: [(f64, &str); 5] = [
+    (0.75, "Small"),
+    (1.0, "Normal"),
+    (1.5, "Large"),
+    (2.0, "Very large"),
+    (3.0, "Huge"),
+];
 /// The highest monthly limit in dollars that can be set in the window.
 const MAX_LIMIT: f64 = 1_000.0;
 const WEBSITE: &str = "https://gitlab.com/fabio-totti-05/linux-buddy";
@@ -117,7 +135,10 @@ impl Step {
         let button = gtk::Button::with_mnemonic(button);
         button.set_valign(gtk::Align::Center);
         button.add_css_class("suggested-action");
-        let row = adw::ActionRow::builder().title(title).subtitle(text).build();
+        let row = adw::ActionRow::builder()
+            .title(title)
+            .subtitle(text)
+            .build();
         row.add_suffix(&button);
         row.set_activatable_widget(Some(&button));
         Self { row, button }
@@ -141,13 +162,20 @@ fn text_label(text: &str) -> gtk::Label {
 
 /// A text that screen readers read out as soon as it appears.
 fn alert_label() -> gtk::Label {
-    gtk::Label::builder().accessible_role(gtk::AccessibleRole::Alert).xalign(0.0).wrap(true).build()
+    gtk::Label::builder()
+        .accessible_role(gtk::AccessibleRole::Alert)
+        .xalign(0.0)
+        .wrap(true)
+        .build()
 }
 
 /// A line with a name on the left and its control on the right. A click anywhere on it counts.
 fn setting(name: &str, control: &impl IsA<gtk::Widget>) -> adw::ActionRow {
     control.set_valign(gtk::Align::Center);
-    let row = adw::ActionRow::builder().title(name).use_underline(true).build();
+    let row = adw::ActionRow::builder()
+        .title(name)
+        .use_underline(true)
+        .build();
     row.add_suffix(control);
     row.set_activatable_widget(Some(control));
     row
@@ -189,12 +217,21 @@ fn voice_choice() -> (adw::PreferencesRow, Vec<gtk::ToggleButton>) {
             button.set_group(buttons.first());
             button.update_property(&[gtk::accessible::Property::Label(&format!("{who}: {voice}"))]);
             // The keyboard should stop at the button only, not at the place around it as well.
-            choices.append(&gtk::FlowBoxChild::builder().focusable(false).child(&button).build());
+            choices.append(
+                &gtk::FlowBoxChild::builder()
+                    .focusable(false)
+                    .child(&button)
+                    .build(),
+            );
             buttons.push(button);
         }
         grid.attach(&choices, 1, line, 1, 1);
     }
-    let row = adw::PreferencesRow::builder().title("Voice").activatable(false).child(&grid).build();
+    let row = adw::PreferencesRow::builder()
+        .title("Voice")
+        .activatable(false)
+        .child(&grid)
+        .build();
     (row, buttons)
 }
 
@@ -218,7 +255,9 @@ fn show_keys(area: &gtk::Box, text: &str) {
     };
     for key in keys.split('+') {
         let mut letters = key.chars();
-        let first = letters.next().map(|letter| letter.to_uppercase().to_string());
+        let first = letters
+            .next()
+            .map(|letter| letter.to_uppercase().to_string());
         let cap = gtk::Label::new(Some(&(first.unwrap_or_default() + letters.as_str())));
         cap.add_css_class("keycap");
         area.append(&cap);
@@ -231,7 +270,9 @@ fn on_click(
     request: impl Fn() -> Request + 'static,
 ) {
     let requests = requests.clone();
-    button.as_ref().connect_clicked(move |_| submit(&requests, request()));
+    button
+        .as_ref()
+        .connect_clicked(move |_| submit(&requests, request()));
 }
 
 /// A field for a key, which is stored in the keyring and never shown again.
@@ -266,8 +307,14 @@ fn scrolled(sections: &[&gtk::Widget]) -> gtk::ScrolledWindow {
     for section in sections {
         page.append(*section);
     }
-    let clamp = adw::Clamp::builder().maximum_size(PAGE_WIDTH).child(&page).build();
-    gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).build()
+    let clamp = adw::Clamp::builder()
+        .maximum_size(PAGE_WIDTH)
+        .child(&page)
+        .build();
+    gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&clamp)
+        .build()
 }
 
 impl Setup {
@@ -284,8 +331,11 @@ impl Setup {
             "_Allow",
         );
         screenshots.on_click(requests, || Request::AllowScreenshots);
-        let shortcut =
-            Step::new("Keys to hold", "One to ask, and one to dictate into any app.", "S_et up");
+        let shortcut = Step::new(
+            "Keys to hold",
+            "One to ask, and one to dictate into any app.",
+            "S_et up",
+        );
         shortcut.on_click(requests, || Request::SetUpShortcut);
         let claude = key_entry(
             requests,
@@ -305,7 +355,15 @@ impl Setup {
         area.append(&steps);
         area.append(&download);
         area.append(&claude);
-        Self { area, steps, models, download, claude, screenshots, shortcut }
+        Self {
+            area,
+            steps,
+            models,
+            download,
+            claude,
+            screenshots,
+            shortcut,
+        }
     }
 
     fn refresh(&self) {
@@ -318,7 +376,8 @@ impl Setup {
         let has_open_step = steps.iter().any(|step| step.get_visible());
         self.area.set_visible(has_open_step);
         let rows = [&self.models.row, &self.screenshots.row, &self.shortcut.row];
-        self.steps.set_visible(rows.iter().any(|row| row.get_visible()));
+        self.steps
+            .set_visible(rows.iter().any(|row| row.get_visible()));
     }
 }
 
@@ -371,7 +430,11 @@ impl UsagePage {
         details.append(&self.is_incomplete);
         details.append(&note);
         details.append(&link);
-        scrolled(&[facts.upcast_ref(), budget.upcast_ref(), details.upcast_ref()])
+        scrolled(&[
+            facts.upcast_ref(),
+            budget.upcast_ref(),
+            details.upcast_ref(),
+        ])
     }
 
     fn show(&self, summary: &Summary) {
@@ -389,7 +452,10 @@ impl UsagePage {
     }
 
     fn show_limit(&self) {
-        let share = self.limit.get().map(|limit| (self.month_dollars.get() / limit).min(1.0));
+        let share = self
+            .limit
+            .get()
+            .map(|limit| (self.month_dollars.get() / limit).min(1.0));
         self.limit_bar.set_visible(share.is_some());
         self.limit_bar.set_fraction(share.unwrap_or(0.0));
         self.limit_state.set_text(&match self.limit.get() {
@@ -459,25 +525,41 @@ impl Settings {
 
     fn connect(self: &Rc<Self>) {
         self.on_select(&self.model, |index| {
-            MODELS.get(index).map(|(model, _)| Change::Model((*model).to_owned()))
+            MODELS
+                .get(index)
+                .map(|(model, _)| Change::Model((*model).to_owned()))
         });
         self.on_select(&self.speech, |index| {
-            let mode = if index == 1 { SpeechMode::Cloud } else { SpeechMode::Offline };
+            let mode = if index == 1 {
+                SpeechMode::Cloud
+            } else {
+                SpeechMode::Offline
+            };
             Some(Change::Speech(mode))
         });
         for (voice, button) in (0..).zip(&self.voices) {
-            on_click(button, &self.requests, move || Request::Change(Change::Voice(voice)));
+            on_click(button, &self.requests, move || {
+                Request::Change(Change::Voice(voice))
+            });
         }
         self.on_select(&self.speed, |index| {
             SPEEDS.get(index).map(|(speed, _)| Change::Speed(*speed))
         });
-        self.on_switch(&self.captions, |is_on| Request::Change(Change::Captions(is_on)));
-        self.on_switch(&self.whole_pages, |is_on| Request::Change(Change::WholePages(is_on)));
+        self.on_switch(&self.captions, |is_on| {
+            Request::Change(Change::Captions(is_on))
+        });
+        self.on_switch(&self.whole_pages, |is_on| {
+            Request::Change(Change::WholePages(is_on))
+        });
         self.on_switch(&self.login, Request::StartAtLogin);
-        self.on_switch(&self.history, |is_on| Request::Change(Change::History(is_on)));
+        self.on_switch(&self.history, |is_on| {
+            Request::Change(Change::History(is_on))
+        });
         self.on_select(&self.language, |index| {
             let code = index.checked_sub(1).and_then(|index| LANGUAGES.get(index));
-            Some(Change::AnswerLanguage(code.map(|(code, _)| (*code).to_owned())))
+            Some(Change::AnswerLanguage(
+                code.map(|(code, _)| (*code).to_owned()),
+            ))
         });
         let this = Rc::downgrade(self);
         self.style.connect_apply(move |style| {
@@ -559,9 +641,14 @@ impl Settings {
         key: &adw::PreferencesGroup,
         checks: &adw::PreferencesGroup,
     ) -> gtk::ScrolledWindow {
-        for list in
-            [&self.model, &self.language, &self.speed, &self.speech, &self.size, &self.visibility]
-        {
+        for list in [
+            &self.model,
+            &self.language,
+            &self.speed,
+            &self.speech,
+            &self.size,
+            &self.visibility,
+        ] {
             list.add_css_class("flat");
         }
         let captions = setting("Show the answer as _text", &self.captions);
@@ -583,7 +670,8 @@ impl Settings {
 
         self.cloud.set_visible(false);
         for service in [Service::AssemblyAi, Service::ElevenLabs] {
-            self.cloud.append(&key_entry(&self.requests, service, "Kept in your keyring."));
+            self.cloud
+                .append(&key_entry(&self.requests, service, "Kept in your keyring."));
         }
         let speech = group("Speech", &[setting("Speech _runs", &self.speech)]);
         for row in &self.offline {
@@ -592,7 +680,10 @@ impl Settings {
         self.cloud.set_margin_top(SPACING);
         speech.add(&self.cloud);
 
-        let change = gtk::Button::builder().label("Change…").css_classes(["flat"]).build();
+        let change = gtk::Button::builder()
+            .label("Change…")
+            .css_classes(["flat"])
+            .build();
         change.set_valign(gtk::Align::Center);
         on_click(&change, &self.requests, || Request::ChangeShortcuts);
         let general = group(
@@ -619,8 +710,10 @@ impl Settings {
             "If the answer is not on the screen, Claude gets all the text of the window you are \
              using",
         );
-        let privacy =
-            group("Privacy", &[whole_pages, setting("_Keep past questions", &self.history)]);
+        let privacy = group(
+            "Privacy",
+            &[whole_pages, setting("_Keep past questions", &self.history)],
+        );
         privacy.set_description(Some(
             "With each question, Claude gets your question, a picture of each screen, where your \
              mouse is and what you circled, and the last few questions and answers. Your voice \
@@ -672,12 +765,16 @@ impl Settings {
     fn show(&self, status: &Status) {
         let config = &status.config;
         self.is_updating.set(true);
-        let known = MODELS.iter().position(|(model, _)| *model == config.claude_model);
+        let known = MODELS
+            .iter()
+            .position(|(model, _)| *model == config.claude_model);
         // A model from the settings file gets a line of its own.
         let extra = known.is_none().then_some(config.claude_model.as_str());
         let additions = self.model_names.n_items() - MODELS.len() as u32;
-        self.model_names.splice(MODELS.len() as u32, additions, extra.as_slice());
-        self.model.set_selected(known.unwrap_or(MODELS.len()) as u32);
+        self.model_names
+            .splice(MODELS.len() as u32, additions, extra.as_slice());
+        self.model
+            .set_selected(known.unwrap_or(MODELS.len()) as u32);
         self.captions.set_active(config.captions);
         self.whole_pages.set_active(config.whole_pages);
         self.login.set_active(status.starts_at_login);
@@ -690,15 +787,18 @@ impl Settings {
         self.show_style(&config.answer_style);
         self.limit.set_value(config.monthly_limit.unwrap_or(0.0));
         let look = &config.look;
-        self.size.set_selected(nearest(&SIZES.map(|(size, _)| size), look.size));
+        self.size
+            .set_selected(nearest(&SIZES.map(|(size, _)| size), look.size));
         self.visibility.set_selected(u32::from(look.always_visible));
         self.top_bar_icon.set_active(look.top_bar_icon);
-        self.speech.set_selected(u32::from(config.speech == SpeechMode::Cloud));
+        self.speech
+            .set_selected(u32::from(config.speech == SpeechMode::Cloud));
         for (voice, button) in (0..).zip(&self.voices) {
             button.set_active(voice == config.offline_voice);
         }
         let speeds = SPEEDS.map(|(speed, _)| f64::from(speed));
-        self.speed.set_selected(nearest(&speeds, f64::from(config.speaking_speed)));
+        self.speed
+            .set_selected(nearest(&speeds, f64::from(config.speaking_speed)));
         for row in &self.offline {
             row.set_visible(config.speech == SpeechMode::Offline);
         }
@@ -710,7 +810,9 @@ impl Settings {
 /// The position of the choice that is closest to a value from the settings file.
 fn nearest(choices: &[f64], value: f64) -> u32 {
     let distance = |index: &usize| (choices[*index] - value).abs();
-    (0..choices.len()).min_by(|a, b| distance(a).total_cmp(&distance(b))).unwrap_or(0) as u32
+    (0..choices.len())
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .unwrap_or(0) as u32
 }
 
 impl Window {
@@ -798,9 +900,15 @@ impl Window {
         let usage = self.usage.widget(&self.settings.limit);
         for (page, name, title, icon) in [
             (&settings, "settings", "Settings", "emblem-system-symbolic"),
-            (&usage, "usage", "Usage", "power-profile-performance-symbolic"),
+            (
+                &usage,
+                "usage",
+                "Usage",
+                "power-profile-performance-symbolic",
+            ),
         ] {
-            self.pages.add_titled_with_icon(page, Some(name), title, icon);
+            self.pages
+                .add_titled_with_icon(page, Some(name), title, icon);
         }
         let switcher = adw::ViewSwitcher::builder()
             .stack(&self.pages)
@@ -975,6 +1083,13 @@ mod tests {
     #[case(1, 0.004, "1 answer, less than $0.01")]
     #[case(12, 0.256, "12 answers, about $0.26")]
     fn describes_the_usage(#[case] answers: u64, #[case] dollars: f64, #[case] text: &str) {
-        assert_eq!(describe(Period { answers, dollars, is_incomplete: false }), text);
+        assert_eq!(
+            describe(Period {
+                answers,
+                dollars,
+                is_incomplete: false
+            }),
+            text
+        );
     }
 }

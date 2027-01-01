@@ -33,7 +33,9 @@ const OTHER_BUS: &str = "LINUX_BUDDY_KEYRING_BUS";
 async fn open() -> Result<Keyring> {
     let keyring = match std::env::var(OTHER_BUS) {
         Ok(address) => {
-            let bus = zbus::connection::Builder::address(address.as_str()).build().await?;
+            let bus = zbus::connection::Builder::address(address.as_str())
+                .build()
+                .await?;
             Keyring::host_with_connection(bus).await
         }
         Err(_) => Keyring::new().await,
@@ -48,13 +50,19 @@ pub async fn load(service: Service) -> Result<Option<String>> {
     let Some(item) = items.first() else {
         return Ok(None);
     };
-    let secret = item.secret().await.context("could not read the key from the keyring")?;
+    let secret = item
+        .secret()
+        .await
+        .context("could not read the key from the keyring")?;
     let key = std::str::from_utf8(secret.as_bytes()).context("the saved key is damaged")?;
     Ok(Some(key.to_owned()))
 }
 
 pub async fn save(service: Service, key: &str) -> Result<()> {
-    ensure!(std::env::var_os(OTHER_BUS).is_none(), "a test must not change your keys");
+    ensure!(
+        std::env::var_os(OTHER_BUS).is_none(),
+        "a test must not change your keys"
+    );
     let label = format!("Linux Buddy: {} API key", service.name());
     open()
         .await?

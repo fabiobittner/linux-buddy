@@ -1,6 +1,10 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
-  "files": { "includes": ["**/*.js"] },
-  "formatter": { "enabled": false },
-  "linter": { "rules": { "suspicious": { "useIterableCallbackReturn": "off" } } }
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**/*.html", "**/*.js", "**/*.json"] },
+  "formatter": { "indentStyle": "space", "indentWidth": 2 },
+  "html": { "formatter": { "enabled": true } },
+  "linter": {
+    "rules": { "suspicious": { "useIterableCallbackReturn": "off" } }
+  }
 }

@@ -79,7 +79,11 @@ pub fn split_by_monitor(
     ensure!(!monitors.is_empty(), "the desktop reported no monitors");
     let left = monitors.iter().map(|m| m.x).min().unwrap_or(0);
     let top = monitors.iter().map(|m| m.y).min().unwrap_or(0);
-    let right = monitors.iter().map(|m| m.x + m.width as i32).max().unwrap_or(0);
+    let right = monitors
+        .iter()
+        .map(|m| m.x + m.width as i32)
+        .max()
+        .unwrap_or(0);
     // With display scaling the picture has more pixels than the desktop has units.
     let ratio = f64::from(desktop.width()) / f64::from((right - left).max(1));
     let to_pixels = |value: f64| (value * ratio).round() as u32;
@@ -113,10 +117,20 @@ fn encode(picture: &DynamicImage, monitor: u32, has_pointer: bool) -> Result<Scr
     let resized = if (width, height) == (picture.width(), picture.height()) {
         picture.to_rgb8()
     } else {
-        picture.resize_exact(width, height, FilterType::Triangle).to_rgb8()
+        picture
+            .resize_exact(width, height, FilterType::Triangle)
+            .to_rgb8()
     };
     let jpeg = compress(&resized)?;
-    Ok(Screen { monitor, width, height, has_pointer, jpeg, pointer: None, circled: None })
+    Ok(Screen {
+        monitor,
+        width,
+        height,
+        has_pointer,
+        jpeg,
+        pointer: None,
+        circled: None,
+    })
 }
 
 fn compress(picture: &RgbImage) -> Result<Vec<u8>> {
@@ -135,9 +149,12 @@ pub fn add_trail(screens: &mut [Screen], trail: &[Trace]) -> Result<()> {
     for screen in screens.iter_mut() {
         let (width, height) = (f64::from(screen.width), f64::from(screen.height));
         screen.has_pointer = screen.monitor == last.monitor;
-        screen.pointer = screen
-            .has_pointer
-            .then(|| ((last.x * width).round() as u32, (last.y * height).round() as u32));
+        screen.pointer = screen.has_pointer.then(|| {
+            (
+                (last.x * width).round() as u32,
+                (last.y * height).round() as u32,
+            )
+        });
         let path: Vec<_> = trail
             .iter()
             .filter(|trace| trace.monitor == screen.monitor)
@@ -165,7 +182,10 @@ fn close_up(screen: &Screen, area: &Area) -> Result<CloseUp> {
     // Small symbols are easier to recognise when they are larger.
     let edge = (edge * MAX_ZOOM).clamp(1, CLOSE_UP_EDGE.max(edge));
     let larger = part.resize(edge, edge, FilterType::CatmullRom).to_rgb8();
-    Ok(CloseUp { area: [left, top, right, bottom], jpeg: compress(&larger)? })
+    Ok(CloseUp {
+        area: [left, top, right, bottom],
+        jpeg: compress(&larger)?,
+    })
 }
 
 /// Largest size with the same shape that Claude reads as it is. Because the picture is sent at
@@ -220,7 +240,13 @@ mod tests {
     use rstest::rstest;
 
     fn monitor(index: u32, x: i32, y: i32, width: u32, height: u32) -> Monitor {
-        Monitor { index, x, y, width, height }
+        Monitor {
+            index,
+            x,
+            y,
+            width,
+            height,
+        }
     }
 
     fn colour_in_the_middle(screen: &Screen) -> [u8; 3] {
@@ -243,7 +269,10 @@ mod tests {
     ) {
         let (w, h) = size_for_claude(width, height);
         assert!(w.div_ceil(28) * h.div_ceil(28) <= MAX_VISUAL_TOKENS && w <= MAX_EDGE);
-        assert!(w.abs_diff(expected.0) <= 28 && h.abs_diff(expected.1) <= 28, "{w}x{h}");
+        assert!(
+            w.abs_diff(expected.0) <= 28 && h.abs_diff(expected.1) <= 28,
+            "{w}x{h}"
+        );
     }
 
     #[test]
@@ -277,7 +306,12 @@ mod tests {
     fn a_flat_circle_around_one_line_leaves_out_the_next() {
         let screen = encode(&RgbImage::new(1920, 1200).into(), 0, true).unwrap();
         // Around a line that is 64 high, with 16 to the lines above and below it.
-        let area = Area { left: 745.0, top: 500.0, right: 1516.0, bottom: 585.0 };
+        let area = Area {
+            left: 745.0,
+            top: 500.0,
+            right: 1516.0,
+            bottom: 585.0,
+        };
         let [_, top, _, bottom] = close_up(&screen, &area).unwrap().area;
         assert_eq!((top, bottom), (487, 598));
     }
@@ -287,21 +321,31 @@ mod tests {
         let mut screens = [encode(&RgbImage::new(10, 10).into(), 0, true).unwrap()];
         add_trail(&mut screens, &[]).unwrap();
         assert_eq!(screens[0].pointer, None);
-        add_trail(&mut screens, &[Trace { monitor: 0, x: 0.5, y: 0.5 }]).unwrap();
-        assert_eq!((screens[0].pointer, screens[0].circled.is_none()), (Some((5, 5)), true));
+        add_trail(
+            &mut screens,
+            &[Trace {
+                monitor: 0,
+                x: 0.5,
+                y: 0.5,
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            (screens[0].pointer, screens[0].circled.is_none()),
+            (Some((5, 5)), true)
+        );
     }
 
     #[test]
     fn cuts_each_monitor_out_of_a_scaled_desktop_picture() {
         // Two monitors of 100x50 units side by side, the left one starting at -100, at 200 %.
-        let picture =
-            RgbImage::from_fn(
-                400,
-                100,
-                |x, _| {
-                    if x < 200 { Rgb([250, 0, 0]) } else { Rgb([0, 0, 250]) }
-                },
-            );
+        let picture = RgbImage::from_fn(400, 100, |x, _| {
+            if x < 200 {
+                Rgb([250, 0, 0])
+            } else {
+                Rgb([0, 0, 250])
+            }
+        });
         let monitors = [monitor(0, 0, 0, 100, 50), monitor(1, -100, 0, 100, 50)];
         let screens = split_by_monitor(&picture.into(), &monitors, 1).unwrap();
 
@@ -332,7 +376,12 @@ mod tests {
     }
 
     fn tag(x: u32, y: u32, screen: usize) -> PointTag {
-        PointTag { x, y, label: "OK".into(), screen }
+        PointTag {
+            x,
+            y,
+            label: "OK".into(),
+            screen,
+        }
     }
 
     #[test]

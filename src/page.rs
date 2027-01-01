@@ -55,15 +55,26 @@ impl Page {
     pub fn part(&self, number: usize) -> String {
         let parts = split(&self.text);
         let Some(text) = parts.get(number.saturating_sub(1)) else {
-            return format!("There is no part {number}. The last one is {}.", parts.len());
+            return format!(
+                "There is no part {number}. The last one is {}.",
+                parts.len()
+            );
         };
-        let cut = if self.is_cut { " The page is too long to read all of it." } else { "" };
+        let cut = if self.is_cut {
+            " The page is too long to read all of it."
+        } else {
+            ""
+        };
         format!(
             "Text of the window “{}”, part {} of {}.{cut}{}\n\n{text}",
             self.title,
             number.max(1),
             parts.len(),
-            if number <= 1 { headings(&parts) } else { String::new() }
+            if number <= 1 {
+                headings(&parts)
+            } else {
+                String::new()
+            }
         )
     }
 }
@@ -136,7 +147,9 @@ pub async fn ask_apps_to_share(desktop: &Connection) -> Result<()> {
 /// Reads the window with this title. If it holds a document, such as a web page, reads only that.
 pub async fn read(desktop: &Connection, title: &str) -> Result<Page> {
     let address = BusProxy::new(desktop).await?.get_address().await?;
-    let connection = connection::Builder::address(address.as_str()).build().await?;
+    let connection = connection::Builder::address(address.as_str())
+        .build()
+        .await?;
     let start = Instant::now();
     let reader = Reader {
         connection,
@@ -144,9 +157,15 @@ pub async fn read(desktop: &Connection, title: &str) -> Result<Page> {
         ends: start + MAX_TIME,
         elements: AtomicUsize::new(0),
     };
-    let window = reader.find_window(title).await.context("this app does not share its text")?;
+    let window = reader
+        .find_window(title)
+        .await
+        .context("this app does not share its text")?;
     let document = if reader.is_chromium(&window).await {
-        reader.wake_document(&window).await.context("the browser does not share its page")?
+        reader
+            .wake_document(&window)
+            .await
+            .context("the browser does not share its page")?
     } else {
         reader.find_document(&window).await.unwrap_or(window)
     };
@@ -158,10 +177,18 @@ pub async fn read(desktop: &Connection, title: &str) -> Result<Page> {
     let has_text = lines.iter().any(|line| line.text != title);
     anyhow::ensure!(has_text, "this app does not share its text");
     let mut text = write(&lines);
-    let end = split(&text).iter().take(MAX_PARTS).map(|part| part.len()).sum();
+    let end = split(&text)
+        .iter()
+        .take(MAX_PARTS)
+        .map(|part| part.len())
+        .sum();
     let is_cut = reader.is_over() || end < text.len();
     text.truncate(end);
-    Ok(Page { title: title.to_owned(), text, is_cut })
+    Ok(Page {
+        title: title.to_owned(),
+        text,
+        is_cut,
+    })
 }
 
 /// An element of a window: the app on the accessibility bus, and the element's path there.
@@ -237,44 +264,68 @@ impl Reader {
             method,
             arguments,
         );
-        let answer = tokio::time::timeout_at(self.ends, answer).await.ok()?.ok()?;
+        let answer = tokio::time::timeout_at(self.ends, answer)
+            .await
+            .ok()?
+            .ok()?;
         answer.body().deserialize().ok()
     }
 
     async fn children(&self, element: &Element) -> Vec<Element> {
-        let children = self.call(element, "org.a11y.atspi.Accessible", "GetChildren", &()).await;
+        let children = self
+            .call(element, "org.a11y.atspi.Accessible", "GetChildren", &())
+            .await;
         children.unwrap_or_default()
     }
 
     async fn role(&self, element: &Element) -> Option<u32> {
-        self.call(element, "org.a11y.atspi.Accessible", "GetRole", &()).await
+        self.call(element, "org.a11y.atspi.Accessible", "GetRole", &())
+            .await
     }
 
     async fn state(&self, element: &Element) -> Option<u64> {
-        let words: Vec<u32> =
-            self.call(element, "org.a11y.atspi.Accessible", "GetState", &()).await?;
-        Some(words.iter().rev().fold(0, |state, word| state << 32 | u64::from(*word)))
+        let words: Vec<u32> = self
+            .call(element, "org.a11y.atspi.Accessible", "GetState", &())
+            .await?;
+        Some(
+            words
+                .iter()
+                .rev()
+                .fold(0, |state, word| state << 32 | u64::from(*word)),
+        )
     }
 
     async fn property(&self, element: &Element, interface: &str, name: &str) -> String {
-        let value: Option<OwnedVariant> =
-            self.call(element, "org.freedesktop.DBus.Properties", "Get", &(interface, name)).await;
-        value.and_then(|value| String::try_from(value).ok()).unwrap_or_default()
+        let value: Option<OwnedVariant> = self
+            .call(
+                element,
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                &(interface, name),
+            )
+            .await;
+        value
+            .and_then(|value| String::try_from(value).ok())
+            .unwrap_or_default()
     }
 
     async fn name(&self, element: &Element) -> String {
-        self.property(element, "org.a11y.atspi.Accessible", "Name").await
+        self.property(element, "org.a11y.atspi.Accessible", "Name")
+            .await
     }
 
     async fn text(&self, element: &Element) -> String {
-        let text: Option<String> =
-            self.call(element, "org.a11y.atspi.Text", "GetText", &(0_i32, -1_i32)).await;
+        let text: Option<String> = self
+            .call(element, "org.a11y.atspi.Text", "GetText", &(0_i32, -1_i32))
+            .await;
         text.unwrap_or_default()
     }
 
     async fn find_window(&self, title: &str) -> Option<Element> {
         let path = OwnedObjectPath::try_from("/org/a11y/atspi/accessible/root").ok()?;
-        let apps = self.children(&Element("org.a11y.atspi.Registry".into(), path)).await;
+        let apps = self
+            .children(&Element("org.a11y.atspi.Registry".into(), path))
+            .await;
         let search = |app: Element| async move {
             let windows = self.children(&app).await;
             join_all(windows.into_iter().map(|window| async move {
@@ -284,11 +335,19 @@ impl Reader {
             }))
             .await
         };
-        let searches =
-            apps.into_iter().map(|app| tokio::time::timeout(MAX_SEARCH_TIME, search(app)));
-        let found = join_all(searches).await.into_iter().filter_map(Result::ok).flatten().flatten();
+        let searches = apps
+            .into_iter()
+            .map(|app| tokio::time::timeout(MAX_SEARCH_TIME, search(app)));
+        let found = join_all(searches)
+            .await
+            .into_iter()
+            .filter_map(Result::ok)
+            .flatten()
+            .flatten();
         // Two windows can have the same title. Not every app says which of them is active.
-        found.max_by_key(|(is_active, _)| *is_active).map(|(_, window)| window)
+        found
+            .max_by_key(|(is_active, _)| *is_active)
+            .map(|(_, window)| window)
     }
 
     /// True for Chromium and what is built on it, such as Brave and Chrome.
@@ -297,14 +356,17 @@ impl Reader {
             return false;
         };
         let app = Element(window.0.clone(), path);
-        self.property(&app, "org.a11y.atspi.Application", "ToolkitName").await == CHROMIUM
+        self.property(&app, "org.a11y.atspi.Application", "ToolkitName")
+            .await
+            == CHROMIUM
     }
 
     /// Finds the page in a window of Chromium, which starts to share its pages when an app asks for
     /// the attributes of a window. No other question does that.
     async fn wake_document(&self, window: &Element) -> Option<Element> {
-        let _: Option<HashMap<String, String>> =
-            self.call(window, "org.a11y.atspi.Accessible", "GetAttributes", &()).await;
+        let _: Option<HashMap<String, String>> = self
+            .call(window, "org.a11y.atspi.Accessible", "GetAttributes", &())
+            .await;
         let ends = Instant::now() + MAX_WAKE_TIME;
         loop {
             // A page that is still being prepared is empty at first.
@@ -330,7 +392,11 @@ impl Reader {
                     return None;
                 }
                 let is_document = role::DOCUMENTS.contains(&role?);
-                let children = if is_document { Vec::new() } else { self.children(&element).await };
+                let children = if is_document {
+                    Vec::new()
+                } else {
+                    self.children(&element).await
+                };
                 Some((is_document, element, children))
             });
             let mut next = Vec::new();
@@ -405,12 +471,18 @@ impl Reader {
 }
 
 fn join(lines: Vec<Line>) -> String {
-    lines.into_iter().map(|line| line.text).collect::<Vec<_>>().join(" ")
+    lines
+        .into_iter()
+        .map(|line| line.text)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Puts the text of an element together with what is embedded in it.
 fn assemble(role: u32, text: &str, is_showing: bool, children: Vec<Content>) -> Vec<Line> {
-    let has_own_text = text.chars().any(|letter| letter != EMBEDDED && !letter.is_whitespace());
+    let has_own_text = text
+        .chars()
+        .any(|letter| letter != EMBEDDED && !letter.is_whitespace());
     let mut lines = Vec::new();
     let mut current = String::new();
     let finish = |current: &mut String, lines: &mut Vec<Line>| {
@@ -419,17 +491,26 @@ fn assemble(role: u32, text: &str, is_showing: bool, children: Vec<Content>) -> 
             text.lines()
                 .map(str::trim)
                 .filter(|line| !line.is_empty())
-                .map(|line| Line { text: line.to_owned(), is_showing }),
+                .map(|line| Line {
+                    text: line.to_owned(),
+                    is_showing,
+                }),
         );
     };
     if has_own_text {
         // Chromium lists the plain pieces of the text once more, without a place for them.
         let has_place = text.matches(EMBEDDED).count() >= children.len();
-        let mut children = children.into_iter().filter(|child| has_place || !child.is_plain);
+        let mut children = children
+            .into_iter()
+            .filter(|child| has_place || !child.is_plain);
         for (index, piece) in text.split(EMBEDDED).enumerate() {
             if index > 0 {
                 match children.next() {
-                    Some(Content { is_inline: true, lines, .. }) => current.push_str(&join(lines)),
+                    Some(Content {
+                        is_inline: true,
+                        lines,
+                        ..
+                    }) => current.push_str(&join(lines)),
                     Some(Content { lines: block, .. }) => {
                         finish(&mut current, &mut lines);
                         lines.extend(block);
@@ -462,11 +543,20 @@ fn name_lines(role: u32, name: &str, is_showing: bool, lines: &mut Vec<Line>) {
     }
     if role == role::ENTRY {
         let value = join(std::mem::take(lines));
-        lines.push(Line { text: format!("{name}: {value}").trim_end().to_owned(), is_showing });
+        lines.push(Line {
+            text: format!("{name}: {value}").trim_end().to_owned(),
+            is_showing,
+        });
     } else if role::PICTURES.contains(&role) {
-        lines.push(Line { text: format!("[picture: {name}]"), is_showing });
+        lines.push(Line {
+            text: format!("[picture: {name}]"),
+            is_showing,
+        });
     } else {
-        lines.push(Line { text: name.to_owned(), is_showing });
+        lines.push(Line {
+            text: name.to_owned(),
+            is_showing,
+        });
     }
 }
 
@@ -480,7 +570,11 @@ fn write(lines: &[Line]) -> String {
     let mut was_showing = false;
     for line in lines {
         if line.is_showing != was_showing {
-            add(if line.is_showing { SHOWN_FROM_HERE } else { SHOWN_TO_HERE });
+            add(if line.is_showing {
+                SHOWN_FROM_HERE
+            } else {
+                SHOWN_TO_HERE
+            });
             was_showing = line.is_showing;
         }
         add(&line.text);
@@ -500,12 +594,19 @@ mod tests {
     const PARAGRAPH: u32 = 73;
 
     fn line(text: &str, is_showing: bool) -> Line {
-        Line { text: text.into(), is_showing }
+        Line {
+            text: text.into(),
+            is_showing,
+        }
     }
 
     fn content(is_inline: bool, texts: &[&str]) -> Content {
         let lines = texts.iter().map(|text| line(text, true)).collect();
-        Content { is_inline, is_plain: false, lines }
+        Content {
+            is_inline,
+            is_plain: false,
+            lines,
+        }
     }
 
     fn texts(lines: Vec<Line>) -> Vec<String> {
@@ -514,16 +615,33 @@ mod tests {
 
     #[test]
     fn keeps_links_inside_their_sentence_and_lists_outside() {
-        let children = vec![content(true, &["the form"]), content(false, &["One", "Two"])];
-        let lines =
-            assemble(PARAGRAPH, "Use \u{fffc} for returns. \u{fffc}Then wait.", true, children);
-        assert_eq!(texts(lines), ["Use the form for returns.", "One", "Two", "Then wait."]);
+        let children = vec![
+            content(true, &["the form"]),
+            content(false, &["One", "Two"]),
+        ];
+        let lines = assemble(
+            PARAGRAPH,
+            "Use \u{fffc} for returns. \u{fffc}Then wait.",
+            true,
+            children,
+        );
+        assert_eq!(
+            texts(lines),
+            ["Use the form for returns.", "One", "Two", "Then wait."]
+        );
     }
 
     #[test]
     fn leaves_out_plain_pieces_that_the_text_already_has() {
-        let plain = |text| Content { is_plain: true, ..content(true, &[text]) };
-        let children = vec![plain("See "), content(true, &["the form"]), plain(" first.")];
+        let plain = |text| Content {
+            is_plain: true,
+            ..content(true, &[text])
+        };
+        let children = vec![
+            plain("See "),
+            content(true, &["the form"]),
+            plain(" first."),
+        ];
         assert_eq!(
             texts(assemble(PARAGRAPH, "See \u{fffc} first.", true, children)),
             ["See the form first."]
@@ -535,9 +653,18 @@ mod tests {
     #[test]
     fn separates_elements_without_a_sentence_around_them() {
         let children = || vec![content(true, &["Home"]), content(true, &["Shop"])];
-        assert_eq!(texts(assemble(LIST, "\u{fffc} \u{fffc}", true, children())), ["Home", "Shop"]);
-        assert_eq!(texts(assemble(role::TABLE_ROW, "", true, children())), ["Home | Shop"]);
-        assert_eq!(texts(assemble(role::HEADING, "Refunds", true, vec![])), ["# Refunds"]);
+        assert_eq!(
+            texts(assemble(LIST, "\u{fffc} \u{fffc}", true, children())),
+            ["Home", "Shop"]
+        );
+        assert_eq!(
+            texts(assemble(role::TABLE_ROW, "", true, children())),
+            ["Home | Shop"]
+        );
+        assert_eq!(
+            texts(assemble(role::HEADING, "Refunds", true, vec![])),
+            ["# Refunds"]
+        );
         assert!(assemble(LINK, "", true, vec![]).is_empty());
     }
 
@@ -552,25 +679,40 @@ mod tests {
 
     #[test]
     fn marks_what_can_be_seen_now() {
-        let lines = [line("a", false), line("b", true), line("c", true), line("d", false)];
+        let lines = [
+            line("a", false),
+            line("b", true),
+            line("c", true),
+            line("d", false),
+        ];
         let expected = format!("a\n{SHOWN_FROM_HERE}\nb\nc\n{SHOWN_TO_HERE}\nd\n");
         assert_eq!(write(&lines), expected);
     }
 
     #[test]
     fn hands_out_long_pages_in_parts() {
-        let page = Page { title: "Rules".into(), text: "ä123456789\n".repeat(6000), is_cut: true };
+        let page = Page {
+            title: "Rules".into(),
+            text: "ä123456789\n".repeat(6000),
+            is_cut: true,
+        };
         let parts = split(&page.text);
         assert_eq!(parts.concat(), page.text);
         assert_eq!(parts.len(), 3);
         assert!(
-            parts.iter().all(|part| part.ends_with('\n') && part.chars().count() <= PART_CHARS)
+            parts
+                .iter()
+                .all(|part| part.ends_with('\n') && part.chars().count() <= PART_CHARS)
         );
         let first = page.part(1);
         assert!(first.starts_with("Text of the window “Rules”, part 1 of 3. The page is too long"));
         assert_eq!(page.part(4), "There is no part 4. The last one is 3.");
         let text = format!("{}# Refunds\nNone\n", page.text);
-        assert!(Page { text, ..page }.part(1).contains("other parts:\nPart 3: Refunds\n\nä1"));
+        assert!(
+            Page { text, ..page }
+                .part(1)
+                .contains("other parts:\nPart 3: Refunds\n\nä1")
+        );
         assert_eq!(split(&"x".repeat(PART_CHARS + 1)).len(), 2);
         assert!(Page::default().part(1).contains("part 1 of 1"));
     }

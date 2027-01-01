@@ -55,8 +55,12 @@ impl Parakeet {
         let stream = self.0.create_stream();
         stream.accept_waveform(recording.rate as i32, &to_floats(&recording.samples));
         self.0.decode(&stream);
-        let result = stream.get_result().context("the speech recognition gave no result")?;
-        let times = result.timestamps.context("the speech recognition gave no times")?;
+        let result = stream
+            .get_result()
+            .context("the speech recognition gave no result")?;
+        let times = result
+            .timestamps
+            .context("the speech recognition gave no times")?;
         let mut words: Vec<(f32, String)> = Vec::new();
         for (token, time) in result.tokens.iter().zip(times) {
             match words.last_mut() {
@@ -76,7 +80,9 @@ impl SpeechToText for Parakeet {
             let stream = recognizer.create_stream();
             stream.accept_waveform(recording.rate as i32, &to_floats(&recording.samples));
             recognizer.decode(&stream);
-            let result = stream.get_result().context("the speech recognition gave no result")?;
+            let result = stream
+                .get_result()
+                .context("the speech recognition gave no result")?;
             Ok(result.text.trim().to_owned())
         })
         .await?
@@ -110,12 +116,20 @@ impl Supertonic {
             ..OfflineTtsConfig::default()
         };
         let engine = OfflineTts::create(&config).context("could not load the voice")?;
-        Ok(Self { engine: Arc::new(engine), voice, speed: speed.clamp(0.5, 2.0) })
+        Ok(Self {
+            engine: Arc::new(engine),
+            voice,
+            speed: speed.clamp(0.5, 2.0),
+        })
     }
 }
 
 fn voice_language(language: &str) -> &str {
-    if VOICE_LANGUAGES.contains(&language) { language } else { FALLBACK_LANGUAGE }
+    if VOICE_LANGUAGES.contains(&language) {
+        language
+    } else {
+        FALLBACK_LANGUAGE
+    }
 }
 
 #[async_trait]
@@ -127,14 +141,20 @@ impl TextToSpeech for Supertonic {
         let config = GenerationConfig {
             sid: i32::from(self.voice),
             speed: self.speed,
-            extra: Some(HashMap::from([("lang".to_owned(), voice_language(language).into())])),
+            extra: Some(HashMap::from([(
+                "lang".to_owned(),
+                voice_language(language).into(),
+            )])),
             ..GenerationConfig::default()
         };
         tokio::task::spawn_blocking(move || {
             let audio = engine
                 .generate_with_config(&text, &config, None::<fn(&[f32], f32) -> bool>)
                 .context("the voice could not read the answer")?;
-            Ok(Sound { rate: audio.sample_rate() as u32, samples: from_floats(audio.samples()) })
+            Ok(Sound {
+                rate: audio.sample_rate() as u32,
+                samples: from_floats(audio.samples()),
+            })
         })
         .await?
     }

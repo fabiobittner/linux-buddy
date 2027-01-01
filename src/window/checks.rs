@@ -49,12 +49,20 @@ impl ChecksPart {
             let icon = gtk::Image::builder().visible(false).build();
             line.add_suffix(&fix);
             line.add_suffix(&icon);
-            Row { check, line, icon, fix }
+            Row {
+                check,
+                line,
+                icon,
+                fix,
+            }
         });
         let test = gtk::Button::with_mnemonic("_Test every feature…");
         let part = Self { run, test, rows };
-        let states: Vec<_> =
-            part.rows.iter().map(|row| (row.line.clone(), row.icon.clone())).collect();
+        let states: Vec<_> = part
+            .rows
+            .iter()
+            .map(|row| (row.line.clone(), row.icon.clone()))
+            .collect();
         part.run.connect_clicked(move |run| {
             run.set_sensitive(false);
             for (line, icon) in &states {
@@ -66,7 +74,9 @@ impl ChecksPart {
     }
 
     pub fn widget(&self) -> adw::PreferencesGroup {
-        let area = adw::PreferencesGroup::builder().title("Does Everything Work?").build();
+        let area = adw::PreferencesGroup::builder()
+            .title("Does Everything Work?")
+            .build();
         for row in &self.rows {
             area.add(&row.line);
         }
@@ -90,7 +100,8 @@ impl ChecksPart {
         row.icon.set_icon_name(Some(icon));
         row.icon.set_css_classes(&[class]);
         row.icon.set_visible(true);
-        row.fix.set_visible(problem.is_some() && check != Check::Extension);
+        row.fix
+            .set_visible(problem.is_some() && check != Check::Extension);
         if Check::ALL.last() == Some(&check) {
             self.run.set_sensitive(true);
         }

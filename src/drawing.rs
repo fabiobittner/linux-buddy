@@ -151,7 +151,12 @@ impl DrawTag {
             .next()?
             .split([',', ' '])
             .filter(|number| !number.is_empty())
-            .map(|number| number.parse::<f64>().ok().filter(|number| number.is_finite()))
+            .map(|number| {
+                number
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|number| number.is_finite())
+            })
             .collect::<Option<Vec<_>>>()?;
         let mut style = fields.next()?.split_whitespace();
         let color = Color::parse(style.next()?)?;

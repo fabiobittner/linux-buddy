@@ -98,7 +98,10 @@ impl History {
                 })
                 .ok()
         });
-        Self { path, entries: entries.unwrap_or_default() }
+        Self {
+            path,
+            entries: entries.unwrap_or_default(),
+        }
     }
 
     /// The oldest entry comes first.
@@ -113,7 +116,12 @@ impl History {
     pub fn add(&mut self, exchange: Exchange, time: String) -> Result<()> {
         let id = self.entries.last().map_or(1, |entry| entry.id + 1);
         let Exchange { question, answer } = exchange;
-        self.entries.push(Entry { id, time, question, answer });
+        self.entries.push(Entry {
+            id,
+            time,
+            question,
+            answer,
+        });
         let surplus = self.entries.len().saturating_sub(MAX_ENTRIES);
         self.entries.drain(..surplus);
         self.save()
@@ -178,13 +186,22 @@ mod tests {
         let path = folder.path().join("new/history.json");
         let mut history = History::load(path.clone());
         for question in ["a", "b", "c"] {
-            history.add(exchange(question), "2026-12-27 14:00".into()).unwrap();
+            history
+                .add(exchange(question), "2026-12-27 14:00".into())
+                .unwrap();
         }
         let questions = |history: &History| {
-            history.entries().iter().map(|entry| entry.question.clone()).collect::<String>()
+            history
+                .entries()
+                .iter()
+                .map(|entry| entry.question.clone())
+                .collect::<String>()
         };
         assert_eq!(questions(&History::load(path.clone())), "abc");
-        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, PRIVATE);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            PRIVATE
+        );
         history.clear().unwrap();
         assert_eq!(questions(&History::load(path)), "");
     }
@@ -214,7 +231,10 @@ mod tests {
     fn keeps_commands_in_full() {
         let answer = "[COMMAND]cd /etc/nixos[/COMMAND]First go to the folder. \
                       [COMMAND]nix flake update[/COMMAND]Then update the pin. [TYPE]";
-        let exchange = Exchange { question: "a".into(), answer: answer.into() };
+        let exchange = Exchange {
+            question: "a".into(),
+            answer: answer.into(),
+        };
         let folder = tempfile::tempdir().unwrap();
         let mut history = History::load(folder.path().join("history.json"));
         history.add(exchange, String::new()).unwrap();

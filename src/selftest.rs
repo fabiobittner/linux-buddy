@@ -112,7 +112,11 @@ impl AnswerEngine for Script {
     ) -> Result<(), AnswerError> {
         let has_circle = screens.iter().any(|screen| screen.circled.is_some());
         self.has_seen_circle.store(has_circle, Ordering::Relaxed);
-        let answer = self.answers.lock().unwrap_or_else(PoisonError::into_inner).pop_front();
+        let answer = self
+            .answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front();
         let answer = answer.unwrap_or_else(|| "[LANG:en]This part of the test is over.".into());
         // A closed channel means that the user moved on.
         text.send(answer).await.ok();
@@ -131,7 +135,8 @@ impl Bench {
     pub async fn run(mut self) -> String {
         let mut report = format!("Linux Buddy {} test report\n", env!("CARGO_PKG_VERSION"));
         self.add_recent(&mut report);
-        self.update(Update::Busy("Checking the parts…".to_owned())).await;
+        self.update(Update::Busy("Checking the parts…".to_owned()))
+            .await;
         self.check_parts(&mut report).await;
         self.check_voice(&mut report).await;
         let script = Script::default();
@@ -145,11 +150,17 @@ impl Bench {
             has_captions: true,
             reads_pages: false,
         };
-        if self.session.send(Command::Use(Arc::new(parts))).await.is_err() {
+        if self
+            .session
+            .send(Command::Use(Arc::new(parts)))
+            .await
+            .is_err()
+        {
             return report + "The conversation stopped.\n";
         }
         if let Some((width, height)) = width_and_height {
-            self.test_question(&script, width, height, &mut report).await;
+            self.test_question(&script, width, height, &mut report)
+                .await;
             self.test_circle(&script, &mut report).await;
             self.test_guide(&script, width, &mut report).await;
         }
@@ -162,19 +173,26 @@ impl Bench {
 
     async fn say(&self, text: &str) -> Arc<Notify> {
         let skip = Arc::new(Notify::new());
-        self.update(Update::Todo(text.to_owned(), Arc::clone(&skip))).await;
+        self.update(Update::Todo(text.to_owned(), Arc::clone(&skip)))
+            .await;
         skip
     }
 
     async fn update(&self, update: Update) {
-        if self.updates.send(crate::backend::Update::Test(update)).await.is_err() {
+        if self
+            .updates
+            .send(crate::backend::Update::Test(update))
+            .await
+            .is_err()
+        {
             tracing::debug!("the window is gone");
         }
     }
 
     async fn ask(&self, question: &str) -> &'static str {
         let (answer, answered) = oneshot::channel();
-        self.update(Update::Question(question.to_owned(), answer)).await;
+        self.update(Update::Question(question.to_owned(), answer))
+            .await;
         match timeout(PATIENCE, answered).await {
             Ok(Ok(true)) => "yes",
             Ok(Ok(false)) => "NO",
@@ -196,15 +214,20 @@ impl Bench {
                 _ if self.gnome.may_take_screenshots().await => Ok(()),
                 _ => Err(anyhow::anyhow!("not allowed yet")),
             };
-            line(report, check.title(), &outcome(result.map(|()| "works".into())));
+            line(
+                report,
+                check.title(),
+                &outcome(result.map(|()| "works".into())),
+            );
         }
     }
 
     /// Lets the recognition listen to the voice.
     async fn check_voice(&self, report: &mut String) {
-        for (language, text) in
-            [("en", VOICE_QUESTION), ("de", "Wo kann ich die Lautstärke ändern?")]
-        {
+        for (language, text) in [
+            ("en", VOICE_QUESTION),
+            ("de", "Wo kann ich die Lautstärke ändern?"),
+        ] {
             let result = async {
                 let start = Instant::now();
                 let sound = self.real.voice.speak(text, language).await?;
@@ -220,7 +243,11 @@ impl Bench {
                     likeness(text, &heard),
                 ))
             };
-            line(report, &format!("Speech ({language})"), &outcome(result.await));
+            line(
+                report,
+                &format!("Speech ({language})"),
+                &outcome(result.await),
+            );
         }
     }
 
@@ -232,7 +259,12 @@ impl Bench {
             let result = self.gnome.capture().await.map(|screens| {
                 size = screens.first().map(|screen| (screen.width, screen.height));
                 let sizes = screens.iter().map(|screen| {
-                    format!("{}x{} {} KB", screen.width, screen.height, screen.jpeg.len() / 1024)
+                    format!(
+                        "{}x{} {} KB",
+                        screen.width,
+                        screen.height,
+                        screen.jpeg.len() / 1024
+                    )
                 });
                 let sizes = sizes.collect::<Vec<_>>().join(", ");
                 format!("{:.2} s ({sizes})", start.elapsed().as_secs_f64())
@@ -270,10 +302,17 @@ impl Bench {
             return;
         };
         let times = self.wait_for_times(&skip).await;
-        line(report, "Question by voice", &format!("{share}% of the words right, {times}"));
+        line(
+            report,
+            "Question by voice",
+            &format!("{share}% of the words right, {times}"),
+        );
 
-        let skip =
-            self.say(&format!("Now click “{SUGGESTION}” at the bottom of the screen.")).await;
+        let skip = self
+            .say(&format!(
+                "Now click “{SUGGESTION}” at the bottom of the screen."
+            ))
+            .await;
         // They vanish after a while, but reading what to do takes time too.
         let suggestions = [SUGGESTION.to_owned()];
         let mut has_clicked = false;
@@ -294,7 +333,11 @@ impl Bench {
             }
             break;
         }
-        let state = if has_clicked { "works" } else { "was not clicked" };
+        let state = if has_clicked {
+            "works"
+        } else {
+            "was not clicked"
+        };
         line(report, "Suggested question", state);
         self.test_board(has_clicked, report).await;
         let seen = self
@@ -308,7 +351,13 @@ impl Bench {
 
     /// The board opens as the answer to the suggested question.
     async fn test_board(&mut self, is_open: bool, report: &mut String) {
-        if !is_open && self.session.send(Command::Ask(SUGGESTION.to_owned())).await.is_err() {
+        if !is_open
+            && self
+                .session
+                .send(Command::Ask(SUGGESTION.to_owned()))
+                .await
+                .is_err()
+        {
             return;
         }
         let skip = self.say("Look at the picture that builds up.").await;
@@ -336,14 +385,19 @@ impl Bench {
         );
         let skip = self.say(&todo).await;
         while self.events.try_recv().is_ok() {}
-        let answered = self.wait(&skip, |event| matches!(event, Event::Timed(_)).then_some(()));
+        let answered = self.wait(&skip, |event| {
+            matches!(event, Event::Timed(_)).then_some(())
+        });
         let state = match answered.await {
             None => "skipped, or nothing was heard",
             Some(()) if script.has_seen_circle.load(Ordering::Relaxed) => "found the circle",
             Some(()) => "did NOT find the circle",
         };
         line(report, "Circling while speaking", state);
-        self.wait(&skip, |event| (*event == Event::Phase(Phase::Idle)).then_some(())).await;
+        self.wait(&skip, |event| {
+            (*event == Event::Phase(Phase::Idle)).then_some(())
+        })
+        .await;
     }
 
     async fn test_guide(&mut self, script: &Script, width: u32, report: &mut String) {
@@ -357,10 +411,16 @@ impl Bench {
             ),
             "[LANG:en]Well done, that click counted.",
         ]);
-        let skip =
-            self.say("Click where the arrow points, while Linux Buddy is still talking.").await;
+        let skip = self
+            .say("Click where the arrow points, while Linux Buddy is still talking.")
+            .await;
         while self.events.try_recv().is_ok() {}
-        if self.session.send(Command::Ask("Test the steps".to_owned())).await.is_err() {
+        if self
+            .session
+            .send(Command::Ask("Test the steps".to_owned()))
+            .await
+            .is_err()
+        {
             return;
         }
         let mut has_waited = false;
@@ -382,10 +442,21 @@ impl Bench {
             self.session.send(Command::Cancel).await.ok();
             return;
         }
-        let when = if has_waited { "only after the voice" } else { "during the voice" };
+        let when = if has_waited {
+            "only after the voice"
+        } else {
+            "during the voice"
+        };
         let times = self.wait_for_times(&skip).await;
-        line(report, "Step by step", &format!("click counted {when}, then {times}"));
-        self.wait(&skip, |event| (*event == Event::Phase(Phase::Idle)).then_some(())).await;
+        line(
+            report,
+            "Step by step",
+            &format!("click counted {when}, then {times}"),
+        );
+        self.wait(&skip, |event| {
+            (*event == Event::Phase(Phase::Idle)).then_some(())
+        })
+        .await;
     }
 
     async fn test_dictation(&mut self, report: &mut String) {
@@ -429,8 +500,13 @@ impl Bench {
             if index == 1 && model == HAIKU {
                 continue;
             }
-            let engine = (claude.engine)(name)
-                .map(|engine| if can_think { engine } else { engine.without_thinking() });
+            let engine = (claude.engine)(name).map(|engine| {
+                if can_think {
+                    engine
+                } else {
+                    engine.without_thinking()
+                }
+            });
             let engine = match engine {
                 Ok(engine) => engine,
                 Err(error) => {
@@ -438,7 +514,11 @@ impl Bench {
                     return;
                 }
             };
-            let title = if can_think { name.to_owned() } else { format!("{name}, no thinking") };
+            let title = if can_think {
+                name.to_owned()
+            } else {
+                format!("{name}, no thinking")
+            };
             for case in &CASES {
                 let result = examine(&engine, case, &screen).await;
                 line(report, &format!("{title}, {}", case.name), &outcome(result));
@@ -483,7 +563,9 @@ impl Bench {
             Event::Timed(times) => Some(describe(times)),
             _ => None,
         });
-        times.await.unwrap_or_else(|| "it did not finish".to_owned())
+        times
+            .await
+            .unwrap_or_else(|| "it did not finish".to_owned())
     }
 }
 
@@ -612,13 +694,18 @@ fn judge(case: &Case, answer: &str, width: u32) -> String {
         }
         Some([x, y]) => format!("arrow WRONG at {x},{y}"),
     }];
-    let has_language =
-        parts.iter().any(|part| matches!(part, ReplyPart::Language(code) if code == case.language));
+    let has_language = parts
+        .iter()
+        .any(|part| matches!(part, ReplyPart::Language(code) if code == case.language));
     if !has_language {
         notes.push("WRONG language".to_owned());
     }
     if parts.contains(&ReplyPart::Next) != case.is_guide {
-        let note = if case.is_guide { "did NOT wait for a click" } else { "waits for a click" };
+        let note = if case.is_guide {
+            "did NOT wait for a click"
+        } else {
+            "waits for a click"
+        };
         notes.push(note.to_owned());
     }
     let count = |is_kind: fn(&ReplyPart) -> bool| parts.iter().filter(|part| is_kind(part)).count();
@@ -643,7 +730,9 @@ async fn draw(engine: &Claude, screen: &Screen) -> Result<String> {
     } else {
         "NO board"
     };
-    Ok(format!("{times}; {board}, {usable} of {written} drawings usable\n{answer}"))
+    Ok(format!(
+        "{times}; {board}, {usable} of {written} drawings usable\n{answer}"
+    ))
 }
 
 /// Says how far a dictation got whose text never reached the field.

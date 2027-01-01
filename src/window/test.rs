@@ -62,8 +62,12 @@ impl TestWindow {
             skip: gtk::Button::with_mnemonic("S_kip this"),
             yes: gtk::Button::with_mnemonic("_Yes"),
             no: gtk::Button::with_mnemonic("_No"),
-            field: gtk::Entry::builder().placeholder_text("Dictated text appears here").build(),
-            comment: gtk::Entry::builder().placeholder_text("What should be better?").build(),
+            field: gtk::Entry::builder()
+                .placeholder_text("Dictated text appears here")
+                .build(),
+            comment: gtk::Entry::builder()
+                .placeholder_text("What should be better?")
+                .build(),
             result: gtk::TextView::builder()
                 .editable(false)
                 .wrap_mode(gtk::WrapMode::WordChar)
@@ -86,7 +90,10 @@ impl TestWindow {
         for button in [&self.start, &self.yes, &self.no, &self.skip] {
             buttons.append(button);
         }
-        let scroller = gtk::ScrolledWindow::builder().vexpand(true).child(&self.result).build();
+        let scroller = gtk::ScrolledWindow::builder()
+            .vexpand(true)
+            .child(&self.result)
+            .build();
         self.end.append(&scroller);
         self.end.append(&self.comment);
         let copy = gtk::Button::with_mnemonic("_Copy the result");
@@ -94,7 +101,9 @@ impl TestWindow {
         let (result, comment) = (self.result.clone(), self.comment.clone());
         copy.connect_clicked(move |copy| {
             let buffer = result.buffer();
-            let mut text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
+            let mut text = buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                .to_string();
             if !comment.text().trim().is_empty() {
                 text.push_str(&format!("- Comment: {}\n", comment.text().trim()));
             }
@@ -121,7 +130,12 @@ impl TestWindow {
         let (this, sender) = (Rc::downgrade(self), requests.clone());
         self.start.connect_clicked(move |_| {
             if let Some(this) = this.upgrade() {
-                submit(&sender, Request::StartTest { with_claude: this.with_claude.is_active() });
+                submit(
+                    &sender,
+                    Request::StartTest {
+                        with_claude: this.with_claude.is_active(),
+                    },
+                );
                 // Leaves room for the picture board on the right.
                 this.todo.set_max_width_chars(TODO_WIDTH);
                 this.start.set_visible(false);
@@ -144,8 +158,9 @@ impl TestWindow {
         for (button, is_yes) in [(&self.yes, true), (&self.no, false)] {
             let this = Rc::downgrade(self);
             button.connect_clicked(move |_| {
-                let answer =
-                    this.upgrade().and_then(|this| this.waiting.borrow_mut().answer.take());
+                let answer = this
+                    .upgrade()
+                    .and_then(|this| this.waiting.borrow_mut().answer.take());
                 if let Some(answer) = answer {
                     // The test may have stopped waiting meanwhile.
                     answer.send(is_yes).ok();
@@ -207,7 +222,8 @@ impl TestWindow {
                 self.todo.set_text(&problem);
             }
             Update::Finished(report) => {
-                self.todo.set_text("Done. Please copy the result and send it back.");
+                self.todo
+                    .set_text("Done. Please copy the result and send it back.");
                 self.show_controls(false, false, false);
                 self.result.buffer().set_text(&report);
                 self.end.set_visible(true);

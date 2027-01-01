@@ -17,9 +17,17 @@ fn main() -> Result<()> {
         anyhow::bail!("listen <data folder> <file> <samples per second>");
     };
     let bytes = std::fs::read(file).context("could not read the recording")?;
-    let samples = bytes.as_chunks::<2>().0.iter().map(|pair| i16::from_le_bytes(*pair)).collect();
+    let samples = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| i16::from_le_bytes(*pair))
+        .collect();
     let ears = Parakeet::load(&models::RECOGNITION.folder(Path::new(data)))?;
-    for (seconds, word) in ears.words(&Sound { rate: rate.parse()?, samples })? {
+    for (seconds, word) in ears.words(&Sound {
+        rate: rate.parse()?,
+        samples,
+    })? {
         println!("{seconds:.2} {word}");
     }
     Ok(())

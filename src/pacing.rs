@@ -23,7 +23,9 @@ pub fn split_for_quick_start(sentence: &str) -> (&str, &str) {
         .filter(|(_, rest)| rest.starts_with(' '))
         .map(|(beginning, rest)| (beginning, rest.trim_start()))
         .find(|(beginning, rest)| {
-            [beginning, rest].iter().all(|part| part.chars().count() >= MIN_PART_CHARS)
+            [beginning, rest]
+                .iter()
+                .all(|part| part.chars().count() >= MIN_PART_CHARS)
         })
         .unwrap_or((sentence, ""))
 }
@@ -42,7 +44,11 @@ pub fn wait_for_rest(beginning: &str, rest: &str, took: Duration, length: Durati
 /// the sentence, but come before the labelled ones that follow them.
 pub fn place(text: &str, cues: Vec<Cue>) -> Vec<(usize, Cue)> {
     let text: Vec<char> = text.to_lowercase().chars().collect();
-    let drawings = cues.iter().filter(|cue| matches!(cue, Cue::Draw(_))).count().max(1);
+    let drawings = cues
+        .iter()
+        .filter(|cue| matches!(cue, Cue::Draw(_)))
+        .count()
+        .max(1);
     let step = (text.len() / drawings).min(MAX_CUE_CHARS);
     let words: Vec<_> = cues
         .iter()
@@ -60,7 +66,12 @@ pub fn place(text: &str, cues: Vec<Cue>) -> Vec<(usize, Cue)> {
                 return (0, cue);
             }
             let position = words[index].unwrap_or_else(|| {
-                let next = words[index..].iter().flatten().min().copied().unwrap_or(text.len());
+                let next = words[index..]
+                    .iter()
+                    .flatten()
+                    .min()
+                    .copied()
+                    .unwrap_or(text.len());
                 (number * step).min(next).max(previous)
             });
             number += 1;
@@ -122,7 +133,9 @@ fn find_label(text: &[char], label: &str) -> Option<usize> {
     let words = label
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| word.chars().count() >= MIN_WORD_CHARS);
-    std::iter::once(label.trim()).chain(words).find_map(|part| find_word(text, part))
+    std::iter::once(label.trim())
+        .chain(words)
+        .find_map(|part| find_word(text, part))
 }
 
 fn find_word(text: &[char], word: &str) -> Option<usize> {
@@ -150,8 +163,16 @@ mod tests {
         "Click on Sound on the left,",
         "because the volume is there."
     )]
-    #[case("Yes, that is the right one to click.", "Yes, that is the right one to click.", "")]
-    #[case("It costs about 1,000,000 dollars.", "It costs about 1,000,000 dollars.", "")]
+    #[case(
+        "Yes, that is the right one to click.",
+        "Yes, that is the right one to click.",
+        ""
+    )]
+    #[case(
+        "It costs about 1,000,000 dollars.",
+        "It costs about 1,000,000 dollars.",
+        ""
+    )]
     fn starts_long_sentences_early(
         #[case] text: &str,
         #[case] beginning: &str,
@@ -166,7 +187,10 @@ mod tests {
     fn begins_later_if_the_rest_takes_long(#[case] took: u64, #[case] wait: u64) {
         let [took, length, wait] = [took, 1_500, wait].map(Duration::from_millis);
         let actual = wait_for_rest("Ten chars,", "and here are twenty.", took, length);
-        assert!(actual.abs_diff(wait) < Duration::from_millis(1), "{actual:?}");
+        assert!(
+            actual.abs_diff(wait) < Duration::from_millis(1),
+            "{actual:?}"
+        );
     }
 
     fn draw(labels: &[&str]) -> Vec<Cue> {
@@ -188,7 +212,9 @@ mod tests {
         place(text, draw(labels))
             .into_iter()
             .map(|(position, cue)| {
-                let Cue::Draw(drawing) = cue else { unreachable!() };
+                let Cue::Draw(drawing) = cue else {
+                    unreachable!()
+                };
                 let word: String = text.chars().skip(position).take(4).collect();
                 format!("{}: {word}", drawing.label)
             })
@@ -202,7 +228,10 @@ mod tests {
     #[case::without_a_word(&["", "X"], &[": The ", "X: past"])]
     #[case::before_what_builds_on_it(&["Y", "", "Fan"], &["Y: The ", ": fan ", "Fan: fan "])]
     fn places_drawings(#[case] labels: &[&str], #[case] expected: &[&str]) {
-        assert_eq!(placed("The fan moves air past the compressor.", labels), expected);
+        assert_eq!(
+            placed("The fan moves air past the compressor.", labels),
+            expected
+        );
     }
 
     #[rstest]
@@ -219,11 +248,16 @@ mod tests {
             };
             cues.into_iter().map(name).collect::<Vec<_>>().join(", ")
         };
-        let before = ["The heat is outside.".to_owned(), "The fan moves the air.".to_owned()];
+        let before = [
+            "The heat is outside.".to_owned(),
+            "The fan moves the air.".to_owned(),
+        ];
         let (actual, actual_late) = split_late(draw(labels), &before, 0, "It goes to the pump.");
         assert_eq!(names(actual), on_time);
-        let actual_late: Vec<_> =
-            actual_late.into_iter().map(|(at, cues)| format!("{at}: {}", names(cues))).collect();
+        let actual_late: Vec<_> = actual_late
+            .into_iter()
+            .map(|(at, cues)| format!("{at}: {}", names(cues)))
+            .collect();
         assert_eq!(actual_late, late);
     }
 }

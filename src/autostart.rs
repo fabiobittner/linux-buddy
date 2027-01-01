@@ -66,7 +66,11 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("autostart/app.desktop");
         set(&file, true).unwrap();
-        assert!(std::fs::read_to_string(&file).unwrap().contains("--background"));
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("--background")
+        );
         set(&file, false).unwrap();
         assert!(!file.exists());
         set(&file, false).unwrap();
@@ -76,9 +80,15 @@ mod tests {
     fn prefers_a_place_that_survives_an_update() {
         let profile = tempfile::tempdir().unwrap();
         std::fs::write(profile.path().join(PROGRAM), "").unwrap();
-        let folders =
-            ["/nix/store/abc/bin".into(), "relative".into(), profile.path().to_path_buf()];
-        assert_eq!(stable_program(folders.into_iter()), Some(profile.path().join(PROGRAM)));
+        let folders = [
+            "/nix/store/abc/bin".into(),
+            "relative".into(),
+            profile.path().to_path_buf(),
+        ];
+        assert_eq!(
+            stable_program(folders.into_iter()),
+            Some(profile.path().join(PROGRAM))
+        );
     }
 
     #[test]

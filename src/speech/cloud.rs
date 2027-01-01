@@ -23,7 +23,10 @@ const POLL_PAUSE: Duration = Duration::from_millis(1_000);
 const MAX_POLLS: usize = 60;
 
 fn http_client() -> Result<Client> {
-    Client::builder().timeout(REQUEST_TIMEOUT).build().context("could not prepare the connection")
+    Client::builder()
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+        .context("could not prepare the connection")
 }
 
 /// Turns an error status into a sentence that never contains the key.
@@ -59,7 +62,11 @@ struct Transcript {
 
 impl AssemblyAi {
     pub fn new(key: String) -> Result<Self> {
-        Ok(Self { http: http_client()?, key, base: ASSEMBLYAI.into() })
+        Ok(Self {
+            http: http_client()?,
+            key,
+            base: ASSEMBLYAI.into(),
+        })
     }
 }
 
@@ -145,7 +152,12 @@ impl ElevenLabs {
             !voice.is_empty() && voice.bytes().all(|b| b.is_ascii_alphanumeric()),
             "the ElevenLabs voice ID may only contain letters and digits"
         );
-        Ok(Self { http: http_client()?, key, voice, base: ELEVENLABS.into() })
+        Ok(Self {
+            http: http_client()?,
+            key,
+            voice,
+            base: ELEVENLABS.into(),
+        })
     }
 }
 
@@ -154,7 +166,10 @@ impl TextToSpeech for ElevenLabs {
     async fn speak(&self, text: &str, language: &str) -> Result<Sound> {
         let bytes = check(
             self.http
-                .post(format!("{}/v1/text-to-speech/{}/stream", self.base, self.voice))
+                .post(format!(
+                    "{}/v1/text-to-speech/{}/stream",
+                    self.base, self.voice
+                ))
                 .query(&[("output_format", format!("pcm_{VOICE_RATE}"))])
                 .header("xi-api-key", &self.key)
                 .json(&json!({
@@ -167,9 +182,16 @@ impl TextToSpeech for ElevenLabs {
         )?
         .bytes()
         .await?;
-        let samples =
-            bytes.as_chunks::<2>().0.iter().map(|pair| i16::from_le_bytes(*pair)).collect();
-        Ok(Sound { rate: VOICE_RATE, samples })
+        let samples = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| i16::from_le_bytes(*pair))
+            .collect();
+        Ok(Sound {
+            rate: VOICE_RATE,
+            samples,
+        })
     }
 }
 
@@ -196,7 +218,9 @@ mod tests {
                     let count = socket.read(&mut chunk).await.unwrap();
                     request.extend(&chunk[..count]);
                     let text = String::from_utf8_lossy(&request).to_lowercase();
-                    let Some((head, _)) = text.split_once("\r\n\r\n") else { continue };
+                    let Some((head, _)) = text.split_once("\r\n\r\n") else {
+                        continue;
+                    };
                     let length: usize = head
                         .lines()
                         .find_map(|line| line.strip_prefix("content-length: "))
@@ -206,7 +230,10 @@ mod tests {
                         break;
                     }
                 }
-                sender.send(String::from_utf8_lossy(&request).into_owned()).await.unwrap();
+                sender
+                    .send(String::from_utf8_lossy(&request).into_owned())
+                    .await
+                    .unwrap();
                 let head = format!(
                     "HTTP/1.1 {status} X\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
                     body.len()
@@ -219,7 +246,10 @@ mod tests {
     }
 
     fn recording() -> Sound {
-        Sound { rate: 16_000, samples: vec![1, -1] }
+        Sound {
+            rate: 16_000,
+            samples: vec![1, -1],
+        }
     }
 
     #[tokio::test]
@@ -227,23 +257,55 @@ mod tests {
         let (base, mut requests) = serve(vec![
             (200, br#"{"upload_url":"https://cdn/a"}"#.to_vec()),
             (200, br#"{"id":"7","status":"queued","text":null}"#.to_vec()),
-            (200, br#"{"id":"7","status":"completed","text":" Hallo. "}"#.to_vec()),
+            (
+                200,
+                br#"{"id":"7","status":"completed","text":" Hallo. "}"#.to_vec(),
+            ),
         ])
         .await;
-        let service = AssemblyAi { base, ..AssemblyAi::new("secret".into()).unwrap() };
+        let service = AssemblyAi {
+            base,
+            ..AssemblyAi::new("secret".into()).unwrap()
+        };
         assert_eq!(service.transcribe(recording()).await.unwrap(), "Hallo.");
-        assert!(requests.recv().await.unwrap().starts_with("POST /v2/upload"));
-        assert!(requests.recv().await.unwrap().contains(r#""audio_url":"https://cdn/a""#));
-        assert!(requests.recv().await.unwrap().starts_with("GET /v2/transcript/7"));
+        assert!(
+            requests
+                .recv()
+                .await
+                .unwrap()
+                .starts_with("POST /v2/upload")
+        );
+        assert!(
+            requests
+                .recv()
+                .await
+                .unwrap()
+                .contains(r#""audio_url":"https://cdn/a""#)
+        );
+        assert!(
+            requests
+                .recv()
+                .await
+                .unwrap()
+                .starts_with("GET /v2/transcript/7")
+        );
     }
 
     #[tokio::test]
     async fn elevenlabs_returns_sound_in_the_requested_language() {
         let (base, mut requests) = serve(vec![(200, vec![1, 0, 255, 255])]).await;
-        let service =
-            ElevenLabs { base, ..ElevenLabs::new("secret".into(), "abc1".into()).unwrap() };
+        let service = ElevenLabs {
+            base,
+            ..ElevenLabs::new("secret".into(), "abc1".into()).unwrap()
+        };
         let sound = service.speak("Hallo", "de").await.unwrap();
-        assert_eq!(sound, Sound { rate: VOICE_RATE, samples: vec![1, -1] });
+        assert_eq!(
+            sound,
+            Sound {
+                rate: VOICE_RATE,
+                samples: vec![1, -1]
+            }
+        );
         let request = requests.recv().await.unwrap();
         assert!(request.starts_with("POST /v1/text-to-speech/abc1/stream?output_format=pcm_24000"));
         assert!(request.contains(r#""language_code":"de""#));
@@ -252,9 +314,15 @@ mod tests {
     #[tokio::test]
     async fn errors_never_contain_the_key() {
         let (base, _requests) = serve(vec![(401, b"secret".to_vec())]).await;
-        let service = AssemblyAi { base, ..AssemblyAi::new("secret".into()).unwrap() };
+        let service = AssemblyAi {
+            base,
+            ..AssemblyAi::new("secret".into()).unwrap()
+        };
         let error = format!("{:?}", service.transcribe(recording()).await.unwrap_err());
-        assert!(error.contains("API key") && !error.contains("secret"), "{error}");
+        assert!(
+            error.contains("API key") && !error.contains("secret"),
+            "{error}"
+        );
     }
 
     #[test]

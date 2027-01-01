@@ -110,7 +110,11 @@ fn start(app: &adw::Application, runtime: &tokio::runtime::Handle) -> Running {
             shown.update(update);
         }
     });
-    Running { window, requests, _stays_open: app.hold() }
+    Running {
+        window,
+        requests,
+        _stays_open: app.hold(),
+    }
 }
 
 fn act(app: &adw::Application, running: &Running, cli: Cli) {

@@ -1,52 +1,197 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Try the arrow</title>
-<link rel="icon" href="data:,">
-<style>
-:root { color-scheme: light dark; --line: light-dark(#c9ced8, #454a55); --blue: light-dark(#1a5fd6, #6ea2ff); }
-* { box-sizing: border-box; min-width: 0; }
-body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 16px/1.5 "Adwaita Sans", Cantarell, system-ui, sans-serif; }
-h1 { font-size: 28px; line-height: 1.1; margin: 20px 24px 14px; }
-main { flex: 1 0 280px; position: relative; overflow: hidden; display: grid; grid-template-columns: repeat(4, 1fr); border-block: 1px solid var(--line); }
-section { padding: 12px; display: flex; align-items: end; font-size: 14px; }
-#arrow { position: absolute; left: 0; top: 0; pointer-events: none; }
-#arrow.pulse { animation: pulse 700ms linear infinite alternate; }
-@keyframes pulse { to { opacity: 0.43; } }
-form { padding: 16px 24px 24px; display: grid; gap: 12px 28px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
-#phases, #actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
-button, select { font: inherit; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: Canvas; color: inherit; }
-button[aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: Canvas; }
-:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
-output { float: right; }
-input, select { display: block; width: 100%; accent-color: var(--blue); }
-input { height: 40px; margin: 0; }
-</style>
-<script type="importmap">{"imports": {"cairo": "./gnome.js", "gi://Clutter": "./gnome.js", "gi://St": "./gnome.js"}}</script>
-</head>
-<body>
-<h1>Try the arrow</h1>
-<main id="desktop">
-<section style="background: #fff; color: #000">White window</section>
-<section style="background: #1e1e22; color: #fff">Dark window</section>
-<section id="same" style="color: #000">Color of the arrow</section>
-<section style="background: #e66100; color: #000">Orange window</section>
-<div id="arrow" aria-hidden="true"><canvas id="shape"></canvas></div>
-</main>
-<form id="form">
-<div id="phases" role="group" aria-label="What it is doing"></div>
-<label>Shadow <output></output><input id="shadow" type="range" min="0" max="160" step="10" value="100" data-unit=" %"></label>
-<label>Softness <output></output><input id="softness" type="range" min="1" max="20" step="0.5" data-unit=" %"></label>
-<label>Gradient <output></output><input id="gradient" type="range" min="0" max="100" step="5" data-unit=" %"></label>
-<label>Size <output></output><input id="size" type="range" min="0.5" max="3" step="0.25" value="1" data-unit="×"></label>
-<label>Movement<select id="movement"></select></label>
-<label>Accent color<select id="accent"></select></label>
-<label>See it as<select id="vision"></select></label>
-<div id="actions"><button type="reset">Back to the app's look</button><button type="button" id="copy">Copy the values</button></div>
-</form>
-<svg width="0" height="0" style="position: absolute" aria-hidden="true"><filter id="filter" color-interpolation-filters="linearRGB" x="0" y="0" width="100%" height="100%"><feColorMatrix id="matrix"/></filter></svg>
-<script type="module" src="tryout.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Try the arrow</title>
+    <link rel="icon" href="data:,">
+    <style>
+    :root {
+      color-scheme: light dark;
+      --line: light-dark(#c9ced8, #454a55);
+      --blue: light-dark(#1a5fd6, #6ea2ff);
+    }
+    * {
+      box-sizing: border-box;
+      min-width: 0;
+    }
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      font:
+        16px / 1.5 "Adwaita Sans",
+        Cantarell,
+        system-ui,
+        sans-serif;
+    }
+    h1 {
+      font-size: 28px;
+      line-height: 1.1;
+      margin: 20px 24px 14px;
+    }
+    main {
+      flex: 1 0 280px;
+      position: relative;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      border-block: 1px solid var(--line);
+    }
+    section {
+      padding: 12px;
+      display: flex;
+      align-items: end;
+      font-size: 14px;
+    }
+    #arrow {
+      position: absolute;
+      left: 0;
+      top: 0;
+      pointer-events: none;
+    }
+    #arrow.pulse {
+      animation: pulse 700ms linear infinite alternate;
+    }
+    @keyframes pulse {
+      to {
+        opacity: 0.43;
+      }
+    }
+    form {
+      padding: 16px 24px 24px;
+      display: grid;
+      gap: 12px 28px;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+    }
+    #phases,
+    #actions {
+      grid-column: 1 / -1;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    button,
+    select {
+      font: inherit;
+      min-height: 40px;
+      padding: 0 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: Canvas;
+      color: inherit;
+    }
+    button[aria-pressed="true"] {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: Canvas;
+    }
+    :focus-visible {
+      outline: 3px solid var(--blue);
+      outline-offset: 2px;
+    }
+    output {
+      float: right;
+    }
+    input,
+    select {
+      display: block;
+      width: 100%;
+      accent-color: var(--blue);
+    }
+    input {
+      height: 40px;
+      margin: 0;
+    }
+    </style>
+    <script type="importmap">
+    {
+      "imports": {
+        "cairo": "./gnome.js",
+        "gi://Clutter": "./gnome.js",
+        "gi://St": "./gnome.js"
+      }
+    }
+    </script>
+  </head>
+  <body>
+    <h1>Try the arrow</h1>
+    <main id="desktop">
+      <section style="background: #fff; color: #000">White window</section>
+      <section style="background: #1e1e22; color: #fff">Dark window</section>
+      <section id="same" style="color: #000">Color of the arrow</section>
+      <section style="background: #e66100; color: #000">Orange window</section>
+      <div id="arrow" aria-hidden="true"><canvas id="shape"></canvas></div>
+    </main>
+    <form id="form">
+      <div id="phases" role="group" aria-label="What it is doing"></div>
+      <label
+        >Shadow <output></output>
+        <input
+          id="shadow"
+          type="range"
+          min="0"
+          max="160"
+          step="10"
+          value="100"
+          data-unit=" %"
+        ></label
+      >
+      <label
+        >Softness <output></output>
+        <input
+          id="softness"
+          type="range"
+          min="1"
+          max="20"
+          step="0.5"
+          data-unit=" %"
+        ></label
+      >
+      <label
+        >Gradient <output></output>
+        <input
+          id="gradient"
+          type="range"
+          min="0"
+          max="100"
+          step="5"
+          data-unit=" %"
+        ></label
+      >
+      <label
+        >Size <output></output>
+        <input
+          id="size"
+          type="range"
+          min="0.5"
+          max="3"
+          step="0.25"
+          value="1"
+          data-unit="×"
+        ></label
+      >
+      <label>Movement<select id="movement"></select></label>
+      <label>Accent color<select id="accent"></select></label>
+      <label>See it as<select id="vision"></select></label>
+      <div id="actions">
+        <button type="reset">Back to the app's look</button
+        ><button type="button" id="copy">Copy the values</button>
+      </div>
+    </form>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <filter
+        id="filter"
+        color-interpolation-filters="linearRGB"
+        x="0"
+        y="0"
+        width="100%"
+        height="100%"
+      >
+        <feColorMatrix id="matrix" />
+      </filter>
+    </svg>
+    <script type="module" src="tryout.js"></script>
+  </body>
 </html>

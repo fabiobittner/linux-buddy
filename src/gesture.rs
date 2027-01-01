@@ -20,7 +20,12 @@ pub struct Area {
 
 impl Area {
     fn at((x, y): (f64, f64)) -> Self {
-        Self { left: x, top: y, right: x, bottom: y }
+        Self {
+            left: x,
+            top: y,
+            right: x,
+            bottom: y,
+        }
     }
 
     fn including(self, (x, y): (f64, f64)) -> Self {
@@ -45,7 +50,12 @@ impl Area {
 /// so a loop can start and end anywhere in the path.
 pub fn circled(path: &[(f64, f64)]) -> Option<Area> {
     let step = path.len().div_ceil(MAX_POINTS).max(1);
-    let points: Vec<_> = path.iter().copied().step_by(step).chain(path.last().copied()).collect();
+    let points: Vec<_> = path
+        .iter()
+        .copied()
+        .step_by(step)
+        .chain(path.last().copied())
+        .collect();
     // Sums of cross products, from which the surface between any two points follows at once.
     let mut sums = vec![0.0];
     for pair in points.windows(2) {
@@ -90,14 +100,22 @@ mod tests {
 
     fn line(from: (f64, f64), to: (f64, f64)) -> Vec<(f64, f64)> {
         let share = |i: u32| f64::from(i) / 30.0;
-        let at = |i| (from.0 + (to.0 - from.0) * share(i), from.1 + (to.1 - from.1) * share(i));
+        let at = |i| {
+            (
+                from.0 + (to.0 - from.0) * share(i),
+                from.1 + (to.1 - from.1) * share(i),
+            )
+        };
         (0..=30).map(at).collect()
     }
 
     fn assert_around(area: Option<Area>, x: f64, y: f64, radius: f64) {
         let area = area.expect("a loop");
         let edges = [x - radius, y - radius, x + radius, y + radius];
-        for (found, expected) in [area.left, area.top, area.right, area.bottom].iter().zip(edges) {
+        for (found, expected) in [area.left, area.top, area.right, area.bottom]
+            .iter()
+            .zip(edges)
+        {
             assert!((found - expected).abs() < radius * 0.35, "{area:?}");
         }
     }
@@ -112,8 +130,18 @@ mod tests {
 
     #[test]
     fn finds_a_circle_that_is_not_quite_closed_or_drawn_twice() {
-        assert_around(circled(&circle(300.0, 300.0, 80.0, 0.92)), 300.0, 300.0, 80.0);
-        assert_around(circled(&circle(300.0, 300.0, 80.0, 2.1)), 300.0, 300.0, 80.0);
+        assert_around(
+            circled(&circle(300.0, 300.0, 80.0, 0.92)),
+            300.0,
+            300.0,
+            80.0,
+        );
+        assert_around(
+            circled(&circle(300.0, 300.0, 80.0, 2.1)),
+            300.0,
+            300.0,
+            80.0,
+        );
     }
 
     #[test]

@@ -116,7 +116,11 @@ mod tests {
     fn survives_saving_and_loading() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("new/config.toml");
-        let config = Config { speech: SpeechMode::Cloud, offline_voice: 3, ..Config::default() };
+        let config = Config {
+            speech: SpeechMode::Cloud,
+            offline_voice: 3,
+            ..Config::default()
+        };
         config.save(&path).unwrap();
         assert_eq!(Config::load(&path).unwrap(), config);
     }
@@ -124,7 +128,13 @@ mod tests {
     #[test]
     fn keeps_defaults_for_settings_that_are_left_out() {
         let config: Config = toml::from_str("offline_voice = 2").unwrap();
-        assert_eq!(config, Config { offline_voice: 2, ..Config::default() });
+        assert_eq!(
+            config,
+            Config {
+                offline_voice: 2,
+                ..Config::default()
+            }
+        );
     }
 
     #[test]

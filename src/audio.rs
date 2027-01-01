@@ -50,7 +50,15 @@ fn pw_cat(direction: &str, role: &str, rate: u32) -> Command {
     let mut command = Command::new("pw-cat");
     command
         .args([direction, "--raw", "--format", "s16", "--channels", "1"])
-        .args(["--rate", &rate.to_string(), "--media-role", role, "--latency", "40ms", "-"])
+        .args([
+            "--rate",
+            &rate.to_string(),
+            "--media-role",
+            role,
+            "--latency",
+            "40ms",
+            "-",
+        ])
         .stderr(Stdio::null())
         .kill_on_drop(true);
     command
@@ -114,12 +122,18 @@ impl AudioDevice for PipeWire {
         let mut next = Some(first);
         while let Some(sound) = next {
             ensure!(sound.rate == rate, "the voice changed its sample rate");
-            input.write_all(&to_bytes(&sound.samples)).await.context("playback stopped")?;
+            input
+                .write_all(&to_bytes(&sound.samples))
+                .await
+                .context("playback stopped")?;
             next = sounds.recv().await;
         }
         drop(input);
         let status = process.wait().await?;
-        ensure!(status.success(), "the answer could not be played. Is a loudspeaker connected?");
+        ensure!(
+            status.success(),
+            "the answer could not be played. Is a loudspeaker connected?"
+        );
         Ok(())
     }
 }
@@ -137,9 +151,15 @@ impl Recording for PipeWireRecording {
         if let Some(status) = self.process.try_wait()? {
             anyhow::bail!("the microphone could not be opened ({status})");
         }
-        self.process.kill().await.context("could not stop the recording")?;
+        self.process
+            .kill()
+            .await
+            .context("could not stop the recording")?;
         let bytes = self.reader.await?.context("could not read the recording")?;
-        Ok(Sound { rate: RECORDING_RATE, samples: from_bytes(&bytes) })
+        Ok(Sound {
+            rate: RECORDING_RATE,
+            samples: from_bytes(&bytes),
+        })
     }
 
     fn quiet(&self) -> Duration {
@@ -170,7 +190,11 @@ impl Silence {
         let loudness = average(samples).max(QUIET_ROOM);
         let room = self.room.map_or(loudness, |room| room.min(loudness));
         self.room = Some(room);
-        self.parts = if loudness > room * SPEECH_OVER_ROOM { 0 } else { self.parts + 1 };
+        self.parts = if loudness > room * SPEECH_OVER_ROOM {
+            0
+        } else {
+            self.parts + 1
+        };
     }
 
     fn length(&self) -> Duration {
@@ -199,7 +223,9 @@ impl Meter {
             return 0.0;
         }
         let loudness = average.max(QUIET_ROOM);
-        let room = self.room.map_or(loudness, |room| (room * ROOM_GROWTH).min(loudness));
+        let room = self
+            .room
+            .map_or(loudness, |room| (room * ROOM_GROWTH).min(loudness));
         self.room = Some(room);
         (20.0 * (loudness / room).log10() / LOUD_VOICE).clamp(0.0, 1.0)
     }
@@ -212,16 +238,27 @@ fn average(samples: &[i16]) -> f64 {
 }
 
 fn to_bytes(samples: &[i16]) -> Vec<u8> {
-    samples.iter().flat_map(|sample| sample.to_le_bytes()).collect()
+    samples
+        .iter()
+        .flat_map(|sample| sample.to_le_bytes())
+        .collect()
 }
 
 fn from_bytes(bytes: &[u8]) -> Vec<i16> {
-    bytes.as_chunks::<2>().0.iter().map(|pair| i16::from_le_bytes(*pair)).collect()
+    bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| i16::from_le_bytes(*pair))
+        .collect()
 }
 
 /// Converts the speech engine's samples, which run from -1 to 1.
 pub fn from_floats(samples: &[f32]) -> Vec<i16> {
-    samples.iter().map(|s| (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16).collect()
+    samples
+        .iter()
+        .map(|s| (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16)
+        .collect()
 }
 
 pub fn to_floats(samples: &[i16]) -> Vec<f32> {
@@ -274,7 +311,10 @@ mod tests {
 
     #[test]
     fn loud_samples_are_limited_instead_of_wrapping() {
-        assert_eq!(from_floats(&[2.0, -2.0, 0.0, f32::NAN]), [32767, -32767, 0, 0]);
+        assert_eq!(
+            from_floats(&[2.0, -2.0, 0.0, f32::NAN]),
+            [32767, -32767, 0, 0]
+        );
         assert_eq!(to_floats(&[i16::MIN, 0]), [-1.0, 0.0]);
     }
 }
