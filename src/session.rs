@@ -329,6 +329,9 @@ impl Session {
         let parts = self.parts()?;
         // Dropping the old state silences an answer that is still being read.
         self.state = State::Idle;
+        // They load while the user speaks.
+        parts.ears.prepare();
+        parts.voice.prepare();
         let recording = parts.audio.record().await?;
         // The picture shows the moment the key went down, and is ready when the question ends.
         let purpose = Purpose::Question(take_picture(&parts));
@@ -345,6 +348,7 @@ impl Session {
     async fn start_dictation(&mut self) -> Result<()> {
         let parts = self.parts()?;
         self.state = State::Idle;
+        parts.ears.prepare();
         let recording = parts.audio.record().await?;
         let purpose = Purpose::Dictation;
         self.state = State::Listening {
@@ -393,6 +397,7 @@ impl Session {
     async fn ask(&mut self, question: Question) -> Result<()> {
         let parts = self.parts()?;
         self.state = State::Idle;
+        parts.voice.prepare();
         let view = take_picture(&parts);
         self.start_answer(question, view).await
     }
@@ -1157,6 +1162,8 @@ mod tests {
     struct World {
         started: Instant,
         log: Mutex<Vec<String>>,
+        /// What got ready before it was needed.
+        prepared: Mutex<Vec<&'static str>>,
         heard: Mutex<String>,
         reply: Mutex<Vec<&'static str>>,
         fails: Mutex<Option<AnswerError>>,
@@ -1185,6 +1192,7 @@ mod tests {
             Self {
                 started: Instant::now(),
                 log: Mutex::default(),
+                prepared: Mutex::default(),
                 heard: Mutex::default(),
                 reply: Mutex::default(),
                 fails: Mutex::default(),
@@ -1375,6 +1383,9 @@ mod tests {
 
     #[async_trait]
     impl SpeechToText for Handle {
+        fn prepare(&self) {
+            self.0.prepared.lock().unwrap().push("ears");
+        }
         async fn transcribe(&self, _: Sound) -> Result<String> {
             Ok(self.0.heard.lock().unwrap().clone())
         }
@@ -1382,6 +1393,9 @@ mod tests {
 
     #[async_trait]
     impl TextToSpeech for Handle {
+        fn prepare(&self) {
+            self.0.prepared.lock().unwrap().push("voice");
+        }
         async fn speak(&self, text: &str, language: &str) -> Result<Sound> {
             self.0.note(format!("voice {language} {text}"));
             tokio::time::sleep(self.0.voice_takes * text.len() as u32).await;
@@ -1882,6 +1896,22 @@ mod tests {
                 .contains(&"insert Wo sind die Einstellungen? ".to_owned())
         );
         assert!(rig.world.questions.lock().unwrap().is_empty());
+    }
+
+    #[rstest]
+    #[case::question(Command::StartListening, Phase::Listening, &["ears", "voice"])]
+    #[case::dictation(Command::StartDictation, Phase::Dictating, &["ears"])]
+    #[case::typed_question(Command::Ask("Where?".into()), Phase::Thinking, &["voice"])]
+    #[tokio::test(start_paused = true)]
+    async fn prepares_only_what_is_needed(
+        #[case] command: Command,
+        #[case] phase: Phase,
+        #[case] expected: &[&str],
+    ) {
+        let mut rig = Rig::start(german_answer()).await;
+        rig.send(command).await;
+        rig.until(phase).await;
+        assert_eq!(*rig.world.prepared.lock().unwrap(), expected);
     }
 
     #[tokio::test(start_paused = true)]

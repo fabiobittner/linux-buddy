@@ -1730,6 +1730,7 @@ dependencies = [
  "gtk4",
  "image",
  "libadwaita",
+ "libc",
  "oo7",
  "reqwest",
  "rstest",

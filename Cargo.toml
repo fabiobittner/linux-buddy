@@ -23,6 +23,7 @@ futures-util = "0.3"
 adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+libc = "0.2"
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 reqwest = { version = "0.13", features = ["json", "query", "stream"] }
 serde = { version = "1", features = ["derive"] }
@@ -54,7 +55,8 @@ tokio = { version = "1", features = ["test-util"] }
 tempfile = "3"
 
 [lints.rust]
-unsafe_code = "forbid"
+# Only `give_back_memory` in src/speech/on_demand.rs is allowed to use it.
+unsafe_code = "deny"
 
 [lints.clippy]
 unwrap_used = "deny"
