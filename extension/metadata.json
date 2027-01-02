@@ -3,5 +3,5 @@
   "name": "Cresco",
   "description": "Draws the arrow, the marks, the picture board, the captions and the icon in the top bar of the Cresco app, and writes dictated text. Does nothing while the app is not running.",
   "shell-version": ["48", "49", "50", "51"],
-  "version-name": "0.5"
+  "version-name": "0.6"
 }
