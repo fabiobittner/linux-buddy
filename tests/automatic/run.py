@@ -22,9 +22,11 @@ from PIL import Image, ImageDraw, ImageFont
 
 from desktop import HERE, Desktop, Problem, stored, wait_until
 
-CTRL, ALT, SPACE, LETTER_V = 0xFFE3, 0xFFE9, 0x20, 0x76
+CTRL, ALT, SPACE, LETTER_A, LETTER_V = 0xFFE3, 0xFFE9, 0x20, 0x61, 0x76
+TAB, ENTER, ESCAPE = 0xFF09, 0xFF0D, 0xFF1B
 KEY_NAMES = {CTRL: "Ctrl", ALT: "Alt", SPACE: "Space", LETTER_V: "V"}
 TALK, DICTATE = (CTRL, ALT, SPACE), (CTRL, ALT, LETTER_V)
+TYPE = (CTRL, ALT, LETTER_A)
 # Dollars for everything that goes through the app.
 LIMIT = 1.0
 SPEECH = {
@@ -696,6 +698,97 @@ class Test:
         self.command("ask", "What is the battery level?")
         self.check("Typed question", "84" in self.next_answer()["answer"])
 
+    def press(self, *keys):
+        self.desktop.evaluate(
+            f"test.keys({list(keys)}, true); test.keys({list(keys)[::-1]}, false); 1"
+        )
+
+    def open_line(self, action):
+        action()
+        wait_until(
+            lambda: self.front_window() == "Ask Cresco", 5, "Opening the line to type"
+        )
+        # Until it has faded in.
+        time.sleep(0.5)
+
+    def ask_in_line(self, question):
+        for letter in question.encode():
+            self.press(letter)
+            time.sleep(0.02)
+
+    def test_line(self):
+        """The line to type a question, which answers as text or aloud."""
+        window = self.desktop.start(
+            "notes",
+            [
+                *("zenity", "--text-info", "--title=Notes"),
+                *("--width=1700", "--height=1000"),
+            ],
+        )
+        self.desktop.evaluate("test.hidePicture(); 1")
+        time.sleep(2)
+        recorder, recording = self.start_recording()
+        try:
+            self.open_line(lambda: self.press(*TYPE))
+            self.ask_in_line("battery level?")
+            self.desktop.picture("line")
+            place = self.desktop.evaluate(
+                "const r = global.display.focus_window.get_frame_rect(); "
+                "[r.x + r.width / 2, r.y + r.height / 2]"
+            )
+            self.check(
+                "The line is in the middle",
+                abs(place[0] - 960) < 20 and abs(place[1] - 600) < 40,
+                f"{place[0]:.0f},{place[1]:.0f}",
+            )
+            self.press(ENTER)
+            wait_until(lambda: self.phase() == "thinking", 5, "Thinking")
+            self.check(
+                "The line is gone, and the window before is in front again",
+                self.desktop.evaluate("global.display.focus_window?.title") == "Notes",
+            )
+            wait_until(lambda: self.phase() == "answering", 40, "The answer")
+            time.sleep(0.5)
+            self.desktop.picture("line-answer")
+            state = self.desktop.state()
+            self.check(
+                "The answer appears as text", bool(state["caption"]), state["caption"]
+            )
+            entry = self.next_answer()
+            self.check("Asks what was typed", entry["question"] == "battery level?")
+            wait_until(lambda: self.phase() == "idle", 30, "The end")
+            sound = array.array(
+                "h", recording.read_bytes()[: recording.stat().st_size // 2 * 2]
+            )
+            self.check("The answer is silent", max(map(abs, sound), default=0) < 200)
+
+            self.open_menu()
+            self.open_line(
+                lambda: self.desktop.evaluate(
+                    "test.chooseInMenu('Type a question…'); 1"
+                )
+            )
+            self.press(TAB)
+            self.press(SPACE)
+            self.ask_in_line("battery level?")
+            self.desktop.picture("line-aloud")
+            self.press(ENTER)
+            wait_until(lambda: self.phase() == "speaking", 40, "The voice")
+            self.check("The button switches the voice on", True)
+            self.check("And it stays on", self.settings().get("typed_aloud") is True)
+            self.next_answer()
+            self.calm_down()
+
+            self.open_line(lambda: self.command("type"))
+            self.press(ESCAPE)
+            time.sleep(0.5)
+            self.check("Esc closes the line", self.front_window() is None)
+        finally:
+            recorder.terminate()
+            recorder.wait(timeout=5)
+            window.terminate()
+            self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
+
     def test_page(self):
         """The answer is far below what the window shows."""
         page = self.desktop.folder / "rules.txt"
@@ -1337,6 +1430,7 @@ class Test:
         self.step("Picture board", self.test_board)
         self.step("Labels beside boxes", self.test_marks)
         self.step("Typed question", self.test_typed)
+        self.step("Line to type", self.test_line)
         self.step("Whole page", self.test_page)
         self.step("Scrolling", self.test_scroll)
         self.step("Marks on a page", self.test_follow)

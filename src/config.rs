@@ -31,8 +31,12 @@ pub struct Config {
     /// Suggested to the desktop once. The desktop decides, and the user can change it there.
     pub shortcut: String,
     pub dictation_shortcut: String,
+    /// Opens the line for a typed question.
+    pub typing_shortcut: String,
     /// Shows each sentence on the screen while it is read out.
     pub captions: bool,
+    /// Reads the answers to typed questions aloud. Without it, they only appear as text.
+    pub typed_aloud: bool,
     /// Lets Claude read the text of the whole page if the answer is not on the screen.
     pub whole_pages: bool,
     /// Two-letter code. Without it, answers come in the language of the question.
@@ -56,7 +60,9 @@ impl Default for Config {
             elevenlabs_voice: None,
             shortcut: "CTRL+ALT+space".into(),
             dictation_shortcut: "CTRL+ALT+v".into(),
+            typing_shortcut: "CTRL+ALT+a".into(),
             captions: true,
+            typed_aloud: false,
             whole_pages: true,
             answer_language: None,
             answer_style: String::new(),

@@ -19,7 +19,7 @@ use crate::{
     pacing::{place, split_for_quick_start, split_late, wait_for_rest},
     reply::{ReplyParser, ReplyPart},
     screen::{Screen, add_trail, locate},
-    speech::{SpeechToText, TextToSpeech},
+    speech::{SpeechToText, TextToSpeech, silence::Silence},
     timing::{Moment, Stopwatch, Times, describe},
 };
 
@@ -85,6 +85,10 @@ pub enum Command {
     ToggleDictation,
     /// A typed question.
     Ask(String),
+    /// A typed question whose answer appears only as text.
+    AskQuietly(String),
+    /// A suggested question. It is answered like the one before, aloud or as text.
+    FollowUp(String),
     Cancel,
     /// Later questions no longer build on earlier ones.
     Forget,
@@ -244,6 +248,8 @@ pub struct Session {
     steps: usize,
     /// How often Claude has seen in a row that something was still running.
     looks: u32,
+    /// Whether answers appear only as text, also in all steps of a guide.
+    is_quiet: bool,
     history: VecDeque<Exchange>,
     events: mpsc::Sender<Event>,
 }
@@ -256,6 +262,7 @@ impl Session {
             last_press: None,
             steps: 0,
             looks: 0,
+            is_quiet: false,
             history: VecDeque::new(),
             events,
         }
@@ -303,7 +310,15 @@ impl Session {
                 self.stop_listening().await
             }
             Command::ToggleDictation => self.start_dictation().await,
-            Command::Ask(question) => self.ask(Question::Typed(question)).await,
+            Command::Ask(question) => {
+                self.is_quiet = false;
+                self.ask(Question::Typed(question)).await
+            }
+            Command::AskQuietly(question) => {
+                self.is_quiet = true;
+                self.ask(Question::Typed(question)).await
+            }
+            Command::FollowUp(question) => self.ask(Question::Typed(question)).await,
             Command::Cancel => {
                 self.dismiss().await;
                 Ok(())
@@ -330,6 +345,7 @@ impl Session {
         let parts = self.parts()?;
         // Dropping the old state silences an answer that is still being read.
         self.state = State::Idle;
+        self.is_quiet = false;
         // They load while the user speaks.
         parts.ears.prepare();
         parts.voice.prepare();
@@ -398,7 +414,9 @@ impl Session {
     async fn ask(&mut self, question: Question) -> Result<()> {
         let parts = self.parts()?;
         self.state = State::Idle;
-        parts.voice.prepare();
+        if !self.is_quiet {
+            parts.voice.prepare();
+        }
         let view = take_picture(&parts);
         self.start_answer(question, view).await
     }
@@ -406,8 +424,15 @@ impl Session {
     async fn start_answer(&mut self, question: Question, view: Task<Result<View>>) -> Result<()> {
         let parts = self.parts()?;
         announce(&parts, &self.events, Phase::Thinking).await;
+        let voice: Arc<dyn TextToSpeech> = if self.is_quiet {
+            Arc::new(Silence)
+        } else {
+            Arc::clone(&parts.voice)
+        };
         let turn = Turn {
             parts,
+            voice,
+            is_quiet: self.is_quiet,
             history: self.history.iter().cloned().collect(),
             events: self.events.clone(),
             looks: self.looks,
@@ -635,6 +660,9 @@ async fn hide_command(parts: &Parts) {
 /// One question and its answer.
 struct Turn {
     parts: Arc<Parts>,
+    voice: Arc<dyn TextToSpeech>,
+    /// The answer appears only as text.
+    is_quiet: bool,
     history: Vec<Exchange>,
     events: mpsc::Sender<Event>,
     looks: u32,
@@ -814,7 +842,7 @@ impl Turn {
                 },
                 self.read_out(sentence_out, sound_in, scene_in, &watch),
                 self.perform(scene_out, &has_pointed),
-                self.parts.audio.play(sound_out),
+                self.play(sound_out),
             )
         };
         let acting = async {
@@ -988,6 +1016,17 @@ impl Turn {
         }
     }
 
+    async fn play(&self, mut sounds: mpsc::Receiver<Sound>) -> Result<()> {
+        if !self.is_quiet {
+            return self.parts.audio.play(sounds).await;
+        }
+        // Leaves the loudspeaker alone, and only gives the time to read.
+        while let Some(sound) = sounds.recv().await {
+            tokio::time::sleep(sound.length()).await;
+        }
+        Ok(())
+    }
+
     async fn read_out(
         &self,
         mut sentences: mpsc::Receiver<Sentence>,
@@ -1022,7 +1061,12 @@ impl Turn {
             }
             let is_first = !std::mem::replace(&mut has_started, true);
             if is_first {
-                announce(&self.parts, &self.events, Phase::Speaking).await;
+                let phase = if self.is_quiet {
+                    Phase::Answering
+                } else {
+                    Phase::Speaking
+                };
+                announce(&self.parts, &self.events, phase).await;
                 // The arrow and an empty board do not wait for the voice. Drawings do.
                 let early = cues.extract_if(.., |cue| !matches!(cue, Cue::Draw(_)));
                 let early = early.map(|cue| (track.starts, cue)).collect();
@@ -1044,8 +1088,8 @@ impl Turn {
                 (text.as_str(), "")
             };
             let speaking = Instant::now();
-            let sound = self.parts.voice.speak(beginning, &language).await?;
-            let mut rest_sound = self.parts.voice.speak(rest, &language);
+            let sound = self.voice.speak(beginning, &language).await?;
+            let mut rest_sound = self.voice.speak(rest, &language);
             let mut early_rest = None;
             if !rest.is_empty() {
                 // A pause in the middle of a sentence would be worse than a later start.
@@ -1101,7 +1145,7 @@ impl Turn {
         text: &str,
         cues: Vec<(Instant, Cue)>,
     ) -> Result<()> {
-        let has_caption = self.parts.has_captions && !text.is_empty();
+        let has_caption = (self.parts.has_captions || self.is_quiet) && !text.is_empty();
         let caption = has_caption.then(|| (starts, Showing::Caption(text.to_owned())));
         let cues = cues.into_iter().map(|(at, cue)| (at, Showing::Cue(cue)));
         for (at, what) in caption.into_iter().chain(cues) {
@@ -1893,6 +1937,52 @@ mod tests {
         let log = rig.world.log();
         assert!(log.contains(&"caption That is the file manager.".to_owned()));
         assert_eq!(&log[log.len() - 2..], ["idle", "suggest A|B|C"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn answers_quietly_until_the_user_speaks() {
+        let world = World {
+            reply: Mutex::new(vec!["Click on the gear. Then click on Sound."]),
+            ..german_answer()
+        };
+        let mut rig = Rig::start(world).await;
+        for command in [
+            Command::AskQuietly("Where?".into()),
+            Command::FollowUp("And then?".into()),
+        ] {
+            rig.send(command).await;
+            let events = rig.until_idle().await;
+            assert!(events.contains(&Event::Phase(Phase::Answering)));
+        }
+        let log = rig.world.log();
+        assert!(
+            log.contains(&"caption Click on the gear. Then click on Sound.".to_owned()),
+            "{log:?}"
+        );
+        let is_sound = |entry: &String| entry.starts_with("voice") || entry.starts_with("play");
+        assert!(!log.iter().any(is_sound), "{log:?}");
+        assert!(rig.world.prepared.lock().unwrap().is_empty());
+
+        rig.hold_key(Duration::from_secs(2)).await;
+        rig.until(Phase::Speaking).await;
+        rig.until_idle().await;
+        assert!(rig.world.log().iter().any(is_sound));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_quiet_guide_stays_quiet() {
+        let mut rig = Rig::start(guide()).await;
+        rig.send(Command::AskQuietly("Guide me".into())).await;
+        for _ in 0..2 {
+            rig.until(Phase::Answering).await;
+            rig.until(Phase::Waiting).await;
+        }
+        assert!(
+            !rig.world
+                .log()
+                .iter()
+                .any(|entry| entry.starts_with("play"))
+        );
     }
 
     #[tokio::test(start_paused = true)]

@@ -77,6 +77,7 @@ pub enum Request {
 pub enum Change {
     Speech(SpeechMode),
     Captions(bool),
+    TypedAloud(bool),
     WholePages(bool),
     Model(String),
     Voice(u8),
@@ -93,6 +94,7 @@ impl Change {
         match self {
             Self::Speech(speech) => config.speech = speech,
             Self::Captions(captions) => config.captions = captions,
+            Self::TypedAloud(is_on) => config.typed_aloud = is_on,
             Self::WholePages(is_on) => config.whole_pages = is_on,
             Self::Model(model) => config.claude_model = model,
             Self::Voice(voice) => config.offline_voice = voice,
@@ -114,6 +116,9 @@ pub enum Update {
     Download(f64),
     ScreenshotsAllowed,
     Shortcuts(Keys),
+    /// The user pressed the key to type a question. Comes with what lets a window come to the
+    /// front.
+    Type(Option<String>),
     Usage(Summary),
     /// `None` means that it works.
     Checked(Check, Option<String>),
@@ -369,7 +374,7 @@ impl Backend {
                         self.show_usage().await;
                         Ok(())
                     }
-                    Change::History(_) => Ok(()),
+                    Change::History(_) | Change::TypedAloud(_) => Ok(()),
                     Change::AnswerStyle(style) => {
                         self.style.set(&style);
                         report(&self.updates, Update::AnswerStyle(style)).await;
@@ -590,6 +595,7 @@ impl Backend {
             recent,
             talk_key: keys.talk,
             dictation_key: keys.dictate,
+            typing_key: keys.typing,
             has_icon: self.config.look.top_bar_icon,
         };
         let (session, observer) = (self.session.clone(), Arc::clone(&self.observer));
@@ -637,20 +643,26 @@ impl Backend {
         let Config {
             shortcut,
             dictation_shortcut,
+            typing_shortcut,
             ..
         } = &self.config;
         let updates = self.updates.clone();
         let known = Arc::clone(&self.keys);
+        let typing = self.updates.clone();
         let shortcuts = self
             .gnome
             .listen_for_shortcuts(
-                shortcut,
-                dictation_shortcut,
+                [shortcut, dictation_shortcut, typing_shortcut],
                 self.session.clone(),
                 move |keys| {
                     *lock(&known) = Some(keys.clone());
                     if updates.try_send(Update::Shortcuts(keys)).is_err() {
                         tracing::warn!("the window does not show the new keys");
+                    }
+                },
+                move |token| {
+                    if typing.try_send(Update::Type(token)).is_err() {
+                        tracing::warn!("the line for a question does not open");
                     }
                 },
             )

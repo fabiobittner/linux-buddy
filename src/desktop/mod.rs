@@ -20,6 +20,8 @@ pub enum Phase {
     Listening,
     Thinking,
     Speaking,
+    /// Like speaking, but the answer appears only as text.
+    Answering,
     /// The arrow stays where it is until the user has clicked there.
     Waiting,
     WaitingForScroll,
@@ -38,6 +40,7 @@ impl Phase {
             Self::Listening => "listening",
             Self::Thinking => "thinking",
             Self::Speaking => "speaking",
+            Self::Answering => "answering",
             Self::Waiting => "waiting",
             Self::WaitingForScroll => "waitingForScroll",
             Self::WaitingForKeys => "waitingForKeys",

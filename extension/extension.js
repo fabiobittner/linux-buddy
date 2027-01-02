@@ -139,7 +139,7 @@ const NEW_WINDOW_MS = 500;
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the
 // interface changes.
-const VERSION = 19;
+const VERSION = 20;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -437,14 +437,13 @@ export default class CrescoExtension extends Extension {
       if (phase === "listening") this._trail.start(getLook().rgb);
       else this._trail.stop();
       // While it speaks and waits, a click at the arrow counts.
-      if (phase !== "speaking" && phase !== "waiting") this._stopWatching();
-      if (phase !== "speaking" && phase !== "waitingForScroll")
-        this._scroll.stop();
-      if (phase !== "thinking" && phase !== "speaking") this._change.stop();
-      if (phase !== "speaking" && phase !== "waitingForEnd")
-        this._finish.stop();
+      const isAnswering = phase === "speaking" || phase === "answering";
+      if (!isAnswering && phase !== "waiting") this._stopWatching();
+      if (!isAnswering && phase !== "waitingForScroll") this._scroll.stop();
+      if (phase !== "thinking" && !isAnswering) this._change.stop();
+      if (!isAnswering && phase !== "waitingForEnd") this._finish.stop();
       // They may type before the whole answer is there.
-      if (phase === "speaking") this._typing.start();
+      if (isAnswering) this._typing.start();
       else if (phase !== "waitingForKeys") this._typing.stop();
       // The last sentence could cover the line that they type in.
       if (phase === "waitingForKeys" && this._command.isVisible)

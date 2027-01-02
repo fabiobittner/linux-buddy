@@ -70,6 +70,7 @@ export const Indicator = GObject.registerClass(
       this._status = new PopupMenu.PopupMenuItem("", { reactive: false });
       this.menu.addMenuItem(this._status);
       this._stop = this.menu.addAction("Stop", () => onChoice("stop"));
+      this._addDialog("type", "Type a question…");
       this._recent = new PopupMenu.PopupMenuSection();
       this.menu.addMenuItem(this._recent);
       this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());

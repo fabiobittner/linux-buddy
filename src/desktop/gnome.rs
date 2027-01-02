@@ -36,7 +36,7 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "io.github.fabiobittner.Cresco.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 19;
+const OVERLAY_VERSION: u32 = 20;
 const EXTENSION: &str = "cresco@fabiobittner.github.io";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
@@ -49,6 +49,7 @@ const MAX_SETTLE_TIME: Duration = Duration::from_secs(6);
 const MAX_CHANGE_TIME: Duration = Duration::from_secs(10);
 const TALK: &str = "talk";
 const DICTATE: &str = "dictate";
+const TYPE: &str = "type";
 const CHANGE_KEYS_BY_HAND: &str = "Please set the keys in the GNOME settings, under Apps, Cresco.";
 
 #[proxy(
@@ -151,6 +152,8 @@ struct OverlayState {
 /// What the menu in the top bar offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuChoice {
+    /// Open the line for a typed question.
+    Type,
     Settings,
     Usage,
     About,
@@ -167,6 +170,7 @@ impl MenuChoice {
     /// The names are those in indicator.js.
     fn from_name(name: &str, entry: u64) -> Option<Self> {
         match name {
+            "type" => Some(Self::Type),
             "settings" => Some(Self::Settings),
             "usage" => Some(Self::Usage),
             "about" => Some(Self::About),
@@ -187,6 +191,8 @@ pub struct Keys {
     pub talk: String,
     /// Empty if the user did not want one.
     pub dictate: String,
+    /// Opens the line for a typed question. Empty if the user did not want one.
+    pub typing: String,
 }
 
 impl From<&[Shortcut]> for Keys {
@@ -200,6 +206,7 @@ impl From<&[Shortcut]> for Keys {
         Self {
             talk: describe(TALK),
             dictate: describe(DICTATE),
+            typing: describe(TYPE),
         }
     }
 }
@@ -378,7 +385,7 @@ impl Gnome {
                     continue;
                 };
                 if commands
-                    .send(Command::Ask(arguments.question.clone()))
+                    .send(Command::FollowUp(arguments.question.clone()))
                     .await
                     .is_err()
                 {
@@ -389,14 +396,15 @@ impl Gnome {
         Ok(())
     }
 
-    /// Registers the keys to hold and turns them into commands until the app quits. Hands every
-    /// later change that the user makes in the desktop's settings to `on_change`.
+    /// Registers the keys and turns them into commands until the app quits. Hands every later
+    /// change that the user makes in the desktop's settings to `on_change`. The key for
+    /// typing goes to `on_type`, with what lets a window come to the front.
     pub async fn listen_for_shortcuts(
         &self,
-        talk: &str,
-        dictate: &str,
+        [talk, dictate, typing]: [&str; 3],
         commands: mpsc::Sender<Command>,
         on_change: impl Fn(Keys) + Send + 'static,
+        on_type: impl Fn(Option<String>) + Send + 'static,
     ) -> Result<Shortcuts> {
         let portal = GlobalShortcuts::with_connection(self.connection.clone())
             .await
@@ -411,6 +419,7 @@ impl Gnome {
         let shortcuts = [
             NewShortcut::new(TALK, "Hold to ask Cresco").preferred_trigger(Some(talk)),
             NewShortcut::new(DICTATE, "Hold to dictate").preferred_trigger(Some(dictate)),
+            NewShortcut::new(TYPE, "Type a question").preferred_trigger(Some(typing)),
         ];
         let bound = portal
             .bind_shortcuts(&session, &shortcuts, None, BindShortcutsOptions::default())
@@ -434,6 +443,11 @@ impl Gnome {
                     Some(event) = pressed.next() => match event.shortcut_id() {
                         TALK => Command::StartListening,
                         DICTATE => Command::StartDictation,
+                        TYPE => {
+                            let token = event.options().get("activation_token");
+                            on_type(token.and_then(|token| token.downcast_ref().ok()));
+                            continue;
+                        }
                         _ => continue,
                     },
                     Some(_) = released.next() => Command::StopListening,
@@ -713,7 +727,7 @@ mod tests {
                 .filter_map(|rest| rest.split('"').next());
             known.extend(choices.map(|name| MenuChoice::from_name(name, 1).is_some()));
         }
-        assert_eq!(known, [true; 8]);
+        assert_eq!(known, [true; 9]);
         assert_eq!(MenuChoice::from_name("explode", 1), None);
     }
 }
