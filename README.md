@@ -74,6 +74,10 @@ and 620 MB for the speech models.
 
 - **Ask:** hold Ctrl+Alt+Space, speak, and let go. A short tap stops the answer
   or a guide, and closes the picture board.
+- **Type:** press Ctrl+Alt+A, or choose "Type a question…" in the menu of the
+  top bar icon, for example in a library or a meeting. The answer appears only
+  as text. With the loudspeaker button next to the question, it is also read
+  aloud, until you switch that off again.
 - **Dictate:** hold Ctrl+Alt+V, speak for up to three minutes, and let go. The
   text appears at your cursor. Cresco never presses Enter.
 - **Circle** something with the mouse while you ask, and Claude gets a close-up

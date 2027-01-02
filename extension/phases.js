@@ -18,6 +18,8 @@ export const PHASES = {
     pulse: true,
   },
   speaking: { text: "Speaking", icon: "bars" },
+  // The answer appears only as text.
+  answering: { text: "Answering", icon: null },
   waiting: {
     text: "Waiting for your click",
     icon: "input-mouse-symbolic",

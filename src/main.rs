@@ -37,6 +37,8 @@ enum Action {
     Dictate { step: Step },
     /// Ask a question in writing
     Ask { question: Vec<String> },
+    /// Open a line to type a question
+    Type,
     /// Open the settings
     Settings,
     /// Show how much you have used
@@ -169,6 +171,7 @@ fn act(running: &Running, cli: Cli) {
         Some(Action::Ask { question }) => {
             send_command(&running.requests, Command::Ask(question.join(" ")));
         }
+        Some(Action::Type) => running.window.present_line(None),
         Some(Action::Settings) => running.window.present_settings(),
         Some(Action::Usage) => running.window.present_usage(),
         Some(Action::About) => running.window.present_about(),

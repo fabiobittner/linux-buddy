@@ -4,6 +4,7 @@ pub mod cloud;
 pub mod models;
 pub mod offline;
 pub mod on_demand;
+pub mod silence;
 
 use anyhow::Result;
 use async_trait::async_trait;

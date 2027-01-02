@@ -97,6 +97,7 @@ pub enum Practice {
 enum Part {
     Basics,
     Question,
+    Typing,
     Suggestion,
     Board,
     Circle,
@@ -113,9 +114,10 @@ enum Part {
 }
 
 impl Part {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 16] = [
         Self::Basics,
         Self::Question,
+        Self::Typing,
         Self::Suggestion,
         Self::Board,
         Self::Circle,
@@ -135,6 +137,7 @@ impl Part {
         match self {
             Self::Basics => "Microphone, screen and speech",
             Self::Question => "Question by voice",
+            Self::Typing => "Typed question",
             Self::Suggestion => "Suggested question",
             Self::Board => "Picture board",
             Self::Circle => "Circling while speaking",
@@ -172,6 +175,7 @@ pub struct Bench {
     pub recent: Vec<Times>,
     pub talk_key: String,
     pub dictation_key: String,
+    pub typing_key: String,
     /// Whether the icon in the top bar is switched on.
     pub has_icon: bool,
 }
@@ -279,6 +283,7 @@ impl Bench {
             }
             Part::WholePage if !self.real.reads_pages => Some("switched off in the settings"),
             Part::Menu if !self.has_icon => Some("the icon is switched off in the settings"),
+            Part::Typing if self.typing_key.is_empty() => Some("no key is set"),
             Part::Dictation if self.dictation_key.is_empty() => Some("no key is set"),
             Part::Claude if self.claude.is_none() => Some("not chosen"),
             _ => None,
@@ -289,6 +294,7 @@ impl Bench {
         match part {
             Part::Basics => self.test_basics(report).await,
             Part::Question => self.test_question(script, report).await,
+            Part::Typing => self.test_typing(script, report).await,
             Part::Suggestion => self.test_suggestion(script, report).await,
             Part::Board => self.test_board(script, report).await,
             Part::Circle => self.test_circle(script, report).await,
@@ -475,6 +481,33 @@ impl Bench {
             .ask("And while you spoke: was the arrow a sound wave that moved with your voice?")
             .await;
         line(report, "Sound wave seen", seen);
+    }
+
+    async fn test_typing(&mut self, script: &Script, report: &mut String) {
+        script.set(|_, _| {
+            "[LANG:en]This is the answer to your question. It also appears as text.".to_owned()
+        });
+        self.say(&format!(
+            "Press your key to type ({}). Type any question into the line that opens, and press \
+             Enter.",
+            self.typing_key
+        ))
+        .await;
+        let name = Part::Typing.title();
+        let heard = self.wait(|event| matches!(event, Event::Heard(_)).then_some(()));
+        if heard.await.is_none() {
+            line(report, name, "nothing was typed");
+            return;
+        }
+        let times = self.wait_for_times().await;
+        line(report, name, &times);
+        let seen = self
+            .ask(
+                "Did the line close, and did the answer appear as text at the bottom? It is only \
+                 read aloud if you switched on the loudspeaker in the line.",
+            )
+            .await;
+        line(report, "Typed question answered as text", seen);
     }
 
     async fn test_suggestion(&mut self, script: &Script, report: &mut String) {

@@ -1,6 +1,7 @@
 //! The settings, with the setup and the usage, and the about dialog.
 
 mod checks;
+mod line;
 mod practice;
 mod test;
 
@@ -10,7 +11,7 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use tokio::sync::mpsc;
 
-use self::{checks::ChecksPart, test::TestWindow};
+use self::{checks::ChecksPart, line::Line, test::TestWindow};
 use crate::{
     APP_ID,
     backend::{Change, LANGUAGES, Request, Status, Update},
@@ -74,7 +75,8 @@ pub struct Window {
     problem: gtk::Label,
     requests: mpsc::Sender<Request>,
     setup: Setup,
-    keys: [gtk::Box; 2],
+    line: Rc<Line>,
+    keys: [gtk::Box; 3],
     usage: UsagePage,
     settings: Rc<Settings>,
     checks: ChecksPart,
@@ -339,8 +341,8 @@ impl Setup {
         );
         screenshots.on_click(requests, || Request::AllowScreenshots);
         let shortcut = Step::new(
-            "Keys to hold",
-            "One to ask, and one to dictate into any app.",
+            "Keys",
+            "To ask, to dictate into any app, and to type a question.",
             "S_et up",
         );
         shortcut.on_click(requests, || Request::SetUpShortcut);
@@ -694,7 +696,7 @@ impl Settings {
     fn widget(
         &self,
         top: &[&gtk::Widget],
-        [talk, dictate]: &[gtk::Box; 2],
+        [talk, dictate, typing]: &[gtk::Box; 3],
         key: &adw::PreferencesGroup,
         checks: &adw::PreferencesGroup,
     ) -> gtk::ScrolledWindow {
@@ -748,6 +750,7 @@ impl Settings {
             &[
                 fact("Hold to ask", talk),
                 fact("Hold to dictate", dictate),
+                fact("Press to type a question", typing),
                 setting("Start when I _log in", &self.login),
             ],
         );
@@ -881,7 +884,7 @@ fn nearest(choices: &[f64], value: f64) -> u32 {
 impl Window {
     pub fn new(app: &adw::Application, requests: mpsc::Sender<Request>) -> Rc<Self> {
         load_style();
-        let keys = [(); 2].map(|()| {
+        let keys = [(); 3].map(|()| {
             let keys = gtk::Box::new(gtk::Orientation::Horizontal, 4);
             show_keys(&keys, "Not set up yet");
             keys
@@ -904,6 +907,7 @@ impl Window {
             pages: adw::ViewStack::new(),
             problem: alert_label(),
             setup: Setup::new(&requests),
+            line: Line::new(app, &requests),
             usage: UsagePage::new(),
             settings: Settings::new(requests.clone()),
             checks: ChecksPart::new(&requests, &claude_key),
@@ -917,6 +921,11 @@ impl Window {
 
     pub fn present_settings(&self) {
         self.present("settings");
+    }
+
+    /// Opens the line for a typed question.
+    pub fn present_line(&self, token: Option<&str>) {
+        self.line.present(token);
     }
 
     pub fn present_usage(&self) {
@@ -1008,6 +1017,7 @@ impl Window {
                 self.setup.refresh();
             }
             Update::Shortcuts(keys) => self.show_keys(&keys),
+            Update::Type(token) => self.present_line(token.as_deref()),
             Update::Usage(summary) => {
                 self.usage.set_limit(self.settings.limit());
                 self.usage.show(&summary);
@@ -1028,6 +1038,7 @@ impl Window {
 
     fn obey(&self, choice: MenuChoice) {
         match choice {
+            MenuChoice::Type => self.present_line(None),
             MenuChoice::Settings => self.present_settings(),
             MenuChoice::Usage => self.present_usage(),
             MenuChoice::About => self.present_about(),
@@ -1043,7 +1054,11 @@ impl Window {
     }
 
     fn show_keys(&self, keys: &Keys) {
-        for (label, key) in self.keys.iter().zip([&keys.talk, &keys.dictate]) {
+        for (label, key) in self
+            .keys
+            .iter()
+            .zip([&keys.talk, &keys.dictate, &keys.typing])
+        {
             show_keys(label, if key.is_empty() { "None" } else { key });
         }
         self.setup.shortcut.row.set_visible(false);
@@ -1052,6 +1067,7 @@ impl Window {
 
     fn show_status(&self, status: &Status) {
         self.settings.show(status);
+        self.line.show_aloud(status.config.typed_aloud);
         self.usage.set_limit(status.config.monthly_limit);
         self.problem.set_visible(false);
         let needs_models = status.config.speech == SpeechMode::Offline && !status.has_models;
@@ -1106,6 +1122,7 @@ const STYLE: &str = "
         --active-toggle-fg-color: var(--accent-fg-color);
     }
     .voices > toggle { font-weight: normal; }
+    .question { font-size: 1.2em; min-height: 40px; }
     .keycap {
         font-weight: bold; font-size: 0.9em; padding: 3px 9px; border-radius: 7px;
         background: alpha(currentColor, 0.08);

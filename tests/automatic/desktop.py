@@ -26,7 +26,9 @@ SHORTCUTS = f"""
 [org/gnome/settings-daemon/global-shortcuts/{APP_ID}]
 shortcuts=[('talk', {{'shortcuts': <['<Control><Alt>space']>, \
 'description': <'Hold to ask Cresco'>}}), \
-('dictate', {{'shortcuts': <['<Control><Alt>v']>, 'description': <'Hold to dictate'>}})]
+('dictate', {{'shortcuts': <['<Control><Alt>v']>, \
+'description': <'Hold to dictate'>}}), \
+('type', {{'shortcuts': <['<Control><Alt>a']>, 'description': <'Type a question'>}})]
 
 [org/gnome/settings-daemon/global-shortcuts]
 applications=['{APP_ID}']
