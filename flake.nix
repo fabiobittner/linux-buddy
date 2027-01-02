@@ -16,6 +16,10 @@
       packages = forAllSystems (pkgs: {
         default = pkgs.callPackage ./nix/package.nix { };
         automatic-test = pkgs.callPackage ./nix/automatic-test.nix { };
+        dev-window = pkgs.callPackage ./nix/desktop.nix { } {
+          name = "linux-buddy-dev-window";
+          script = "tests/dev/window.py";
+        };
       });
 
       # Installs the app and its GNOME extension for every user.
