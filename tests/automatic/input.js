@@ -131,9 +131,30 @@ globalThis.test = {
   /** How far the marks on the screen have moved down. */
   movedMarks() {
     return this.buddy()
-      ._marks._layer.get_children()
+      ._marks._lines.get_children()
       .filter((mark) => mark.visible)
       .map((mark) => mark.y);
+  },
+
+  /** Left, top, right and bottom of the outlines and labels on the screen. */
+  marks() {
+    const taken = [...this.buddy()._marks._taken.values()];
+    return {
+      outlines: taken
+        .flatMap((mark) => mark.lines)
+        .map((path) => {
+          const [xs, ys] = [0, 1].map((i) => path.map((point) => point[i]));
+          return [
+            Math.min(...xs),
+            Math.min(...ys),
+            Math.max(...xs),
+            Math.max(...ys),
+          ];
+        }),
+      labels: taken
+        .flatMap((mark) => mark.labels)
+        .map(([x, y, width, height]) => [x, y, x + width, y + height]),
+    };
   },
 
   /** Lets go of one key after the other. */
@@ -174,7 +195,7 @@ globalThis.test = {
     delete buddy.DrawAsync;
     const draw = buddy.DrawAsync;
     buddy.DrawAsync = (parameters, invocation) => {
-      this.drawn.push({ label: parameters.at(-1), time: now() / 1e6 });
+      this.drawn.push({ label: parameters.at(-1)[0], time: now() / 1e6 });
       draw.call(buddy, parameters, invocation);
     };
   },

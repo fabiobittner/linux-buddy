@@ -10,6 +10,7 @@ pub mod autostart;
 pub mod backend;
 pub mod checks;
 pub mod config;
+pub mod content;
 pub mod desktop;
 pub mod drawing;
 pub mod gesture;

@@ -33,7 +33,7 @@ use crate::{
 /// The extension obeys only the program that owns this name.
 const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
 /// Must match `VERSION` in extension.js.
-const OVERLAY_VERSION: u32 = 18;
+const OVERLAY_VERSION: u32 = 19;
 const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
@@ -102,7 +102,7 @@ trait Overlay {
         color: &str,
         is_filled: bool,
         points: &[(f64, f64)],
-        label: &str,
+        label: (&str, &[(f64, f64, f64, f64)]),
     ) -> zbus::Result<()>;
     fn point_at(&self, monitor: u32, x: f64, y: f64, label: &str) -> zbus::Result<()>;
 }
@@ -569,7 +569,7 @@ impl Desktop for Gnome {
                 drawing.color.name(),
                 drawing.is_filled,
                 &drawing.points,
-                &drawing.label,
+                (&drawing.label, &drawing.content),
             )
             .await?)
     }

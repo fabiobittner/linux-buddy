@@ -4,6 +4,8 @@
 //! with checked numbers, and can never be anything else.
 
 use crate::{
+    content,
+    gesture::Area,
     reply::clean_label,
     screen::{Screen, Target},
 };
@@ -128,6 +130,47 @@ pub struct Drawing {
     /// From 0 to 1 across the surface. Circles and boxes have two opposite corners.
     pub points: Vec<(f64, f64)>,
     pub label: String,
+    /// The words around a mark on the screen, which its label should not cover. Left, top, right
+    /// and bottom, from 0 to 1.
+    pub content: Vec<(f64, f64, f64, f64)>,
+}
+
+impl Drawing {
+    /// Fits a mark on the screen to what the screen shows there. `size` is the one of the picture
+    /// in which the content was found.
+    pub fn fit(&mut self, found: &[Area], size: (f64, f64)) {
+        let (width, height) = size;
+        let bounds = |pick: fn(f64, f64) -> f64, start: f64| {
+            self.points.iter().fold((start, start), |(x, y), point| {
+                (pick(x, point.0), pick(y, point.1))
+            })
+        };
+        let (left, top) = bounds(f64::min, 1.0);
+        let (right, bottom) = bounds(f64::max, 0.0);
+        let mut area = Area {
+            left: left * width,
+            top: top * height,
+            right: right * width,
+            bottom: bottom * height,
+        };
+        let share = |area: Area| {
+            (
+                area.left / width,
+                area.top / height,
+                area.right / width,
+                area.bottom / height,
+            )
+        };
+        if self.shape == Shape::Box {
+            area = content::fit(area, found);
+            let (left, top, right, bottom) = share(area);
+            self.points = vec![(left, top), (right, bottom)];
+        }
+        self.content = content::nearby(area, found, size)
+            .into_iter()
+            .map(share)
+            .collect();
+    }
 }
 
 /// A drawing as the answer describes it, in pixels of a screenshot or units of the board.
@@ -217,6 +260,7 @@ impl DrawTag {
             is_filled: self.is_filled,
             points,
             label: self.label,
+            content: vec![],
         })
     }
 }
@@ -253,8 +297,29 @@ mod tests {
                 is_filled: false,
                 points: vec![(0.4, 0.4), (0.6, 0.6)],
                 label: "Save".into(),
+                content: vec![],
             }
         );
+    }
+
+    #[test]
+    fn fits_a_box_and_notes_the_words_around_it() {
+        let word = Area {
+            left: 20.0,
+            top: 40.0,
+            right: 60.0,
+            bottom: 52.0,
+        };
+        let mut drawing = draw("box|10,30,100,20|red|Text|screen1").unwrap();
+        drawing.fit(&[word], (200.0, 100.0));
+        assert_eq!(drawing.points, [(0.05, 0.3), (0.55, 0.52)]);
+        assert_eq!(drawing.content, [(0.1, 0.4, 0.3, 0.52)]);
+
+        let mut circle = draw("circle|60,45,50,5|red|Text|screen1").unwrap();
+        let points = circle.points.clone();
+        circle.fit(&[word], (200.0, 100.0));
+        assert_eq!(circle.points, points, "only boxes fit around lines");
+        assert_eq!(circle.content.len(), 1);
     }
 
     #[test]
