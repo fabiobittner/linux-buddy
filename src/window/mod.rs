@@ -116,8 +116,8 @@ struct Settings {
     visibility: gtk::DropDown,
     top_bar_icon: gtk::Switch,
     speech: gtk::DropDown,
-    /// In the order of the voice model.
-    voices: Vec<gtk::ToggleButton>,
+    /// One bar for each line of [`VOICES`].
+    voices: [adw::ToggleGroup; 2],
     speed: gtk::DropDown,
     offline: [adw::PreferencesRow; 2],
     cloud: gtk::Box,
@@ -190,50 +190,39 @@ fn fact(name: &str, value: &impl IsA<gtk::Widget>) -> adw::ActionRow {
     row
 }
 
-/// All voices side by side, female above male, and their buttons.
-fn voice_choice() -> (adw::PreferencesRow, Vec<gtk::ToggleButton>) {
-    let grid = gtk::Grid::builder()
-        .row_spacing(SPACING)
-        .column_spacing(SPACING)
-        .margin_top(SPACING)
-        .margin_bottom(SPACING)
-        .margin_start(SPACING)
-        .margin_end(SPACING)
-        .build();
-    grid.attach(&text_label("Voice"), 0, 0, 2, 1);
-    let mut buttons: Vec<gtk::ToggleButton> = Vec::new();
-    for (line, (who, voices)) in (1..).zip(VOICES) {
-        let who_label = text_label(who);
-        who_label.add_css_class("dim-label");
-        grid.attach(&who_label, 0, line, 1, 1);
-        // Takes more lines in a narrow window or with large text.
-        let choices = gtk::FlowBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .max_children_per_line(voices.len() as u32)
-            .hexpand(true)
+/// A bar of radio buttons for the female voices and one for the male voices.
+fn voice_choice() -> (adw::PreferencesRow, [adw::ToggleGroup; 2]) {
+    let area = vertical(SPACING / 2);
+    area.set_margin_top(SPACING);
+    area.set_margin_bottom(SPACING);
+    area.set_margin_start(SPACING);
+    area.set_margin_end(SPACING);
+    area.append(&text_label("Voice"));
+    let bars = VOICES.map(|(who, voices)| {
+        let bar = adw::ToggleGroup::builder()
+            .homogeneous(true)
             .css_classes(["voices"])
             .build();
         for voice in voices {
-            let button = gtk::ToggleButton::with_label(voice);
-            button.set_group(buttons.first());
-            button.update_property(&[gtk::accessible::Property::Label(&format!("{who}: {voice}"))]);
-            // The keyboard should stop at the button only, not at the place around it as well.
-            choices.append(
-                &gtk::FlowBoxChild::builder()
-                    .focusable(false)
-                    .child(&button)
-                    .build(),
-            );
-            buttons.push(button);
+            bar.add(adw::Toggle::builder().label(voice).build());
         }
-        grid.attach(&choices, 1, line, 1, 1);
-    }
+        // The first one is selected otherwise, in both bars.
+        bar.set_active(gtk::INVALID_LIST_POSITION);
+        bar.upcast_ref::<gtk::Widget>()
+            .update_property(&[gtk::accessible::Property::Label(&format!("{who} voice"))]);
+        let who_label = text_label(who);
+        who_label.add_css_class("dim-label");
+        who_label.set_margin_top(SPACING / 2);
+        area.append(&who_label);
+        area.append(&bar);
+        bar
+    });
     let row = adw::PreferencesRow::builder()
         .title("Voice")
         .activatable(false)
-        .child(&grid)
+        .child(&area)
         .build();
-    (row, buttons)
+    (row, bars)
 }
 
 fn group(title: &str, rows: &[adw::ActionRow]) -> adw::PreferencesGroup {
@@ -299,6 +288,7 @@ fn key_entry(
     area
 }
 
+/// Scrolls sideways only where large text needs more room than a narrow window has.
 fn scrolled(sections: &[&gtk::Widget]) -> gtk::ScrolledWindow {
     let page = vertical(SPACING * 2);
     page.set_margin_top(MARGIN);
@@ -312,10 +302,7 @@ fn scrolled(sections: &[&gtk::Widget]) -> gtk::ScrolledWindow {
         .maximum_size(PAGE_WIDTH)
         .child(&page)
         .build();
-    gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&clamp)
-        .build()
+    gtk::ScrolledWindow::builder().child(&clamp).build()
 }
 
 impl Setup {
@@ -538,10 +525,8 @@ impl Settings {
             };
             Some(Change::Speech(mode))
         });
-        for (voice, button) in (0..).zip(&self.voices) {
-            on_click(button, &self.requests, move || {
-                Request::Change(Change::Voice(voice))
-            });
+        for line in 0..self.voices.len() {
+            self.on_voice(line);
         }
         self.on_select(&self.speed, |index| {
             SPEEDS.get(index).map(|(speed, _)| Change::Speed(*speed))
@@ -622,6 +607,57 @@ impl Settings {
                 this.change(change);
             }
         });
+    }
+
+    /// Saves the chosen voice and plays it. Another click on it plays it again.
+    fn on_voice(self: &Rc<Self>, line: usize) {
+        let bar = &self.voices[line];
+        // A click that selects a voice has played it already.
+        let is_played = Rc::new(Cell::new(false));
+        let this = Rc::downgrade(self);
+        bar.connect_active_notify({
+            let is_played = Rc::clone(&is_played);
+            move |bar| {
+                if let Some(this) = this.upgrade()
+                    && !this.is_updating.get()
+                    && let Some(voice) = voice_at(line, bar.active())
+                {
+                    is_played.set(true);
+                    this.is_updating.set(true);
+                    this.show_voice(voice);
+                    this.is_updating.set(false);
+                    this.change(Change::Voice(voice));
+                }
+            }
+        });
+        // The bar itself doesn't tell when its selected button is clicked.
+        let mut child = bar.first_child();
+        while let Some(widget) = child {
+            child = widget.next_sibling();
+            let Ok(button) = widget.downcast::<gtk::ToggleButton>() else {
+                continue;
+            };
+            let this = Rc::downgrade(self);
+            let is_played = Rc::clone(&is_played);
+            button.connect_clicked(move |_| {
+                if let Some(this) = this.upgrade()
+                    && !is_played.take()
+                    && let Some(voice) = voice_at(line, this.voices[line].active())
+                {
+                    this.change(Change::Voice(voice));
+                }
+            });
+        }
+    }
+
+    /// Selects the voice in its bar, and nothing in the other one.
+    fn show_voice(&self, voice: u8) {
+        for (line, bar) in self.voices.iter().enumerate() {
+            let position = (0..bar.n_toggles())
+                .find(|position| voice_at(line, *position) == Some(voice))
+                .unwrap_or(gtk::INVALID_LIST_POSITION);
+            bar.set_active(position);
+        }
     }
 
     fn on_switch(self: &Rc<Self>, switch: &gtk::Switch, request: fn(bool) -> Request) {
@@ -794,9 +830,7 @@ impl Settings {
         self.top_bar_icon.set_active(look.top_bar_icon);
         self.speech
             .set_selected(u32::from(config.speech == SpeechMode::Cloud));
-        for (voice, button) in (0..).zip(&self.voices) {
-            button.set_active(voice == config.offline_voice);
-        }
+        self.show_voice(config.offline_voice);
         let speeds = SPEEDS.map(|(speed, _)| f64::from(speed));
         self.speed
             .set_selected(nearest(&speeds, f64::from(config.speaking_speed)));
@@ -806,6 +840,14 @@ impl Settings {
         self.cloud.set_visible(config.speech == SpeechMode::Cloud);
         self.is_updating.set(false);
     }
+}
+
+/// The number of a voice in the voice model, by its place in [`VOICES`].
+fn voice_at(line: usize, position: u32) -> Option<u8> {
+    let (_, voices) = VOICES.get(line)?;
+    let position = usize::try_from(position).ok()?;
+    voices.get(position)?;
+    u8::try_from(line * voices.len() + position).ok()
 }
 
 /// The position of the choice that is closest to a value from the settings file.
@@ -834,6 +876,8 @@ impl Window {
             .title("Linux Buddy Settings")
             .default_width(600)
             .default_height(720)
+            .width_request(420)
+            .height_request(300)
             .hide_on_close(true)
             .build();
         let this = Rc::new(Self {
@@ -918,6 +962,21 @@ impl Window {
         let view = adw::ToolbarView::builder().content(&self.pages).build();
         view.add_top_bar(&adw::HeaderBar::builder().title_widget(&switcher).build());
         self.window.set_content(Some(&view));
+        // Where the names of the voices don't fit side by side, they go below each other. The
+        // limit grows with the size of the text.
+        let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
+            adw::BreakpointConditionLengthType::MaxWidth,
+            560.0,
+            adw::LengthUnit::Sp,
+        ));
+        for bar in &self.settings.voices {
+            narrow.add_setter(
+                bar,
+                "orientation",
+                Some(&gtk::Orientation::Vertical.to_value()),
+            );
+        }
+        self.window.add_breakpoint(narrow);
     }
 
     pub fn update(&self, update: Update) {
@@ -1030,8 +1089,11 @@ impl Window {
 const STYLE: &str = "
     :root { --dim-opacity: 75%; }
     dropdown.flat > button { font-weight: normal; }
-    .voices button { font-weight: normal; padding: 5px 12px; border-radius: 99px; }
-    .voices button:checked { background: var(--accent-bg-color); color: var(--accent-fg-color); }
+    .voices {
+        --active-toggle-bg-color: var(--accent-bg-color);
+        --active-toggle-fg-color: var(--accent-fg-color);
+    }
+    .voices > toggle { font-weight: normal; }
     .keycap {
         font-weight: bold; font-size: 0.9em; padding: 3px 9px; border-radius: 7px;
         background: alpha(currentColor, 0.08);
@@ -1077,6 +1139,17 @@ mod tests {
     #[case(9.0, 4)]
     fn finds_the_closest_choice(#[case] value: f64, #[case] index: u32) {
         assert_eq!(nearest(&SIZES.map(|(size, _)| size), value), index);
+    }
+
+    #[rstest]
+    #[case(0, 0, Some(0))]
+    #[case(0, 4, Some(4))]
+    #[case(1, 0, Some(5))]
+    #[case(1, 4, Some(9))]
+    #[case(0, 5, None)]
+    #[case(1, gtk::INVALID_LIST_POSITION, None)]
+    fn numbers_the_voices(#[case] line: usize, #[case] position: u32, #[case] voice: Option<u8>) {
+        assert_eq!(voice_at(line, position), voice);
     }
 
     #[rstest]
