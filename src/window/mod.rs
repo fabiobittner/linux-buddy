@@ -1,6 +1,7 @@
 //! The settings, with the setup and the usage, and the about dialog.
 
 mod checks;
+mod claude;
 mod line;
 mod practice;
 mod test;
@@ -11,7 +12,12 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use tokio::sync::mpsc;
 
-use self::{checks::ChecksPart, line::Line, test::TestWindow};
+use self::{
+    checks::ChecksPart,
+    claude::{ClaudeSteps, KeyField},
+    line::Line,
+    test::TestWindow,
+};
 use crate::{
     APP_ID,
     backend::{Change, LANGUAGES, Request, Status, Update},
@@ -81,7 +87,7 @@ pub struct Window {
     settings: Rc<Settings>,
     checks: ChecksPart,
     test: Rc<TestWindow>,
-    claude_key: adw::PreferencesGroup,
+    claude_key: KeyField,
 }
 
 /// The steps before the first question. Each one disappears once it is done.
@@ -90,7 +96,7 @@ struct Setup {
     steps: adw::PreferencesGroup,
     models: Step,
     download: gtk::ProgressBar,
-    claude: adw::PreferencesGroup,
+    claude: ClaudeSteps,
     screenshots: Step,
     shortcut: Step,
 }
@@ -346,12 +352,7 @@ impl Setup {
             "S_et up",
         );
         shortcut.on_click(requests, || Request::SetUpShortcut);
-        let claude = key_entry(
-            requests,
-            Service::Claude,
-            "Claude answers the questions. Create a key at platform.claude.com. It is kept in your \
-             keyring.",
-        );
+        let claude = ClaudeSteps::new(requests);
         let download = gtk::ProgressBar::new();
         download.set_visible(false);
 
@@ -364,7 +365,7 @@ impl Setup {
         }
         area.append(&steps);
         area.append(&download);
-        area.append(&claude);
+        area.append(claude.widget());
         Self {
             area,
             steps,
@@ -379,7 +380,7 @@ impl Setup {
     fn refresh(&self) {
         let steps: [&gtk::Widget; 4] = [
             self.models.row.upcast_ref(),
-            self.claude.upcast_ref(),
+            self.claude.widget().upcast_ref(),
             self.screenshots.row.upcast_ref(),
             self.shortcut.row.upcast_ref(),
         ];
@@ -889,11 +890,10 @@ impl Window {
             show_keys(&keys, "Not set up yet");
             keys
         });
-        let claude_key = key_entry(
-            &requests,
-            Service::Claude,
+        let claude_key = KeyField::new(&requests, "Claude API key");
+        claude_key.group.set_description(Some(
             "Saved in your keyring. Enter a new key to replace it.",
-        );
+        ));
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title("Cresco Settings")
@@ -910,7 +910,7 @@ impl Window {
             line: Line::new(app, &requests),
             usage: UsagePage::new(),
             settings: Settings::new(requests.clone()),
-            checks: ChecksPart::new(&requests, &claude_key),
+            checks: ChecksPart::new(&requests, &claude_key.group),
             claude_key,
             keys,
             requests,
@@ -979,7 +979,7 @@ impl Window {
         let settings = self.settings.widget(
             &[self.problem.upcast_ref(), self.setup.area.upcast_ref()],
             &self.keys,
-            &self.claude_key,
+            &self.claude_key.group,
             &self.checks.widget(),
         );
         let usage = self.usage.widget(&self.settings.limit);
@@ -1007,6 +1007,10 @@ impl Window {
     pub fn update(&self, update: Update) {
         match update {
             Update::Status(status) => self.show_status(&status),
+            Update::Key(check) => {
+                self.setup.claude.show_check(&check);
+                self.claude_key.show(&check);
+            }
             Update::Download(share) => {
                 self.setup.models.button.set_sensitive(false);
                 self.setup.download.set_visible(true);
@@ -1075,7 +1079,7 @@ impl Window {
         if status.has_models {
             self.setup.download.set_visible(false);
         }
-        self.setup.claude.set_visible(!status.has_claude_key);
+        self.setup.claude.show_status(status);
         self.setup.refresh();
     }
 
@@ -1128,6 +1132,15 @@ const STYLE: &str = "
         background: alpha(currentColor, 0.08);
         box-shadow: inset 0 -2px alpha(currentColor, 0.14);
     }
+    .step-number {
+        min-width: 28px; min-height: 28px; border-radius: 99px; font-weight: bold;
+        background: alpha(currentColor, 0.1);
+    }
+    .step-number.current { background: var(--accent-bg-color); color: var(--accent-fg-color); }
+    .step-number.done { background: var(--success-bg-color); color: var(--success-fg-color); }
+    .note { padding: 12px; border-radius: 12px; }
+    .note.warning { background: alpha(var(--warning-bg-color), 0.16); color: inherit; }
+    .note.error { background: alpha(var(--error-bg-color), 0.18); color: inherit; }
 ";
 
 fn load_style() {

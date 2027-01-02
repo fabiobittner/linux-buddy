@@ -26,6 +26,7 @@ const MAX_PROBLEM_CHARS: usize = 200;
 /// How often Claude may read a part of the page for one answer.
 const MAX_READS: usize = 4;
 const READ_PAGE: &str = "read_page";
+const CHEAPEST_MODEL: &str = "claude-haiku-5-5";
 
 const SYSTEM_PROMPT: &str = "\
 You help someone use their Linux computer. They hold a key, ask a question out loud, and you see a \
@@ -295,6 +296,23 @@ impl Claude {
         match self.client.models().retrieve(self.model.as_str()).await {
             Ok(_) => Ok(()),
             Err(error) => Err(explain(&error)),
+        }
+    }
+
+    /// Finds out whether the account has credit. An empty balance only shows once Claude has to
+    /// answer, so this asks for a single token, which costs far less than a cent.
+    pub async fn check_credit(&self) -> Result<(), AnswerError> {
+        let request = MessageCreateParams::new(CHEAPEST_MODEL, [MessageParam::user("Hi")], 1);
+        match self.client.messages().create(&request).await {
+            Ok(_) => Ok(()),
+            Err(error) => match explain(&error) {
+                // This says nothing about the credit, for example if the account lacks that model.
+                AnswerError::Other(problem) => {
+                    tracing::warn!("could not check the credit: {problem}");
+                    Ok(())
+                }
+                problem => Err(problem),
+            },
         }
     }
 
@@ -677,6 +695,36 @@ mod tests {
             .answer("Where?", &[], &[], None, sender)
             .await;
         assert!(matches!(result, Err(AnswerError::OverLimit)));
+    }
+
+    #[rstest]
+    #[case(400, "invalid_request_error", "Your credit balance is too low", true)]
+    #[case(402, "billing_error", "Payment required", true)]
+    #[case(404, "not_found_error", "model: claude-haiku-5-5", false)]
+    #[tokio::test]
+    async fn notices_missing_credit(
+        #[case] status: u16,
+        #[case] kind: &str,
+        #[case] message: &str,
+        #[case] is_missing: bool,
+    ) {
+        let mock = MockHttpClient::new();
+        let body =
+            serde_json::json!({"type": "error", "error": {"type": kind, "message": message}});
+        mock.push_json(status, body.to_string());
+        let result = claude(&mock).check_credit().await;
+        assert_eq!(matches!(result, Err(AnswerError::OutOfCredit)), is_missing);
+        assert_eq!(result.is_err(), is_missing);
+    }
+
+    #[tokio::test]
+    async fn checks_the_credit_with_a_single_token() {
+        let mock = MockHttpClient::new();
+        mock.push_message(Message::mock("H"));
+        claude(&mock).check_credit().await.unwrap();
+        let body = mock.last_request().json();
+        assert_eq!(body["max_tokens"], 1);
+        assert_eq!(body["model"], CHEAPEST_MODEL);
     }
 
     #[tokio::test]
