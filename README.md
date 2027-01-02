@@ -8,7 +8,9 @@ official HeyClicky product.
 > *Cresco* is Latin and Italian for "I grow". It is the first word of Seneca's
 > [letter 34](https://romanletters.org/letters/seneca/34) to his friend
 > Lucilius, written out of joy at how far Lucilius had come. Cresco should help
-> you in the same way: to understand things yourself.
+> you in the same way: to understand things yourself. Like Seneca in his
+> letters, it greets you with "salutem" the first time, and says "Vale" when you
+> quit.
 
 ## Install
 

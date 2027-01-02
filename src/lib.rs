@@ -15,6 +15,7 @@ pub mod desktop;
 pub mod drawing;
 pub mod former;
 pub mod gesture;
+pub mod greeting;
 pub mod history;
 pub mod look;
 pub mod pacing;

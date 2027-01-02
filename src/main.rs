@@ -99,7 +99,7 @@ fn main() -> Result<glib::ExitCode> {
             return glib::ExitCode::FAILURE;
         }
         let running = running.get_or_init(|| start(app, &handle));
-        act(app, running, cli);
+        act(running, cli);
         glib::ExitCode::SUCCESS
     });
     let code = app.run();
@@ -146,7 +146,7 @@ fn ask_to_quit_former(app: &adw::Application) {
     question.present(None::<&gtk::Widget>);
 }
 
-fn act(app: &adw::Application, running: &Running, cli: Cli) {
+fn act(running: &Running, cli: Cli) {
     match cli.action {
         None if cli.background => (),
         None => running.window.present_settings(),
@@ -173,6 +173,6 @@ fn act(app: &adw::Application, running: &Running, cli: Cli) {
         Some(Action::Usage) => running.window.present_usage(),
         Some(Action::About) => running.window.present_about(),
         Some(Action::Cancel) => send_command(&running.requests, Command::Cancel),
-        Some(Action::Quit) => app.quit(),
+        Some(Action::Quit) => running.window.quit(),
     }
 }

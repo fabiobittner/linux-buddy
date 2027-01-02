@@ -19,6 +19,7 @@ use crate::{
         gnome::{Gnome, Keys, MenuChoice, Shortcuts},
     },
     drawing::Cue,
+    greeting::FAREWELL,
     history::{History, history_file, now},
     look::Look,
     secrets::{self, Service},
@@ -67,6 +68,7 @@ pub enum Request {
     OpenSoundSettings,
     StartTest { with_claude: bool },
     StopTest,
+    SayGoodbye,
     Conversation(Command),
 }
 
@@ -419,6 +421,15 @@ impl Backend {
                 Ok(())
             }
             Request::StopTest => self.stop_test().await,
+            Request::SayGoodbye => {
+                // Otherwise, the next sentence of an answer would replace the word.
+                self.session
+                    .send(Command::Cancel)
+                    .await
+                    .ok()
+                    .context("the conversation stopped")?;
+                self.gnome.caption(FAREWELL).await
+            }
             Request::Conversation(command) => self
                 .session
                 .send(command)
