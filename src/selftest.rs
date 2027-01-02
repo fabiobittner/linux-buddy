@@ -28,7 +28,7 @@ use crate::{
     answer::{AnswerEngine, AnswerError, Claude, Exchange},
     checks::{Check, check_microphone},
     desktop::{Desktop, Phase, gnome::Gnome},
-    page::{Page, Unread},
+    page::{Page, SHOWN_FROM_HERE, SHOWN_TO_HERE, Unread},
     reply::{ReplyParser, ReplyPart},
     screen::Screen,
     session::{Command, Event, Parts},
@@ -44,6 +44,10 @@ const LOOK_TIME: Duration = Duration::from_secs(4);
 /// Enough for the conversation to stop.
 const STOP_TIME: Duration = Duration::from_secs(2);
 const TEST_SCREEN: &[u8] = include_bytes!("../data/test-screen.png");
+/// The top of a long page. The answer to the question about it is further down.
+const TEST_PAGE: &[u8] = include_bytes!("../data/test-page.png");
+/// The last rule that the picture of the page shows.
+const LAST_SHOWN_RULE: usize = 16;
 const VOICE_QUESTION: &str = "Where can I change the sound volume?";
 const DICTATION: &str = "This is a test of the dictation.";
 const SUGGESTION: &str = "Show me the picture";
@@ -662,7 +666,7 @@ impl Bench {
             if index == 0 {
                 let result = draw(&engine, &screen).await;
                 line(report, &format!("{title}, picture"), &outcome(result));
-                let result = read_page(&engine, &screen).await;
+                let result = read_page(&engine).await;
                 line(report, &format!("{title}, whole page"), &outcome(result));
                 let result = wish(&engine, &screen).await;
                 line(report, &format!("{title}, answer style"), &outcome(result));
@@ -765,7 +769,11 @@ const CASES: [Case; 4] = [
 ];
 
 fn test_screen(width: u32) -> Result<Screen> {
-    let picture = image::load_from_memory(TEST_SCREEN).context("the test picture is damaged")?;
+    made_up_screen(TEST_SCREEN, width)
+}
+
+fn made_up_screen(picture: &[u8], width: u32) -> Result<Screen> {
+    let picture = image::load_from_memory(picture).context("the test picture is damaged")?;
     let height = width * picture.height() / picture.width();
     crate::screen::whole_picture(&picture.resize_exact(width, height, FilterType::Triangle))
 }
@@ -886,23 +894,35 @@ async fn draw(engine: &Claude, screen: &Screen) -> Result<String> {
     ))
 }
 
-/// The answer is only in the text of a made-up page, and not in the picture.
-async fn read_page(engine: &Claude, screen: &Screen) -> Result<String> {
-    let rules = (1..=100).map(|number| format!("Rule {number}: Goods come back within a month.\n"));
-    let page = Page {
-        title: "Shop rules".to_owned(),
-        text: rules.collect::<String>() + "The refund code is MARMALADE 42.\n",
-        is_cut: false,
-    };
-    let page = async { Ok(page) }.boxed();
+/// The answer is only in the text of a made-up page, and not in the picture of its top.
+async fn read_page(engine: &Claude) -> Result<String> {
+    let screen = made_up_screen(TEST_PAGE, TEST_SCREEN_WIDTH)?;
+    let page = async { Ok(shop_rules()) }.boxed();
     let question = "What is the refund code on this page?";
-    let (answer, times) = listen(engine, question, screen, Some(page)).await?;
-    let state = if answer.to_lowercase().contains("marmalade") {
-        "found the answer"
+    let (answer, times) = listen(engine, question, &screen, Some(page)).await?;
+    Ok(format!("{times}; {}", judge_page_answer(&answer)))
+}
+
+fn shop_rules() -> Page {
+    let rule = |number| format!("Rule {number}: Goods come back within a month.\n");
+    let shown: String = (1..=LAST_SHOWN_RULE).map(rule).collect();
+    let others: String = (LAST_SHOWN_RULE + 1..=100).map(rule).collect();
+    Page {
+        title: "Shop rules".to_owned(),
+        text: format!(
+            "{SHOWN_FROM_HERE}\n{shown}{SHOWN_TO_HERE}\n{others}The refund code is MARMALADE 42.\n"
+        ),
+        is_cut: false,
+    }
+}
+
+/// Shows an answer that misses the code, because it tells why.
+fn judge_page_answer(answer: &str) -> String {
+    if answer.to_lowercase().contains("marmalade") {
+        "found the answer".to_owned()
     } else {
-        "did NOT find the answer"
-    };
-    Ok(format!("{times}; {state}"))
+        format!("did NOT find the answer: “{}”", answer.trim())
+    }
 }
 
 /// Only looks at the answer. The wish does not get into the settings.
@@ -1020,6 +1040,24 @@ mod tests {
     fn sends_the_made_up_picture_at_its_own_size() {
         let screen = test_screen(1920).unwrap();
         assert_eq!((screen.width, screen.height), (1920, 1200));
+    }
+
+    #[rstest]
+    #[case("[LANG:en]The refund code is Marmalade 42.", "found the answer")]
+    #[case(
+        "[LANG:en]I cannot see one.",
+        "did NOT find the answer: “[LANG:en]I cannot see one.”"
+    )]
+    fn judges_an_answer_about_a_page(#[case] answer: &str, #[case] expected: &str) {
+        assert_eq!(judge_page_answer(answer), expected);
+    }
+
+    #[test]
+    fn the_refund_code_is_below_the_visible_part() {
+        let screen = made_up_screen(TEST_PAGE, TEST_SCREEN_WIDTH).unwrap();
+        assert_eq!((screen.width, screen.height), (1920, 1200));
+        let text = shop_rules().text;
+        assert!(text.find("MARMALADE") > text.find(SHOWN_TO_HERE));
     }
 
     #[test]
