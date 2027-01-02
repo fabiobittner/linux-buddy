@@ -2,7 +2,7 @@
 
 Release notes, newest first. Each entry is identical to the notes of the
 corresponding
-[GitHub Release](https://github.com/fabiobittner/linux-buddy/releases), which
+[GitHub Release](https://github.com/fabiobittner/cresco/releases), which
 exist from the version after 0.5.0 on.
 
 ## 0.5.0 · Quicker steps and an icon in the top bar

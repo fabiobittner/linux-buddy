@@ -1,6 +1,6 @@
-// What Linux Buddy can be doing, and how the arrow and the top bar show it.
+// What Cresco can be doing, and how the arrow and the top bar show it.
 
-// `null` stands for the icon of Linux Buddy, `microphone` for the one that fits
+// `null` stands for the icon of Cresco, `microphone` for the one that fits
 // the volume, and `bars` for bars that move like a voice. `shape` is what the
 // arrow turns into, see figure.js.
 export const PHASES = {

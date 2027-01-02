@@ -2,7 +2,7 @@
 mouse and keyboard.
 
 It has its own message bus, sound server and home folder. Nothing in it can reach the
-real desktop, except that Linux Buddy may read its Claude key from the real keyring.
+real desktop, except that Cresco may read its Claude key from the real keyring.
 """
 
 import ctypes
@@ -18,14 +18,14 @@ from pathlib import Path
 from jeepney import DBusAddress, MessageType, new_method_call
 from jeepney.io.blocking import open_dbus_connection
 
-APP_ID = "org.linuxbuddy.App"
-EXTENSION = "linux-buddy@linuxbuddy.org"
+APP_ID = "io.github.fabiobittner.Cresco"
+EXTENSION = "cresco@fabiobittner.github.io"
 SCREEN = "1920x1200"
 HERE = Path(__file__).parent
 SHORTCUTS = f"""
 [org/gnome/settings-daemon/global-shortcuts/{APP_ID}]
 shortcuts=[('talk', {{'shortcuts': <['<Control><Alt>space']>, \
-'description': <'Hold to ask Linux Buddy'>}}), \
+'description': <'Hold to ask Cresco'>}}), \
 ('dictate', {{'shortcuts': <['<Control><Alt>v']>, 'description': <'Hold to dictate'>}})]
 
 [org/gnome/settings-daemon/global-shortcuts]
@@ -80,16 +80,24 @@ def wait_until(check, seconds, what):
     raise Problem(f"{what} did not happen within {seconds} seconds")
 
 
+def stored(parent):
+    """The folder of the app in `parent`. It has the former name until Cresco has
+    started for the first time."""
+    former = parent / "linux-buddy"
+    new = parent / "cresco"
+    return former if former.is_dir() and not new.exists() else new
+
+
 class Desktop:
     def __init__(self, tools, output):
         """`tools` holds the paths that the Nix package fills in."""
         self.tools = tools
         self.output = output
         self.processes = []
-        self.folder = Path(tempfile.mkdtemp(prefix="linux-buddy-test-"))
+        self.folder = Path(tempfile.mkdtemp(prefix="cresco-test-"))
         self.home = self.folder / "home"
-        self.data = self.home / ".local/share/linux-buddy"
-        self.config = self.home / ".config/linux-buddy/config.toml"
+        self.data = self.home / ".local/share/cresco"
+        self.config = self.home / ".config/cresco/config.toml"
         self.bus = None
 
     def __enter__(self):

@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use linux_buddy::{
+use cresco::{
     audio::Sound,
     speech::{models, offline::Parakeet},
 };

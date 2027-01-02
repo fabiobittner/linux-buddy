@@ -16,7 +16,7 @@ const SPOT: &str = "      ";
 const GOODS: [&str; 7] = [
     "apples", "bread", "cheese", "dates", "eggs", "flour", "grapes",
 ];
-/// The output goes on longer than Linux Buddy needs to look at it.
+/// The output goes on longer than Cresco needs to look at it.
 const OUTPUT_LINES: usize = 24;
 const OUTPUT_PAUSE: Duration = Duration::from_millis(800);
 

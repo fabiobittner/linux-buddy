@@ -1,4 +1,4 @@
-//! The parts of the test in which Linux Buddy waits for what the user does. Most of them use
+//! The parts of the test in which Cresco waits for what the user does. Most of them use
 //! something to practice on in the test window.
 
 use std::{
@@ -61,7 +61,7 @@ impl Bench {
             ),
             _ => "[LANG:en]Well done, that click counted.".to_owned(),
         });
-        self.say("Click where the arrow points, while Linux Buddy is still talking.")
+        self.say("Click where the arrow points, while Cresco is still talking.")
             .await;
         self.start("Test the steps").await;
         let name = Part::Steps.title();
@@ -81,7 +81,7 @@ impl Bench {
         line(report, name, &format!("click counted {when}, then {times}"));
     }
 
-    /// Waits until the user has done what the answer asks for. Returns whether Linux Buddy was done
+    /// Waits until the user has done what the answer asks for. Returns whether Cresco was done
     /// speaking by then, or `None` if nothing happened.
     async fn wait_for_step(&mut self, patience: Duration) -> Option<bool> {
         let (mut has_spoken, mut has_waited) = (false, false);
@@ -162,7 +162,7 @@ impl Bench {
                 .to_owned(),
             None => "[LANG:en]I can't see the end yet. Please scroll on. [SCROLL]".to_owned(),
         });
-        self.say("Do what Linux Buddy asks for. It should go on by itself.")
+        self.say("Do what Cresco asks for. It should go on by itself.")
             .await;
         self.practice(Practice::List).await;
         self.start("Show me the end of the list").await;
@@ -191,7 +191,7 @@ impl Bench {
             _ => "[LANG:en]Now the page is there.".to_owned(),
         });
         self.say(
-            "This part runs by itself. Linux Buddy waits until the page below has loaded. Please \
+            "This part runs by itself. Cresco waits until the page below has loaded. Please \
              stay in this window.",
         )
         .await;
@@ -262,7 +262,7 @@ impl Bench {
             return;
         }
         has_started.store(true, Ordering::Relaxed);
-        self.say("Wait until the command has finished. Linux Buddy should notice it.")
+        self.say("Wait until the command has finished. Cresco should notice it.")
             .await;
         let noticed =
             self.wait(|event| matches!(event, Event::Said(text) if text == RUNNING).then_some(()));

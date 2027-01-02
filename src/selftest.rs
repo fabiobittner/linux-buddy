@@ -228,7 +228,7 @@ impl AnswerEngine for Script {
 impl Bench {
     /// Runs all parts and returns the report.
     pub async fn run(mut self) -> String {
-        let mut report = format!("Linux Buddy {} test report\n", env!("CARGO_PKG_VERSION"));
+        let mut report = format!("Cresco {} test report\n", env!("CARGO_PKG_VERSION"));
         self.add_recent(&mut report);
         let script = Script::default();
         let parts = Parts {
@@ -554,7 +554,7 @@ impl Bench {
     async fn test_stop(&mut self, script: &Script, report: &mut String) {
         script.set(|_, _| TALKATIVE_ANSWER.to_owned());
         self.say(&format!(
-            "Linux Buddy talks now. Stop it with a short tap on your key to ask ({}).",
+            "Cresco talks now. Stop it with a short tap on your key to ask ({}).",
             self.talk_key
         ))
         .await;
@@ -582,7 +582,7 @@ impl Bench {
     async fn test_menu(&mut self, report: &mut String) {
         let seen = self
             .ask(
-                "Click the icon of Linux Buddy in the top bar. Does a menu open, with Settings, \
+                "Click the icon of Cresco in the top bar. Does a menu open, with Settings, \
                  Usage and Quit?",
             )
             .await;

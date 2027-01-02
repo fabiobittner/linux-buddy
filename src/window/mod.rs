@@ -61,7 +61,7 @@ const SIZES: [(f64, &str); 5] = [
 ];
 /// The highest monthly limit in dollars that can be set in the window.
 const MAX_LIMIT: f64 = 1_000.0;
-const WEBSITE: &str = "https://gitlab.com/fabio-totti-05/linux-buddy";
+const WEBSITE: &str = "https://github.com/fabiobittner/cresco";
 const BILLING: &str = "https://platform.claude.com/spending/billing";
 
 pub struct Window {
@@ -692,7 +692,7 @@ impl Settings {
             list.add_css_class("flat");
         }
         let captions = setting("Show the answer as _text", &self.captions);
-        captions.set_subtitle("At the bottom of the screen, while Linux Buddy speaks");
+        captions.set_subtitle("At the bottom of the screen, while Cresco speaks");
         let answers = group(
             "Answers",
             &[
@@ -704,7 +704,7 @@ impl Settings {
 
         answers.add(&self.style);
         answers.set_description(Some(
-            "To change how Linux Buddy answers, you can also just say it, for example “shorter \
+            "To change how Cresco answers, you can also just say it, for example “shorter \
              answers from now on”.",
         ));
 
@@ -876,7 +876,7 @@ impl Window {
         );
         let window = adw::ApplicationWindow::builder()
             .application(app)
-            .title("Linux Buddy Settings")
+            .title("Cresco Settings")
             .default_width(600)
             .default_height(720)
             .hide_on_close(true)
@@ -910,12 +910,12 @@ impl Window {
 
     pub fn present_about(&self) {
         let about = adw::AboutDialog::builder()
-            .application_name("Linux Buddy")
+            .application_name("Cresco")
             .application_icon(APP_ID)
             .version(env!("CARGO_PKG_VERSION"))
             .comments(env!("CARGO_PKG_DESCRIPTION"))
             .website(WEBSITE)
-            .issue_url(format!("{WEBSITE}/-/issues"))
+            .issue_url(format!("{WEBSITE}/issues"))
             .copyright("© 2026 Fabio Bittner")
             .license_type(gtk::License::Gpl30)
             .build();
@@ -1104,7 +1104,7 @@ fn submit(requests: &mpsc::Sender<Request>, request: Request) {
     let requests = requests.clone();
     glib::spawn_future_local(async move {
         if requests.send(request).await.is_err() {
-            tracing::warn!("Linux Buddy is not connected to the desktop");
+            tracing::warn!("Cresco is not connected to the desktop");
         }
     });
 }

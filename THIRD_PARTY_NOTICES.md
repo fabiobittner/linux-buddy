@@ -47,4 +47,4 @@ repository:
 ## Rust packages
 
 `Cargo.lock` names the Rust packages in the app. The packages of a release have
-their license texts in `/usr/share/doc/linux-buddy/licenses`.
+their license texts in `/usr/share/doc/cresco/licenses`.

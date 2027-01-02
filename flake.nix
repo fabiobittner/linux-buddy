@@ -17,7 +17,7 @@
         default = pkgs.callPackage ./nix/package.nix { };
         automatic-test = pkgs.callPackage ./nix/automatic-test.nix { };
         dev-window = pkgs.callPackage ./nix/desktop.nix { } {
-          name = "linux-buddy-dev-window";
+          name = "cresco-dev-window";
           script = "tests/dev/window.py";
         };
       });

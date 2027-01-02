@@ -21,9 +21,9 @@ update:
 # Delete what builds and tests leave behind, but only files that Git ignores
 [group('lifecycle')]
 clean:
-    git clean -dX --force -- target result coverage.xml linux-buddy-test \
+    git clean -dX --force -- target result coverage.xml cresco-test \
       tests/automatic/__pycache__ \
-      ':(glob)linux-buddy-*.rpm' ':(glob)linux-buddy_*.deb'
+      ':(glob)cresco-*.rpm' ':(glob)cresco_*.deb'
 
 # Report known vulnerabilities and unsuitable licenses in the Rust packages
 [group('lifecycle')]
@@ -81,7 +81,7 @@ build:
 [group('release')]
 packages:
     cargo build --release --locked
-    patchelf --set-rpath '$ORIGIN' target/release/linux-buddy
+    patchelf --set-rpath '$ORIGIN' target/release/cresco
     rm -rf target/licenses && mkdir target/licenses
     cd "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/ && find . -mindepth 2 -maxdepth 2 -type f \
       -regex '.*/\(LICEN[CS]E\|COPYING\|NOTICE\).*' \
@@ -95,8 +95,8 @@ packages:
 release tag:
     grep '^version = "{{ tag }}"$' Cargo.toml
     grep '^## {{ tag }} ' CHANGELOG.md
-    glab release create {{ tag }} linux-buddy_*.deb linux-buddy-*.rpm \
-      --use-package-registry --package-name linux-buddy \
+    glab release create {{ tag }} cresco_*.deb cresco-*.rpm \
+      --use-package-registry --package-name cresco \
       --name "$(sed -n 's/^## \({{ tag }} .*\)/\1/p' CHANGELOG.md)" \
       --notes "$(sed -n '/^## {{ tag }} /,/^## /{/^## /!p}' CHANGELOG.md)"
 

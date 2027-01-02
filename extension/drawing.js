@@ -618,7 +618,7 @@ export class PictureBoard {
       () => this._changeGlass(),
       this._actor,
     );
-    // Top chrome receives clicks, unlike everything else that Linux Buddy
+    // Top chrome receives clicks, unlike everything else that Cresco
     // draws.
     Main.layoutManager.addTopChrome(this._actor);
     if (animationsEnabled()) {

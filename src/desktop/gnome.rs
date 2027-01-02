@@ -34,10 +34,10 @@ use crate::{
 };
 
 /// The extension obeys only the program that owns this name.
-const OVERLAY_CLIENT: &str = "org.linuxbuddy.Core";
+const OVERLAY_CLIENT: &str = "io.github.fabiobittner.Cresco.Core";
 /// Must match `VERSION` in extension.js.
 const OVERLAY_VERSION: u32 = 19;
-const EXTENSION: &str = "linux-buddy@linuxbuddy.org";
+const EXTENSION: &str = "cresco@fabiobittner.github.io";
 /// Stands for the picture board where a monitor is expected.
 const BOARD: i32 = -1;
 /// Enough for a menu to open.
@@ -49,13 +49,12 @@ const MAX_SETTLE_TIME: Duration = Duration::from_secs(6);
 const MAX_CHANGE_TIME: Duration = Duration::from_secs(10);
 const TALK: &str = "talk";
 const DICTATE: &str = "dictate";
-const CHANGE_KEYS_BY_HAND: &str =
-    "Please set the keys in the GNOME settings, under Apps, Linux Buddy.";
+const CHANGE_KEYS_BY_HAND: &str = "Please set the keys in the GNOME settings, under Apps, Cresco.";
 
 #[proxy(
-    interface = "org.linuxbuddy.Overlay",
+    interface = "io.github.fabiobittner.Cresco.Overlay",
     default_service = "org.gnome.Shell",
-    default_path = "/org/linuxbuddy/Overlay"
+    default_path = "/io/github/fabiobittner/Cresco/Overlay"
 )]
 trait Overlay {
     fn get_state(&self) -> zbus::Result<String>;
@@ -256,7 +255,7 @@ impl Gnome {
         connection
             .request_name(OVERLAY_CLIENT)
             .await
-            .context("another copy of Linux Buddy is already running")?;
+            .context("another copy of Cresco is already running")?;
         // Lets GNOME remember permissions and the shortcut for this app.
         let app_id = AppID::try_from(APP_ID).context("the app id is invalid")?;
         ashpd::register_host_app_with_connection(connection.clone(), app_id)
@@ -276,7 +275,7 @@ impl Gnome {
             // After an update, GNOME keeps the old extension until the next login.
             ensure!(
                 self.state().await?.version == OVERLAY_VERSION,
-                "Linux Buddy was updated. Please log out and log in again to finish."
+                "Cresco was updated. Please log out and log in again to finish."
             );
             return Ok(());
         }
@@ -291,7 +290,7 @@ impl Gnome {
             .unwrap_or(false);
         ensure!(
             found,
-            "GNOME has not loaded the Linux Buddy extension yet. Please log out and log in again."
+            "GNOME has not loaded the Cresco extension yet. Please log out and log in again."
         );
         for _ in 0..20 {
             if self.overlay.get_state().await.is_ok() {
@@ -299,7 +298,7 @@ impl Gnome {
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        anyhow::bail!("The Linux Buddy extension did not start. Please log out and log in again.")
+        anyhow::bail!("The Cresco extension did not start. Please log out and log in again.")
     }
 
     pub async fn set_look(&self, look: &Look) -> Result<()> {
@@ -334,7 +333,7 @@ impl Gnome {
     pub async fn ask_apps_to_share(&self) -> Result<()> {
         page::ask_apps_to_share(&self.connection)
             .await
-            .context("Linux Buddy can only see what is on the screen, not the whole page")
+            .context("Cresco can only see what is on the screen, not the whole page")
     }
 
     /// Whether the user has already allowed screenshots. Never asks.
@@ -410,7 +409,7 @@ impl Gnome {
             .create_session(CreateSessionOptions::default())
             .await?;
         let shortcuts = [
-            NewShortcut::new(TALK, "Hold to ask Linux Buddy").preferred_trigger(Some(talk)),
+            NewShortcut::new(TALK, "Hold to ask Cresco").preferred_trigger(Some(talk)),
             NewShortcut::new(DICTATE, "Hold to dictate").preferred_trigger(Some(dictate)),
         ];
         let bound = portal
@@ -469,8 +468,8 @@ impl Gnome {
             .overlay
             .get_state()
             .await
-            .context("the Linux Buddy extension does not answer")?;
-        serde_json::from_str(&json).context("the Linux Buddy extension has a different version")
+            .context("the Cresco extension does not answer")?;
+        serde_json::from_str(&json).context("the Cresco extension has a different version")
     }
 }
 
@@ -483,9 +482,7 @@ async fn take_screenshot(connection: Connection) -> Result<Vec<u8>> {
         .send()
         .await?
         .response()
-        .context(
-            "GNOME did not allow the screenshot. Please allow it in the Linux Buddy window.",
-        )?;
+        .context("GNOME did not allow the screenshot. Please allow it in the Cresco window.")?;
     let path = url::Url::parse(&answer.uri().to_string())
         .ok()
         .and_then(|url| url.to_file_path().ok())
@@ -609,7 +606,7 @@ impl Desktop for Gnome {
         clicked
             .next()
             .await
-            .context("the Linux Buddy extension stopped")?;
+            .context("the Cresco extension stopped")?;
         Ok(())
     }
 
@@ -619,7 +616,7 @@ impl Desktop for Gnome {
         scrolled
             .next()
             .await
-            .context("the Linux Buddy extension stopped")?;
+            .context("the Cresco extension stopped")?;
         Ok(())
     }
 
@@ -628,10 +625,7 @@ impl Desktop for Gnome {
         self.overlay
             .watch_keys(u32::try_from(pause.as_millis())?)
             .await?;
-        typed
-            .next()
-            .await
-            .context("the Linux Buddy extension stopped")?;
+        typed.next().await.context("the Cresco extension stopped")?;
         Ok(())
     }
 
@@ -648,7 +642,7 @@ impl Desktop for Gnome {
         finished
             .next()
             .await
-            .context("the Linux Buddy extension stopped")?;
+            .context("the Cresco extension stopped")?;
         Ok(())
     }
 
