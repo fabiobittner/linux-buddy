@@ -43,7 +43,7 @@ overrides:
   deb:
     depends:
     - gnome-shell (>= 48)
-    - libadwaita-1-0 (>= 1.5)
+    - libadwaita-1-0 (>= 1.7)
     - libc6 (>= 2.39)
     - libgtk-4-1 (>= 4.14)
     - pipewire-bin
@@ -54,7 +54,7 @@ overrides:
     depends:
     - gnome-shell >= 48
     - gtk4 >= 4.14
-    - libadwaita >= 1.5
+    - libadwaita >= 1.7
     - pipewire-utils
     - xdg-desktop-portal-gnome
     recommends:
