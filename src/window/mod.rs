@@ -4,7 +4,7 @@ mod checks;
 mod practice;
 mod test;
 
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -16,6 +16,7 @@ use crate::{
     backend::{Change, LANGUAGES, Request, Status, Update},
     config::SpeechMode,
     desktop::gnome::{Keys, MenuChoice},
+    greeting::Greeting,
     look::Look,
     secrets::Service,
     session::{Command, Event},
@@ -61,6 +62,8 @@ const SIZES: [(f64, &str); 5] = [
 ];
 /// The highest monthly limit in dollars that can be set in the window.
 const MAX_LIMIT: f64 = 1_000.0;
+/// Enough to read one word.
+const FAREWELL_TIME: Duration = Duration::from_millis(1500);
 const WEBSITE: &str = "https://github.com/fabiobittner/cresco";
 const BILLING: &str = "https://platform.claude.com/spending/billing";
 
@@ -308,6 +311,19 @@ fn scrolled(sections: &[&gtk::Widget]) -> gtk::ScrolledWindow {
         .build()
 }
 
+/// The first line of a letter, above the first steps.
+fn greeting() -> gtk::Box {
+    let greeting = Greeting::for_user();
+    let latin = text_label(&greeting.latin);
+    latin.add_css_class("title-1");
+    let meaning = text_label(&greeting.meaning);
+    meaning.add_css_class("dimmed");
+    let area = vertical(SPACING / 2);
+    area.append(&latin);
+    area.append(&meaning);
+    area
+}
+
 impl Setup {
     fn new(requests: &mpsc::Sender<Request>) -> Self {
         let models = Step::new(
@@ -338,6 +354,7 @@ impl Setup {
         download.set_visible(false);
 
         let area = vertical(SPACING * 2);
+        area.append(&greeting());
         let steps = group("Almost There", &[]);
         steps.set_description(Some("Please finish these steps."));
         for step in [&models, &screenshots, &shortcut] {
@@ -908,6 +925,19 @@ impl Window {
         self.present("usage");
     }
 
+    /// Says goodbye on the screen first, but never waits for an answer from the desktop.
+    pub fn quit(&self) {
+        let Some(app) = self.window.application() else {
+            return;
+        };
+        self.window.set_visible(false);
+        if self.requests.try_send(Request::SayGoodbye).is_err() {
+            app.quit();
+            return;
+        }
+        glib::timeout_add_local_once(FAREWELL_TIME, move || app.quit());
+    }
+
     pub fn present_about(&self) {
         let about = adw::AboutDialog::builder()
             .application_name("Cresco")
@@ -1008,11 +1038,7 @@ impl Window {
                 let list = &self.settings.visibility;
                 list.set_selected(u32::from(list.selected() == 0));
             }
-            MenuChoice::Quit => {
-                if let Some(app) = self.window.application() {
-                    app.quit();
-                }
-            }
+            MenuChoice::Quit => self.quit(),
         }
     }
 
