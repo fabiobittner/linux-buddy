@@ -28,6 +28,8 @@ just setup    # once: install the Git hooks
 just check    # look for mistakes in the Rust code
 just test     # run the tests, or e.g. `just test history`
 just coverage # run the tests and show how much of the code they reach
+just dev      # run the app from this folder instead of the installed one
+just dev-window # the same on a small GNOME desktop in a window
 just tryout   # try the arrow in the browser
 just lint     # run all hooks on all files
 just wrap     # wrap the text of the documents at 80 characters
@@ -39,6 +41,17 @@ The hooks in [`.pre-commit-config.yaml`](.pre-commit-config.yaml) run before
 each commit. If one changes a file, add the file and commit again. Never skip
 them with `--no-verify`. GitHub repeats the checks for each pull request.
 
+- **Running the app:** `just dev` and `just dev-window` build and restart it
+  after every change, the extension included. Both stop with Ctrl+C.
+  - `just dev` needs the installed app, and one logout the first time. Then a
+    small loader in `~/.local/share/gnome-shell/extensions` can change the
+    extension while GNOME runs. Otherwise it shows the installed one, updates
+    included. `just dev --remove` removes it. The app uses your real settings
+    and history.
+  - `just dev-window` needs neither. It has copies of your settings and history,
+    and can't save API keys. If the installed app runs, it takes the keys,
+    unless you choose "Input", "Inhibit system shortcuts" in the menu of the
+    window.
 - **Extension:** when its interface to the app changes, count up `VERSION` in
   `extension/extension.js` and `OVERLAY_VERSION` in `src/desktop/gnome.rs`. They
   must be the same.

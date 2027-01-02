@@ -30,6 +30,16 @@ clean:
 audit:
     cargo deny check
 
+# Run the app from this folder instead of the installed one, and restart it after each change
+[group('develop')]
+dev *options:
+    python3 tests/dev/run.py {{ options }}
+
+# Do the same on a small GNOME desktop in a window, e.g. to try the extension
+[group('develop')]
+dev-window:
+    nix run .#dev-window
+
 # Run all hooks on all files
 [group('develop')]
 lint:

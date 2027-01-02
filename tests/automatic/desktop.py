@@ -147,9 +147,30 @@ class Desktop:
         # network services.
         for name in ("SYSTEM", "SESSION"):
             self.environment[f"DBUS_{name}_BUS_ADDRESS"] = self._start_bus(name.lower())
+        self.start_sound()
+        self.start_shell()
+        self.bus = open_dbus_connection(self.environment["DBUS_SESSION_BUS_ADDRESS"])
+        wait_until(self._is_ready, 40, "The start of the invisible desktop")
+        self.evaluate((HERE / "input.js").read_text())
+        self.add_sound_devices()
+        self.start("portal-gnome", [self.tools["portal_gnome"]])
+        time.sleep(1)
+        self.start("portal", [self.tools["portal"]])
+        self.call(
+            "org.freedesktop.impl.portal.PermissionStore",
+            "/org/freedesktop/impl/portal/PermissionStore",
+            "org.freedesktop.impl.portal.PermissionStore",
+            "SetPermission",
+            "sbssas",
+            ("screenshot", True, "screenshot", APP_ID, ["yes"]),
+        )
+
+    def start_sound(self):
         self.start("pipewire", ["pipewire"])
         time.sleep(0.5)
         self.start("wireplumber", ["wireplumber"])
+
+    def start_shell(self):
         self.start(
             "gnome-shell",
             [
@@ -162,9 +183,8 @@ class Desktop:
             ],
         )
         self.environment["WAYLAND_DISPLAY"] = "wayland-0"
-        self.bus = open_dbus_connection(self.environment["DBUS_SESSION_BUS_ADDRESS"])
-        wait_until(self._is_ready, 40, "The start of the invisible desktop")
-        self.evaluate((HERE / "input.js").read_text())
+
+    def add_sound_devices(self):
         for name, kind in (
             ("fake-mic", "Audio/Source/Virtual"),
             ("fake-speaker", "Audio/Sink"),
@@ -181,17 +201,6 @@ class Desktop:
                     ),
                 ]
             )
-        self.start("portal-gnome", [self.tools["portal_gnome"]])
-        time.sleep(1)
-        self.start("portal", [self.tools["portal"]])
-        self.call(
-            "org.freedesktop.impl.portal.PermissionStore",
-            "/org/freedesktop/impl/portal/PermissionStore",
-            "org.freedesktop.impl.portal.PermissionStore",
-            "SetPermission",
-            "sbssas",
-            ("screenshot", True, "screenshot", APP_ID, ["yes"]),
-        )
 
     def _start_bus(self, name):
         address = f"unix:path={self.folder}/{name}-bus"
