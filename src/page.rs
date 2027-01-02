@@ -35,8 +35,8 @@ const HEADING: &str = "# ";
 const MAX_HEADINGS: usize = 200;
 /// Stands in a text for something inside it, such as a link.
 const EMBEDDED: char = '\u{fffc}';
-const SHOWN_FROM_HERE: &str = "[visible on the screen from here]";
-const SHOWN_TO_HERE: &str = "[visible on the screen up to here]";
+pub const SHOWN_FROM_HERE: &str = "[visible on the screen from here]";
+pub const SHOWN_TO_HERE: &str = "[visible on the screen up to here]";
 
 /// Reads the page once it is needed, and not before.
 pub type Unread<'a> = BoxFuture<'a, Result<Page>>;
