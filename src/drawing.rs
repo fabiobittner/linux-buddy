@@ -173,6 +173,26 @@ impl Drawing {
     }
 }
 
+/// Reads a color, with the word `fill` behind it or not.
+fn parse_style(field: &str) -> Option<(Color, bool)> {
+    let mut words = field.split_whitespace();
+    let color = Color::parse(words.next()?)?;
+    Some((color, words.next() == Some("fill")))
+}
+
+fn parse_numbers(field: &str) -> Option<Vec<f64>> {
+    field
+        .split([',', ' '])
+        .filter(|number| !number.is_empty())
+        .map(|number| {
+            number
+                .parse()
+                .ok()
+                .filter(|number: &f64| number.is_finite())
+        })
+        .collect()
+}
+
 /// A drawing as the answer describes it, in pixels of a screenshot or units of the board.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DrawTag {
@@ -186,24 +206,19 @@ pub struct DrawTag {
 }
 
 impl DrawTag {
-    /// Reads `circle|510,300,90,60|red|Save button|screen1`.
+    /// Reads `circle|510,300,90,60|red|Save button|screen1`. Claude sometimes puts a `|` between
+    /// the points, too, so all fields before the color count as numbers.
     pub fn parse(body: &str) -> Option<Self> {
         let mut fields = body.split('|').map(str::trim);
         let shape = Shape::parse(fields.next()?)?;
-        let numbers = fields
-            .next()?
-            .split([',', ' '])
-            .filter(|number| !number.is_empty())
-            .map(|number| {
-                number
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|number| number.is_finite())
-            })
-            .collect::<Option<Vec<_>>>()?;
-        let mut style = fields.next()?.split_whitespace();
-        let color = Color::parse(style.next()?)?;
-        let is_filled = style.next() == Some("fill");
+        let mut numbers = Vec::new();
+        let (color, is_filled) = loop {
+            let field = fields.next()?;
+            if let Some(style) = parse_style(field) {
+                break style;
+            }
+            numbers.extend(parse_numbers(field)?);
+        };
         let label = clean_label(fields.next()?);
         let screen = match fields.next()? {
             "board" => None,
@@ -338,11 +353,46 @@ mod tests {
         assert_eq!(drawing.points, [(0.5, 0.5), (1.0, 0.5)]);
     }
 
+    /// The first three are from a real answer about a heat pump.
+    #[rstest]
+    #[case::curve(
+        "curve|250,220|190,250|310,290|190,330|310,370|190,410|310,450|250,490\
+         |blue|evaporator|board",
+        "curve|250,220,190,250,310,290,190,330,310,370,190,410,310,450,250,490\
+         |blue|evaporator|board"
+    )]
+    #[case::second_curve(
+        "curve|750,220|690,250|810,290|690,330|810,370|690,410|810,450|750,490\
+         |red|condenser|board",
+        "curve|750,220,690,250,810,290,690,330,810,370,690,410,810,450,750,490\
+         |red|condenser|board"
+    )]
+    #[case::line_without_label(
+        "line|500,220|500,500|gray||board",
+        "line|500,220,500,500|gray||board"
+    )]
+    #[case::size_of_a_box(
+        "box|100,70|400,350|blue fill|A|board",
+        "box|100,70,400,350|blue fill|A|board"
+    )]
+    #[case::label_like_a_number("line|1,2|3,4|red|42|board", "line|1,2,3,4|red|42|board")]
+    #[case::label_like_a_color("line|1,2|3,4|red|blue|board", "line|1,2,3,4|red|blue|board")]
+    fn reads_points_in_fields_of_their_own(#[case] apart: &str, #[case] together: &str) {
+        let drawing = draw(apart);
+        assert!(drawing.is_some());
+        assert_eq!(drawing, draw(together));
+    }
+
     #[rstest]
     #[case::unknown_shape("script|1,2|red||board")]
     #[case::unknown_color("line|1,2,3,4|url(x)||board")]
     #[case::not_a_number("line|1,2,NaN,4|red||board")]
+    #[case::not_a_number_further_on("line|1,2|3,inf|red||board")]
+    #[case::words_between_points("line|1,2|here|3,4|red||board")]
     #[case::odd_numbers("line|1,2,3|red||board")]
+    #[case::odd_numbers_apart("line|1,2|3|red||board")]
+    #[case::no_numbers("line|red||board")]
+    #[case::only_points("line|1,2|3,4")]
     #[case::too_few_points("area|1,2,3,4|red||board")]
     #[case::negative_size("circle|50,50,-5,5|red||board")]
     #[case::circle_without_size("circle|50,50|red||board")]
@@ -355,10 +405,11 @@ mod tests {
         assert_eq!(draw(body), None);
     }
 
-    #[test]
-    fn limits_the_number_of_points() {
-        let numbers = vec!["5"; 2 * MAX_POINTS + 2].join(",");
-        assert_eq!(draw(&format!("line|{numbers}|red||board")), None);
+    #[rstest]
+    fn limits_the_number_of_points(#[values(",", "|")] between: &str) {
+        let line = |count| format!("line|{}|red||board", vec!["5,5"; count].join(between));
+        assert!(draw(&line(MAX_POINTS)).is_some());
+        assert_eq!(draw(&line(MAX_POINTS + 1)), None);
     }
 
     #[rstest]
