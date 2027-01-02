@@ -66,9 +66,11 @@ of your own need the new command `cresco`.
 
 ## Set up
 
-Open "Cresco" and follow the steps at the top of the settings. You need a
-[Claude API key](https://platform.claude.com), which is stored in your keyring,
-and 620 MB for the speech models.
+Open "Cresco" and follow the steps at the top of the settings. They lead you to
+an account with Anthropic, to credit, and to a
+[Claude API key](https://platform.claude.com/keys/api-keys), which Cresco checks
+and stores in your keyring. Credit starts at $5, and the Claude plans Max, Ultra
+and Team include some each month. The speech models need 620 MB.
 
 ## Use
 

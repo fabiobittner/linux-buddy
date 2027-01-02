@@ -3,13 +3,14 @@
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
 };
 
 use anyhow::{Context, Result, ensure};
 use tokio::{sync::mpsc, task::JoinHandle};
 
 use crate::{
-    answer::{Claude, Exchange, Style},
+    answer::{AnswerError, Claude, Exchange, Style},
     audio::{AudioDevice, PipeWire},
     autostart::{self, autostart_file},
     checks::{Check, check_microphone},
@@ -55,6 +56,8 @@ const VOICE_SAMPLE: &str = "Hello, this is how I sound now.";
 pub enum Request {
     InstallModels,
     SaveKey(Service, String),
+    /// The user says that the account with Anthropic has credit now.
+    CheckCredit,
     AllowScreenshots,
     SetUpShortcut,
     ChangeShortcuts,
@@ -66,7 +69,9 @@ pub enum Request {
     ClearHistory,
     RunChecks,
     OpenSoundSettings,
-    StartTest { with_claude: bool },
+    StartTest {
+        with_claude: bool,
+    },
     StopTest,
     SayGoodbye,
     Conversation(Command),
@@ -112,6 +117,7 @@ impl Change {
 #[derive(Debug)]
 pub enum Update {
     Status(Status),
+    Key(KeyCheck),
     /// From 0 to 1.
     Download(f64),
     ScreenshotsAllowed,
@@ -132,6 +138,16 @@ pub enum Update {
     Problem(String),
 }
 
+/// How far the check of a Claude key is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyCheck {
+    Running,
+    Works,
+    /// The key works and is saved, but nobody has paid for answers yet.
+    LacksCredit,
+    Failed(String),
+}
+
 /// What is ready, and what the user still has to do.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Status {
@@ -139,7 +155,11 @@ pub struct Status {
     pub starts_at_login: bool,
     pub has_models: bool,
     pub has_claude_key: bool,
+    pub lacks_credit: bool,
 }
+
+/// How long a check of a Claude key may take.
+const KEY_CHECK_TIME: Duration = Duration::from_secs(20);
 
 /// Answers of which the durations are kept, for the test report.
 const REMEMBERED_TIMES: usize = 20;
@@ -193,6 +213,8 @@ struct Backend {
     parts: Option<Arc<Parts>>,
     keys: Arc<Mutex<Option<Keys>>>,
     test: Option<JoinHandle<()>>,
+    /// Known once a key was checked. After a restart, the first question tells.
+    lacks_credit: bool,
 }
 
 /// Runs until the window drops its end of `requests`.
@@ -227,6 +249,13 @@ async fn report(updates: &async_channel::Sender<Update>, update: Update) {
     if updates.send(update).await.is_err() {
         tracing::debug!("the window is gone");
     }
+}
+
+/// Without a connection, the client would try for minutes.
+async fn in_time(check: impl Future<Output = Result<(), AnswerError>>) -> Result<(), AnswerError> {
+    tokio::time::timeout(KEY_CHECK_TIME, check)
+        .await
+        .unwrap_or(Err(AnswerError::Unreachable))
 }
 
 fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -293,6 +322,7 @@ impl Backend {
             parts: None,
             keys: Arc::default(),
             test: None,
+            lacks_credit: false,
         };
         backend.style.set(&backend.config.answer_style);
         backend.show_usage().await;
@@ -339,12 +369,20 @@ impl Backend {
                 .await?;
                 self.refresh().await
             }
+            Request::SaveKey(Service::Claude, key) => {
+                report(&self.updates, Update::Key(KeyCheck::Running)).await;
+                let result = self.connect_claude(key.trim()).await;
+                self.finish_key_check(result).await
+            }
             Request::SaveKey(service, key) => {
                 secrets::save(service, key.trim()).await?;
-                if service != Service::Claude {
-                    self.engines = None;
-                }
+                self.engines = None;
                 self.refresh().await
+            }
+            Request::CheckCredit => {
+                report(&self.updates, Update::Key(KeyCheck::Running)).await;
+                let result = self.check_credit().await;
+                self.finish_key_check(result).await
             }
             Request::AllowScreenshots => {
                 self.gnome.capture().await?;
@@ -553,6 +591,51 @@ impl Backend {
         Ok(())
     }
 
+    /// Saves a key that works. One that does not is never stored, so the old one stays.
+    async fn connect_claude(&mut self, key: &str) -> Result<()> {
+        let claude = Claude::with_key(key, self.config.claude_model.as_str())?;
+        in_time(claude.check()).await?;
+        secrets::save(Service::Claude, key).await?;
+        // Any other problem here says nothing about the key, and the first question shows it.
+        self.lacks_credit = matches!(
+            in_time(claude.check_credit()).await,
+            Err(AnswerError::OutOfCredit)
+        );
+        Ok(())
+    }
+
+    async fn check_credit(&mut self) -> Result<()> {
+        let key = secrets::load(Service::Claude)
+            .await?
+            .context("There is no API key yet.")?;
+        let claude = Claude::with_key(&key, self.config.claude_model.as_str())?;
+        self.lacks_credit = match in_time(claude.check_credit()).await {
+            Ok(()) => false,
+            Err(AnswerError::OutOfCredit) => true,
+            Err(error) => return Err(error.into()),
+        };
+        Ok(())
+    }
+
+    async fn finish_key_check(&mut self, result: Result<()>) -> Result<()> {
+        let check = match &result {
+            Ok(()) if self.lacks_credit => KeyCheck::LacksCredit,
+            Ok(()) => KeyCheck::Works,
+            Err(error) => KeyCheck::Failed(match error.downcast_ref() {
+                Some(AnswerError::BadKey) => "Claude did not accept this key. Please copy the \
+                                              whole key again. It starts with “sk-ant-”."
+                    .to_owned(),
+                _ => format!("{error:#}"),
+            }),
+        };
+        report(&self.updates, Update::Key(check)).await;
+        match result {
+            Ok(()) => self.refresh().await,
+            // The window shows it next to the key.
+            Err(_) => Ok(()),
+        }
+    }
+
     async fn start_test(&mut self, with_claude: bool) -> Result<()> {
         self.stop_test().await?;
         let real = self
@@ -682,6 +765,7 @@ impl Backend {
             starts_at_login: autostart_file().exists(),
             has_models,
             has_claude_key: matches!(claude_key, Ok(Some(_))),
+            lacks_credit: self.lacks_credit,
         };
         report(&self.updates, Update::Status(status)).await;
         let Some(key) = claude_key? else {
