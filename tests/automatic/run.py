@@ -1,4 +1,4 @@
-"""Tests every feature of Linux Buddy without a person, in a desktop that nobody sees.
+"""Tests every feature of Cresco without a person, in a desktop that nobody sees.
 
 Recorded speech is the microphone, and the mouse and the keyboard are simulated. Writes
 a report and pictures of the invisible desktop. See docs/automatic-test.md.
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from desktop import HERE, Desktop, Problem, wait_until
+from desktop import HERE, Desktop, Problem, stored, wait_until
 
 CTRL, ALT, SPACE, LETTER_V = 0xFFE3, 0xFFE9, 0x20, 0x76
 KEY_NAMES = {CTRL: "Ctrl", ALT: "Alt", SPACE: "Space", LETTER_V: "V"}
@@ -159,10 +159,10 @@ class Test:
         ) as problem:
             self.check(name, False, f"{type(problem).__name__}: {problem}")
             self.desktop.picture(f"problem-{len(self.lines)}")
-            for reason in re.findall(
-                r"WARN linux_buddy::session: (.*)", self.app_log()
-            )[-1:]:
-                self.say(f"     Linux Buddy says: {reason}")
+            for reason in re.findall(r"WARN cresco::session: (.*)", self.app_log())[
+                -1:
+            ]:
+                self.say(f"     Cresco says: {reason}")
             for entry in self.history()[self.seen_answers :]:
                 self.say(f"     meanwhile “{entry['question']}”, “{entry['answer']}”")
         self.calm_down()
@@ -173,11 +173,11 @@ class Test:
         self.desktop.run([self.app, *arguments], self.app_environment())
 
     def app_environment(self):
-        more = {"RUST_LOG": "warn,linux_buddy=debug"}
+        more = {"RUST_LOG": "warn,cresco=debug"}
         if self.pretend:
             more["ANTHROPIC_BASE_URL"] = self.pretend
-        # Linux Buddy reads its key itself. The test never sees it.
-        more["LINUX_BUDDY_KEYRING_BUS"] = self.keyring_bus
+        # Cresco reads its key itself. The test never sees it.
+        more["CRESCO_KEYRING_BUS"] = self.keyring_bus
         return more
 
     def phase(self):
@@ -191,7 +191,7 @@ class Test:
             self.say(f"     {problem}")
         self.seen_answers = len(self.history())
         self.desktop.evaluate(
-            "test.buddy()._closeBoard?.(); test.clearNotifications(); 1"
+            "test.extension()._closeBoard?.(); test.clearNotifications(); 1"
         )
 
     def history(self):
@@ -300,7 +300,7 @@ class Test:
 
     def test_start(self):
         wait_until(
-            lambda: self.desktop.state().get("hasIcon"), 40, "The start of Linux Buddy"
+            lambda: self.desktop.state().get("hasIcon"), 40, "The start of Cresco"
         )
         time.sleep(4)
         self.check("App, extension and top bar icon", True)
@@ -485,7 +485,7 @@ class Test:
             self.check("Tail follows the mouse", self.desktop.state()["hasTrail"])
             self.desktop.picture("circle")
             time.sleep(0.9)
-            points = self.desktop.evaluate("test.buddy()._trail.points.length")
+            points = self.desktop.evaluate("test.extension()._trail.points.length")
             self.check(
                 "Tail fades, but the circle is remembered",
                 points > 20 and not self.desktop.state()["hasTrail"],
@@ -586,11 +586,11 @@ class Test:
             self.check("Labels hide no text and no other mark", hidden == 0)
             self.next_answer()
         finally:
-            self.desktop.evaluate("test.buddy()._marks.clear(); 1")
+            self.desktop.evaluate("test.extension()._marks.clear(); 1")
             self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
 
     def show_board_again(self, drawn):
-        self.desktop.evaluate("test.buddy()._closeBoard(); 1")
+        self.desktop.evaluate("test.extension()._closeBoard(); 1")
         self.open_menu()
         self.desktop.evaluate("test.openRecent(); 1")
         time.sleep(1)
@@ -721,7 +721,7 @@ class Test:
         self.say(f"     {reads[-1] if reads else 'nothing was read'}")
 
     def test_scroll(self):
-        """Linux Buddy asks to scroll, and goes on by itself once that has happened."""
+        """Cresco asks to scroll, and goes on by itself once that has happened."""
         page = self.desktop.folder / "prices.txt"
         # Lines of different lengths, as in a real text.
         page.write_text(
@@ -1076,19 +1076,19 @@ class Test:
         )
         time.sleep(0.5)
         self.check("The card can be closed", self.desktop.state()["command"] is None)
-        self.desktop.evaluate("test.buddy()._command.show('cd /tmp\\nls', null); 1")
+        self.desktop.evaluate("test.extension()._command.show('cd /tmp\\nls', null); 1")
         card = self.desktop.state()["command"]
         self.check(
             "Several lines can't be copied, because pasting could run them",
             card["text"] == "cd /tmp\nls" and card["copy"] is None,
         )
-        self.desktop.evaluate("test.buddy()._command.hide(); 1")
+        self.desktop.evaluate("test.extension()._command.hide(); 1")
 
     def test_stop(self):
         self.command("ask", "Tell me in detail what every setting on this page does.")
         wait_until(lambda: self.phase() == "speaking", 40, "The voice")
         self.check(
-            "The icon shows bars while Linux Buddy speaks",
+            "The icon shows bars while Cresco speaks",
             self.desktop.state()["hasBars"],
         )
         time.sleep(1)
@@ -1239,14 +1239,14 @@ class Test:
         self.desktop.evaluate("test.openRecent(); 1")
         time.sleep(1)
         self.desktop.picture("menu-answer")
-        for entry in ("Usage", "Settings", "About Linux Buddy"):
+        for entry in ("Usage", "Settings", "About Cresco"):
             self.open_menu()
             self.desktop.evaluate(f"test.chooseInMenu({json.dumps(entry)}); 1")
             time.sleep(2)
             self.desktop.picture(f"window-{entry.split()[0].lower()}")
             title = self.front_window()
             # GNOME translates the title of the about dialog.
-            is_about = title not in (None, "Linux Buddy Settings")
+            is_about = title not in (None, "Cresco Settings")
             self.check(
                 f"{entry} in the menu",
                 title and is_about == entry.startswith("About"),
@@ -1276,14 +1276,14 @@ class Test:
         self.close_windows()
 
     def open_menu(self):
-        self.desktop.evaluate("test.buddy()._indicator.menu.open(); 1")
+        self.desktop.evaluate("test.extension()._indicator.menu.open(); 1")
         time.sleep(1)
 
     def front_window(self):
-        """The title of the window in front, if it belongs to Linux Buddy."""
+        """The title of the window in front, if it belongs to Cresco."""
         return self.desktop.evaluate(
             "const w = global.display.focus_window; "
-            "w?.get_wm_class()?.includes('linuxbuddy') ? w.title : null"
+            "w?.get_wm_class()?.includes('Cresco') ? w.title : null"
         )
 
     def close_windows(self):
@@ -1365,12 +1365,13 @@ def record_speech(desktop, speak, models):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=Path("linux-buddy-test"))
+    parser.add_argument("--output", type=Path, default=Path("cresco-test"))
     parser.add_argument(
         "--data",
         type=Path,
-        default=Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-        / "linux-buddy",
+        default=stored(
+            Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+        ),
         help="folder with the speech models, which is only read",
     )
     parser.add_argument(
@@ -1381,7 +1382,7 @@ def main():
     )
     options = parser.parse_args()
     tools = {
-        name: os.environ[f"BUDDY_TEST_{name.upper()}"]
+        name: os.environ[f"CRESCO_TEST_{name.upper()}"]
         for name in (
             "app",
             "examples",

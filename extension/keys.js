@@ -1,4 +1,4 @@
-// Lets the keys of Linux Buddy work while a menu of the desktop is open, such
+// Lets the keys of Cresco work while a menu of the desktop is open, such
 // as the calendar.
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
@@ -32,7 +32,7 @@ export async function allowInMenus() {
     );
     [owner] = reply.deepUnpack();
   } catch (error) {
-    console.debug(`Linux Buddy: nobody registers keys: ${error.message}`);
+    console.debug(`Cresco: nobody registers keys: ${error.message}`);
     return;
   }
   // GNOME offers no public way. If this changes, the keys work like those of

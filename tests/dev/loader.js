@@ -6,7 +6,7 @@ import GLib from "gi://GLib";
 
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 
-const FOLDER = `${GLib.get_user_runtime_dir()}/linux-buddy-dev`;
+const FOLDER = `${GLib.get_user_runtime_dir()}/cresco-dev`;
 // Names the folder of the copy to show. Without it, that is the installed one.
 const WANTED = `${FOLDER}/wanted`;
 // Tells `just dev` which folder is shown, and what went wrong.
@@ -61,7 +61,7 @@ export default class Loader extends Extension {
       this._shown = new Shown({ ...this.metadata, dir, path });
       this._shown.enable();
     } catch (error) {
-      logError(error, "Linux Buddy");
+      logError(error, "Cresco");
       report += `\n${error}\n${error.stack}`;
     }
     GLib.file_set_contents(LOADED, report);
@@ -74,7 +74,7 @@ export default class Loader extends Extension {
     try {
       shown?.disable();
     } catch (error) {
-      logError(error, "Linux Buddy");
+      logError(error, "Cresco");
     }
   }
 }

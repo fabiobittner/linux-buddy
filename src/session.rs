@@ -323,7 +323,7 @@ impl Session {
     fn parts(&self) -> Result<Arc<Parts>> {
         self.parts
             .clone()
-            .context("Please finish the setup in the Linux Buddy window first.")
+            .context("Please finish the setup in the Cresco window first.")
     }
 
     async fn start_listening(&mut self) -> Result<()> {

@@ -1,4 +1,4 @@
-//! Writes sentences as sound files, with the voice that Linux Buddy already has. The automatic test
+//! Writes sentences as sound files, with the voice that Cresco already has. The automatic test
 //! uses them as the person who asks.
 //!
 //! `speak <data folder> <output folder>` reads lines like `volume|en|Where is the sound?`.
@@ -6,7 +6,7 @@
 use std::{io::BufRead as _, path::Path};
 
 use anyhow::{Context, Result};
-use linux_buddy::speech::{TextToSpeech as _, models, offline::Supertonic};
+use cresco::speech::{TextToSpeech as _, models, offline::Supertonic};
 
 /// Another voice than the one that answers.
 const VOICE: u8 = 3;

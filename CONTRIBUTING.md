@@ -6,7 +6,7 @@
    `fix/shortcut-names`.
 2. **Commit** with messages like `fix: stop listening when the keys are let go`.
 3. **Pull request** on
-   [GitHub](https://github.com/fabiobittner/linux-buddy/pulls): say what changes
+   [GitHub](https://github.com/fabiobittner/cresco/pulls): say what changes
    for the user and how it was tested. If it needs another branch first, that
    branch is its target.
 4. **After the merges,** update the copy on GitLab, once for all of them. Its

@@ -58,15 +58,15 @@ writeShellApplication {
   ];
   text = ''
     ${setup}
-    export BUDDY_TEST_DATA_DIRS=${
+    export CRESCO_TEST_DATA_DIRS=${
       lib.concatMapStringsSep ":" (
         package: "${package}/share:${glib.getSchemaDataDirPath package}"
       ) shared
     }
-    export BUDDY_TEST_PORTALS=${xdg-desktop-portal-gnome}/share/xdg-desktop-portal/portals
-    export BUDDY_TEST_PORTAL=${xdg-desktop-portal}/libexec/xdg-desktop-portal
-    export BUDDY_TEST_PORTAL_GNOME=${xdg-desktop-portal-gnome}/libexec/xdg-desktop-portal-gnome
-    export BUDDY_TEST_BUS_CONFIG=${dbus}/share/dbus-1/session.conf
+    export CRESCO_TEST_PORTALS=${xdg-desktop-portal-gnome}/share/xdg-desktop-portal/portals
+    export CRESCO_TEST_PORTAL=${xdg-desktop-portal}/libexec/xdg-desktop-portal
+    export CRESCO_TEST_PORTAL_GNOME=${xdg-desktop-portal-gnome}/libexec/xdg-desktop-portal-gnome
+    export CRESCO_TEST_BUS_CONFIG=${dbus}/share/dbus-1/session.conf
     exec ${python}/bin/python3 ${script} "$@"
   '';
 }

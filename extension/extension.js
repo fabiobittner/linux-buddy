@@ -1,4 +1,4 @@
-// Draws the arrow of Linux Buddy, its marks on the screen and its picture
+// Draws the arrow of Cresco, its marks on the screen and its picture
 // board. They are shown only while the app runs, and only the app may control
 // them.
 import Clutter from "gi://Clutter";
@@ -32,11 +32,11 @@ import { Trail } from "./trail.js";
 import { stopTyping, typeOut } from "./typewriter.js";
 import { TypeWatch } from "./typing.js";
 
-const CLIENT_NAME = "org.linuxbuddy.Core";
-const OBJECT_PATH = "/org/linuxbuddy/Overlay";
+const CLIENT_NAME = "io.github.fabiobittner.Cresco.Core";
+const OBJECT_PATH = "/io/github/fabiobittner/Cresco/Overlay";
 const INTERFACE = `
 <node>
-  <interface name="org.linuxbuddy.Overlay">
+  <interface name="io.github.fabiobittner.Cresco.Overlay">
     <method name="GetState"><arg type="s" direction="out" name="json"/></method>
     <method name="GetTrail">
       <arg type="a(udd)" direction="out" name="positions"/>
@@ -110,9 +110,9 @@ const INTERFACE = `
   </interface>
 </node>`;
 
-const BUDDY_SIZE = 20;
+const ARROW_SIZE = 20;
 // Room for what reaches beyond the tip, as a share of the arrow's size.
-const BUDDY_MARGIN = 0.2;
+const ARROW_MARGIN = 0.2;
 const MAX_LABEL_LENGTH = 60;
 // The arrow turns completely only on longer ways. On a short one it would just
 // twitch.
@@ -168,8 +168,7 @@ const restoreSharing = (settings) => {
         bus.call_finish(result);
       } catch (error) {
         console.warn(
-          "Linux Buddy could not ask apps to share their text: " +
-            error.message,
+          "Cresco could not ask apps to share their text: " + error.message,
         );
       }
     },
@@ -184,7 +183,7 @@ const smooth = (value) => {
 
 const shorten = (text) => [...text].slice(0, MAX_LABEL_LENGTH).join("");
 
-export default class LinuxBuddyExtension extends Extension {
+export default class CrescoExtension extends Extension {
   enable() {
     this._client = null;
     this._indicator = null;
@@ -201,9 +200,9 @@ export default class LinuxBuddyExtension extends Extension {
     restoreSharing(this._interface);
 
     // reactive: false lets clicks fall through to the app below.
-    this._buddy = new St.DrawingArea({ reactive: false, visible: false });
-    this._buddy.connect("repaint", (area) => this._draw(area));
-    this._figure = new Figure(Main.uiGroup, this._buddy);
+    this._arrow = new St.DrawingArea({ reactive: false, visible: false });
+    this._arrow.connect("repaint", (area) => this._draw(area));
+    this._figure = new Figure(Main.uiGroup, this._arrow);
     // Whether the arrow is on a longer way back to the mouse.
     this._isReturning = false;
     // The clock comes from everything on the screen, because the arrow itself
@@ -234,7 +233,7 @@ export default class LinuxBuddyExtension extends Extension {
       this,
     );
     // Added straight to uiGroup: it stays above windows and full-screen apps.
-    for (const actor of [this._bubble, this._buddy])
+    for (const actor of [this._bubble, this._arrow])
       Main.uiGroup.add_child(actor);
 
     this._follower = new Follower(() => this._scroll.before);
@@ -341,9 +340,9 @@ export default class LinuxBuddyExtension extends Extension {
     this._figure.stop();
     this._figure = null;
     stopTyping(this._bubble);
-    this._buddy.destroy();
+    this._arrow.destroy();
     this._bubble.destroy();
-    this._buddy = null;
+    this._arrow = null;
     this._bubble = null;
     this._interface = null;
     this._client = null;
@@ -354,7 +353,7 @@ export default class LinuxBuddyExtension extends Extension {
     this._updateIndicator();
     this._setPhase("idle");
     this._returnToPointer();
-    if (getLook().isAlwaysVisible) this._showBuddy();
+    if (getLook().isAlwaysVisible) this._showArrow();
   }
 
   _clientVanished() {
@@ -375,7 +374,7 @@ export default class LinuxBuddyExtension extends Extension {
     this._returnToPointer();
     this._cancelHiding();
     this._chase?.stop();
-    this._buddy?.hide();
+    this._arrow?.hide();
   }
 
   // --- D-Bus methods ---
@@ -487,7 +486,7 @@ export default class LinuxBuddyExtension extends Extension {
       this._applyLook();
       this._updateIndicator();
       // Shows the new look for a moment, even if the arrow hides itself.
-      this._showBuddy();
+      this._showArrow();
       this._hideLater();
     });
   }
@@ -722,7 +721,7 @@ export default class LinuxBuddyExtension extends Extension {
       Gio.DBus.session.emit_signal(
         this._client,
         OBJECT_PATH,
-        "org.linuxbuddy.Overlay",
+        "io.github.fabiobittner.Cresco.Overlay",
         signal,
         parameters,
       );
@@ -763,7 +762,7 @@ export default class LinuxBuddyExtension extends Extension {
     if (this._client === null || invocation.get_sender() !== this._client) {
       invocation.return_dbus_error(
         "org.freedesktop.DBus.Error.AccessDenied",
-        "Only the Linux Buddy app may use this",
+        "Only the Cresco app may use this",
       );
       return;
     }
@@ -802,12 +801,12 @@ export default class LinuxBuddyExtension extends Extension {
 
   // --- Drawing ---
 
-  _showBuddy() {
+  _showArrow() {
     this._cancelHiding();
-    this._buddy.remove_transition("opacity");
-    this._buddy.opacity = 255;
+    this._arrow.remove_transition("opacity");
+    this._arrow.opacity = 255;
     this._follow();
-    this._buddy.show();
+    this._arrow.show();
     this._showTargetOnly();
   }
 
@@ -824,11 +823,11 @@ export default class LinuxBuddyExtension extends Extension {
       return;
     this._hideTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, HIDE_MS, () => {
       this._hideTimer = 0;
-      this._buddy.ease({
+      this._arrow.ease({
         opacity: 0,
         duration: FADE_MS,
         mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-        onComplete: () => this._buddy.hide(),
+        onComplete: () => this._arrow.hide(),
       });
       return GLib.SOURCE_REMOVE;
     });
@@ -842,14 +841,14 @@ export default class LinuxBuddyExtension extends Extension {
   _setPhase(phase) {
     this._phase = phase;
     this._indicator?.showPhase(phase);
-    this._buddy.queue_repaint();
-    this._buddy.remove_transition("opacity");
-    this._buddy.opacity = 255;
+    this._arrow.queue_repaint();
+    this._arrow.remove_transition("opacity");
+    this._arrow.opacity = 255;
     if (phase === "idle") this._hideLater();
-    else this._showBuddy();
+    else this._showArrow();
     this._updateShape();
     if (PHASES[phase].pulse && this._figure.shape === "arrow")
-      startPulse(this._buddy);
+      startPulse(this._arrow);
   }
 
   /**
@@ -863,30 +862,30 @@ export default class LinuxBuddyExtension extends Extension {
     );
     // The ring spins instead of fading in and out.
     if (this._figure.shape !== "arrow") {
-      this._buddy.remove_transition("opacity");
-      this._buddy.opacity = 255;
+      this._arrow.remove_transition("opacity");
+      this._arrow.opacity = 255;
     }
   }
 
   _draw(area) {
     const cr = area.get_context();
     const [surfaceWidth] = area.get_surface_size();
-    const width = surfaceWidth / (1 + 2 * BUDDY_MARGIN);
-    cr.translate(width * BUDDY_MARGIN, width * BUDDY_MARGIN);
+    const width = surfaceWidth / (1 + 2 * ARROW_MARGIN);
+    cr.translate(width * ARROW_MARGIN, width * ARROW_MARGIN);
     this._figure.draw(cr, width, colorOf(this._phase, getLook()));
     cr.$dispose();
   }
 
   _applyLook() {
     const { color, size } = getLook();
-    const pixels = Math.round(BUDDY_SIZE * size * this._scale);
-    this._margin = pixels * BUDDY_MARGIN;
-    this._buddy.set_size(pixels + 2 * this._margin, pixels + 2 * this._margin);
+    const pixels = Math.round(ARROW_SIZE * size * this._scale);
+    this._margin = pixels * ARROW_MARGIN;
+    this._arrow.set_size(pixels + 2 * this._margin, pixels + 2 * this._margin);
     // Turns around its tip, which stays on the way.
-    const pivot = BUDDY_MARGIN / (1 + 2 * BUDDY_MARGIN);
-    this._buddy.set_pivot_point(pivot, pivot);
+    const pivot = ARROW_MARGIN / (1 + 2 * ARROW_MARGIN);
+    this._arrow.set_pivot_point(pivot, pivot);
     this._moveTip(this._tip.x, this._tip.y);
-    this._buddy.queue_repaint();
+    this._arrow.queue_repaint();
     this._bubble.style =
       `background-color: ${color}; color: white; border-radius: 99px; ` +
       "padding: 6px 14px; font-weight: 600;";
@@ -907,7 +906,7 @@ export default class LinuxBuddyExtension extends Extension {
       typeOut(this._bubble, { grows: true });
     }
     const [width, height] = this._bubbleSize;
-    const gap = BUDDY_SIZE * getLook().size * this._scale;
+    const gap = ARROW_SIZE * getLook().size * this._scale;
     // Keep the bubble on the same monitor as the target.
     const maxX = monitor.x + monitor.width - width;
     const maxY = monitor.y + monitor.height - height;
@@ -945,7 +944,7 @@ export default class LinuxBuddyExtension extends Extension {
 
   _moveTip(x, y) {
     this._tip = { x, y };
-    this._buddy.set_position(
+    this._arrow.set_position(
       Math.round(x - this._margin),
       Math.round(y - this._margin),
     );
@@ -954,7 +953,7 @@ export default class LinuxBuddyExtension extends Extension {
   _follow() {
     if (this._phase === "listening") this._trail?.add(global.get_pointer());
     if (this._isPointing || this._isDrawing || this._client === null) return;
-    if (this._buddy.visible && mayMove()) {
+    if (this._arrow.visible && mayMove()) {
       if (!this._chase.isRunning) {
         const { x, y } = this._restingPlace();
         this._isReturning =
@@ -989,7 +988,7 @@ export default class LinuxBuddyExtension extends Extension {
     this._stopFollowing();
     this._target = null;
     this._follow();
-    if (this._buddy) this._hideLater();
+    if (this._arrow) this._hideLater();
   }
 
   _returnLater(seconds = LINGER_SECONDS) {
@@ -1029,7 +1028,7 @@ export default class LinuxBuddyExtension extends Extension {
     this._isDrawing = true;
     this._updateShape();
     this._stopChase();
-    this._showBuddy();
+    this._showArrow();
     this._raise();
   }
 
@@ -1049,7 +1048,7 @@ export default class LinuxBuddyExtension extends Extension {
   }
 
   _raise() {
-    for (const actor of [this._bubble, this._buddy])
+    for (const actor of [this._bubble, this._arrow])
       Main.uiGroup.set_child_above_sibling(actor, null);
   }
 
@@ -1087,7 +1086,7 @@ export default class LinuxBuddyExtension extends Extension {
         this._flight?.stop();
         this._flight = null;
         this._figure.straighten();
-        this._showBuddy();
+        this._showArrow();
         this._hideLater();
       },
     );
@@ -1104,7 +1103,7 @@ export default class LinuxBuddyExtension extends Extension {
    */
   _showTargetOnly() {
     if (!this._isPointing || this._isDrawing) return;
-    this._buddy.visible = !this._target.isAway;
+    this._arrow.visible = !this._target.isAway;
     if (this._target.isAway) this._hideBubble();
   }
 
@@ -1118,7 +1117,7 @@ export default class LinuxBuddyExtension extends Extension {
 
   _fly(target, onArrived) {
     this._flight?.stop();
-    this._showBuddy();
+    this._showArrow();
     this._stopChase();
     this._raise();
     if (!mayMove()) {

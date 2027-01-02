@@ -29,7 +29,7 @@ Other package updates:
 
 Package  Version change   Pulled in by
 -------  ---------------  ------------
-tokio    1.48.0 → 1.49.0  linux-buddy
+tokio    1.48.0 → 1.49.0  cresco
 mio      1.1.0 → 1.1.1    tokio
 foo      n/a → 0.2.0      tokio
 bar      0.3.1 → n/a      tokio

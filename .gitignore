@@ -9,11 +9,11 @@ target/
 coverage.xml
 
 # Report and pictures of the automatic test
-linux-buddy-test/
+cresco-test/
 
 # Files of `just packages`
-linux-buddy-*.rpm
-linux-buddy_*.deb
+cresco-*.rpm
+cresco_*.deb
 
 # Local secrets
 .env

@@ -1,10 +1,10 @@
 //! Speaks a sentence and listens to it, with the real models.
 //!
-//! Needs the models: `BUDDY_TEST_DATA=~/.local/share/linux-buddy cargo test -- --ignored`
+//! Needs the models: `CRESCO_TEST_DATA=~/.local/share/cresco cargo test -- --ignored`
 
 use std::path::PathBuf;
 
-use linux_buddy::speech::{
+use cresco::speech::{
     SpeechToText, TextToSpeech, models,
     offline::{Parakeet, Supertonic},
 };
@@ -12,7 +12,7 @@ use linux_buddy::speech::{
 #[tokio::test]
 #[ignore = "needs the downloaded speech models"]
 async fn understands_its_own_voice() {
-    let data = PathBuf::from(std::env::var_os("BUDDY_TEST_DATA").unwrap());
+    let data = PathBuf::from(std::env::var_os("CRESCO_TEST_DATA").unwrap());
     let ears = Parakeet::load(&models::RECOGNITION.folder(&data)).unwrap();
     let voice = Supertonic::load(&models::VOICE.folder(&data), 0, 1.0).unwrap();
     for (language, text) in [

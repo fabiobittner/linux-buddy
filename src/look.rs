@@ -12,9 +12,9 @@ pub struct Look {
     pub shape: IgnoredAny,
     /// 1 is the normal size.
     pub size: f64,
-    /// Otherwise the arrow shows only while Linux Buddy is in use.
+    /// Otherwise the arrow shows only while Cresco is in use.
     pub always_visible: bool,
-    /// Whether the top bar shows what Linux Buddy is doing.
+    /// Whether the top bar shows what Cresco is doing.
     pub top_bar_icon: bool,
 }
 

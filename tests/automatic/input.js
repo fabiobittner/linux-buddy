@@ -11,8 +11,8 @@ const mouse = seat.create_virtual_device(
 const now = () => GLib.get_monotonic_time();
 
 globalThis.test = {
-  buddy: () =>
-    Main.extensionManager.lookup("linux-buddy@linuxbuddy.org")?.stateObj,
+  extension: () =>
+    Main.extensionManager.lookup("cresco@fabiobittner.github.io")?.stateObj,
 
   later(milliseconds, action) {
     GLib.timeout_add(GLib.PRIORITY_DEFAULT, milliseconds, () => {
@@ -71,7 +71,7 @@ globalThis.test = {
    * that is open there.
    */
   chooseInMenu(text) {
-    const { menu, _recent: recent } = this.buddy()._indicator;
+    const { menu, _recent: recent } = this.extension()._indicator;
     const answer = recent._getMenuItems().find((entry) => entry.menu?.isOpen);
     const entries = [
       ...menu._getMenuItems(),
@@ -84,12 +84,12 @@ globalThis.test = {
 
   /** The last questions in the menu of the top bar icon. */
   recent() {
-    return this.buddy()._recent;
+    return this.extension()._recent;
   },
 
   /** Shows the answer of the newest question that fits, in the open menu. */
   openRecent(fits = () => true) {
-    this.buddy()
+    this.extension()
       ._indicator._recent._getMenuItems()
       .find((item) => item.menu && fits(item))
       ?.menu.open(false);
@@ -114,12 +114,12 @@ globalThis.test = {
   drawBox(left, top, right, bottom) {
     const { width, height } = Main.layoutManager.primaryMonitor;
     // The end of the last answer would take it away.
-    this.buddy()._cancelReturn();
+    this.extension()._cancelReturn();
     const points = [
       [left, top],
       [right, bottom],
     ].map(([x, y]) => [x / (width - 1), y / (height - 1)]);
-    this.buddy()._marks.draw(Main.layoutManager.primaryMonitor, {
+    this.extension()._marks.draw(Main.layoutManager.primaryMonitor, {
       shape: "box",
       color: "red",
       isFilled: false,
@@ -130,7 +130,7 @@ globalThis.test = {
 
   /** How far the marks on the screen have moved down. */
   movedMarks() {
-    return this.buddy()
+    return this.extension()
       ._marks._lines.get_children()
       .filter((mark) => mark.visible)
       .map((mark) => mark.y);
@@ -138,7 +138,7 @@ globalThis.test = {
 
   /** Left, top, right and bottom of the outlines and labels on the screen. */
   marks() {
-    const taken = [...this.buddy()._marks._taken.values()];
+    const taken = [...this.extension()._marks._taken.values()];
     return {
       outlines: taken
         .flatMap((mark) => mark.lines)
@@ -176,7 +176,7 @@ globalThis.test = {
         `background-image: url("file://${path}"); ` +
         "background-size: 100% 100%;",
     });
-    // Below everything that Linux Buddy draws, and above the windows.
+    // Below everything that Cresco draws, and above the windows.
     Main.uiGroup.insert_child_above(this.picture, Main.layoutManager.panelBox);
   },
 
@@ -190,20 +190,20 @@ globalThis.test = {
    * time.monotonic().
    */
   watchDrawings() {
-    const buddy = this.buddy();
+    const extension = this.extension();
     this.drawn = [];
-    delete buddy.DrawAsync;
-    const draw = buddy.DrawAsync;
-    buddy.DrawAsync = (parameters, invocation) => {
+    delete extension.DrawAsync;
+    const draw = extension.DrawAsync;
+    extension.DrawAsync = (parameters, invocation) => {
       this.drawn.push({ label: parameters.at(-1)[0], time: now() / 1e6 });
-      draw.call(buddy, parameters, invocation);
+      draw.call(extension, parameters, invocation);
     };
   },
 
   /** Collects what the arrow does from now on, frame by frame. */
   watchArrow() {
     this.arrowClock?.stop();
-    const { _figure: figure, _buddy: actor, _trail: trail } = this.buddy();
+    const { _figure: figure, _arrow: actor, _trail: trail } = this.extension();
     const seen = { shapes: [], loudest: 0, turned: 0, grown: 1 };
     this.arrow = seen;
     this.arrowClock = new Clutter.Timeline({
@@ -227,7 +227,7 @@ globalThis.test = {
 
   /** Pairs of labels on the picture board that cover each other. */
   coveredLabels() {
-    const labels = this.buddy()
+    const labels = this.extension()
       ._board._sheet.get_children()
       .filter((child) => child instanceof St.Label);
     return labels.flatMap((a, i) =>
@@ -256,7 +256,7 @@ globalThis.test = {
 
   /** The card with the command to type, and where its buttons are. */
   card() {
-    const card = this.buddy()._command?._actor;
+    const card = this.extension()._command?._actor;
     if (!card) return null;
     const [label, ...buttons] = card.get_children();
     const find = (name) => {
@@ -275,10 +275,10 @@ globalThis.test = {
 
   /** Everything that the checks need to know. */
   state() {
-    const buddy = this.buddy();
-    if (!buddy) return null;
+    const extension = this.extension();
+    if (!extension) return null;
     const suggestions =
-      buddy._subtitles?._offers?.get_children().map((button) => {
+      extension._subtitles?._offers?.get_children().map((button) => {
         const [x, y] = button.get_transformed_position();
         return {
           text: button.label,
@@ -287,25 +287,25 @@ globalThis.test = {
         };
       }) ?? [];
     return {
-      phase: buddy._phase,
-      isPointing: buddy._isPointing,
-      isDrawing: buddy._pen.isDrawing,
-      isVisible: buddy._buddy.visible,
-      tip: buddy._tip,
-      rotation: buddy._buddy.rotation_angle_z,
-      target: buddy._target ?? null,
-      label: buddy._bubble.visible ? buddy._bubble.text : null,
-      caption: buddy._subtitles?._caption?.text ?? null,
+      phase: extension._phase,
+      isPointing: extension._isPointing,
+      isDrawing: extension._pen.isDrawing,
+      isVisible: extension._arrow.visible,
+      tip: extension._tip,
+      rotation: extension._arrow.rotation_angle_z,
+      target: extension._target ?? null,
+      label: extension._bubble.visible ? extension._bubble.text : null,
+      caption: extension._subtitles?._caption?.text ?? null,
       suggestions,
       command: this.card(),
-      hasBoard: buddy._board !== null,
-      drawings: buddy._board?._sheet.get_n_children() ?? 0,
-      hasTrail: buddy._trail?.isVisible ?? false,
-      hasIcon: buddy._indicator?.visible ?? false,
-      hasBars: buddy._indicator?._bars.actor.visible ?? false,
+      hasBoard: extension._board !== null,
+      drawings: extension._board?._sheet.get_n_children() ?? 0,
+      hasTrail: extension._trail?.isVisible ?? false,
+      hasIcon: extension._indicator?.visible ?? false,
+      hasBars: extension._indicator?._bars.actor.visible ?? false,
       // GNOME's own style for a microphone that is on.
       isIconOrange:
-        buddy._indicator?._icon.has_style_class_name("privacy-indicator") ??
+        extension._indicator?._icon.has_style_class_name("privacy-indicator") ??
         false,
     };
   },

@@ -1,4 +1,4 @@
-// The look of the arrow. The user picks its size in the Linux Buddy window.
+// The look of the arrow. The user picks its size in the Cresco window.
 
 import St from "gi://St";
 import Cairo from "cairo";

@@ -1,4 +1,4 @@
-"""Keeps a running Linux Buddy at the state of the repository."""
+"""Keeps a running Cresco at the state of the repository."""
 
 import os
 import shutil
@@ -6,13 +6,13 @@ import subprocess
 import time
 from pathlib import Path
 
-APP_ID = "org.linuxbuddy.App"
-CLIENT = "org.linuxbuddy.Core"
-EXTENSION = "linux-buddy@linuxbuddy.org"
+APP_ID = "io.github.fabiobittner.Cresco"
+CLIENT = "io.github.fabiobittner.Cresco.Core"
+EXTENSION = "cresco@fabiobittner.github.io"
 ROOT = Path(__file__).parents[2]
 LOADER = Path(__file__).with_name("loader.js")
 SOURCES = ("Cargo.toml", "Cargo.lock", "data", "extension", "src")
-PROGRAM = ROOT / "target/debug/linux-buddy"
+PROGRAM = ROOT / "target/debug/cresco"
 EXTENSIONS = Path("gnome-shell/extensions")
 
 
@@ -41,10 +41,10 @@ def add_loader(data_home, installed):
     return True
 
 
-class Buddy:
+class App:
     def __init__(self, runtime, environment):
         """`environment` is that of the desktop, and `runtime` its XDG_RUNTIME_DIR."""
-        self.folder = Path(runtime) / "linux-buddy-dev"
+        self.folder = Path(runtime) / "cresco-dev"
         self.environment = environment
         self.app = None
         self.seen = None
@@ -62,7 +62,7 @@ class Buddy:
                     self.seen = now
                     self._update()
             elif self.app and self.app.poll() is not None:
-                say(f"Linux Buddy has ended with {self.app.returncode}.")
+                say(f"Cresco has ended with {self.app.returncode}.")
                 say("It starts again after the next change.")
                 self.app = None
             time.sleep(0.5)
@@ -94,7 +94,7 @@ class Buddy:
             # Ctrl+C is for this script, which then closes the app properly.
             start_new_session=True,
         )
-        say("Linux Buddy runs from the repository. Press Ctrl+C to stop.")
+        say("Cresco runs from the repository. Press Ctrl+C to stop.")
 
     def _show_extension(self):
         # GNOME remembers code by its path, so every version needs a new one.
@@ -128,7 +128,7 @@ class Buddy:
         say("GNOME did not load the extension. Is the screen locked?")
 
     def is_running(self):
-        """Whether any Linux Buddy runs on this desktop."""
+        """Whether any Cresco runs on this desktop."""
         answer = subprocess.run(
             [
                 *("gdbus", "call", "--session", "--dest", "org.freedesktop.DBus"),
@@ -158,4 +158,4 @@ class Buddy:
 
 
 def environment_of(**more):
-    return os.environ | {"RUST_LOG": "warn,linux_buddy=debug"} | more
+    return os.environ | {"RUST_LOG": "warn,cresco=debug"} | more

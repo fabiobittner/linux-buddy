@@ -1,4 +1,4 @@
-"""Runs Linux Buddy from the repository, in place of the installed one.
+"""Runs Cresco from the repository, in place of the installed one.
 
 Builds and restarts it after every change. The extension changes without a logout,
 because a small loader takes its place in GNOME. That needs one logout, the first time.
@@ -13,12 +13,12 @@ import sys
 import tomllib
 from pathlib import Path
 
-from repository import EXTENSION, EXTENSIONS, Buddy, add_loader, environment_of, say
+from repository import EXTENSION, EXTENSIONS, App, add_loader, environment_of, say
 
 HOME = Path.home()
 DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
 CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
-SETTINGS = CONFIG_HOME / "linux-buddy/config.toml"
+SETTINGS = CONFIG_HOME / "cresco/config.toml"
 
 
 def find_installed():
@@ -28,7 +28,7 @@ def find_installed():
         path = Path(folder) / EXTENSIONS / EXTENSION
         if not folder.startswith("/nix/store") and path.is_dir():
             return path
-    sys.exit("Please install Linux Buddy first. GNOME needs its desktop file.")
+    sys.exit("Please install Cresco first. GNOME needs its desktop file.")
 
 
 def is_loader(folder):
@@ -61,12 +61,12 @@ def start_installed():
         path
         for folder in os.get_exec_path()
         if not folder.startswith("/nix/store")
-        and (path := Path(folder) / "linux-buddy").exists()
+        and (path := Path(folder) / "cresco").exists()
     )
     # Outlives this terminal, and gets nothing from the development shell.
     command = ["systemd-run", "--user", "--collect", "--quiet", program, "--background"]
     if subprocess.run(command, check=False).returncode:
-        say("Please start the installed Linux Buddy yourself.")
+        say("Please start the installed Cresco yourself.")
 
 
 def main():
@@ -82,23 +82,23 @@ def main():
         shutil.rmtree(folder, ignore_errors=True)
         say("Removed. From the next login on, GNOME loads the installed extension.")
         return
-    buddy = Buddy(os.environ["XDG_RUNTIME_DIR"], environment_of())
-    if add_loader(DATA_HOME, find_installed()) or not buddy.is_loader_active():
+    app = App(os.environ["XDG_RUNTIME_DIR"], environment_of())
+    if add_loader(DATA_HOME, find_installed()) or not app.is_loader_active():
         say("Please log out and in again once, then run `just dev` again.")
         say("Until then, `just dev-window` shows the repository in a window.")
         return
 
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, signal.default_int_handler)
-    was_running = buddy.is_running()
+    was_running = app.is_running()
     settings = read_settings()
     try:
-        buddy.follow()
+        app.follow()
     except KeyboardInterrupt:
-        say("Going back to the installed Linux Buddy…")
+        say("Going back to the installed Cresco…")
     finally:
-        buddy.stop_app()
-        buddy.show_installed_extension()
+        app.stop_app()
+        app.show_installed_extension()
         keep_settings_readable(settings)
         if was_running:
             start_installed()

@@ -1,17 +1,21 @@
 //! The app. A second start passes its command on to the copy that already runs.
 
-use std::{cell::OnceCell, rc::Rc};
+use std::{
+    cell::{OnceCell, RefCell},
+    rc::Rc,
+};
 
 use adw::prelude::*;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use gtk::{gio, glib};
-use linux_buddy::{
+use cresco::{
     APP_ID,
     backend::{self, Request},
+    former,
     session::Command,
     window::{Window, send_command},
 };
+use gtk::{gio, glib};
 use tokio::sync::mpsc;
 
 /// Hold a key, ask out loud, and an arrow shows you where to click.
@@ -41,7 +45,7 @@ enum Action {
     About,
     /// Stop the current answer
     Cancel,
-    /// Close Linux Buddy
+    /// Close Cresco
     Quit,
 }
 
@@ -63,7 +67,7 @@ fn main() -> Result<glib::ExitCode> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn,linux_buddy=info".into()),
+                .unwrap_or_else(|_| "warn,cresco=info".into()),
         )
         .with_writer(std::io::stderr)
         .init();
@@ -90,6 +94,10 @@ fn main() -> Result<glib::ExitCode> {
                 return glib::ExitCode::from(2);
             }
         };
+        if running.get().is_none() && former::is_running(app.dbus_connection().as_ref()) {
+            ask_to_quit_former(app);
+            return glib::ExitCode::FAILURE;
+        }
         let running = running.get_or_init(|| start(app, &handle));
         act(app, running, cli);
         glib::ExitCode::SUCCESS
@@ -100,6 +108,10 @@ fn main() -> Result<glib::ExitCode> {
 }
 
 fn start(app: &adw::Application, runtime: &tokio::runtime::Handle) -> Running {
+    // Before anything reads or writes a file.
+    if let Err(error) = former::take_over(&glib::user_config_dir(), &glib::user_data_dir()) {
+        tracing::warn!("{error:#}");
+    }
     let (requests, receiver) = mpsc::channel(16);
     let (sender, updates) = async_channel::bounded(256);
     runtime.spawn(backend::run(receiver, sender));
@@ -115,6 +127,23 @@ fn start(app: &adw::Application, runtime: &tokio::runtime::Handle) -> Running {
         requests,
         _stays_open: app.hold(),
     }
+}
+
+/// Both at once would want the same keys, and the files can't move while Linux Buddy uses them.
+fn ask_to_quit_former(app: &adw::Application) {
+    let question = adw::AlertDialog::new(
+        Some("Please Quit Linux Buddy First"),
+        Some(
+            "Cresco is the new name of Linux Buddy, which is still running. Choose Quit in the \
+             menu of its icon in the top bar, or log out and log in again. Then open Cresco. It \
+             takes over your settings, history and API keys.",
+        ),
+    );
+    question.add_response("close", "Close");
+    // Keeps the app open until the answer, and not longer.
+    let stays_open = RefCell::new(Some(app.hold()));
+    question.connect_closed(move |_| drop(stays_open.take()));
+    question.present(None::<&gtk::Widget>);
 }
 
 fn act(app: &adw::Application, running: &Running, cli: Cli) {

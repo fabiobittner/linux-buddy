@@ -246,7 +246,7 @@ impl Backend {
         let gnome = Arc::new(
             Gnome::connect()
                 .await
-                .context("Linux Buddy could not connect to the GNOME desktop")?,
+                .context("Cresco could not connect to the GNOME desktop")?,
         );
         let (events_in, mut events_out) = mpsc::channel(64);
         let (session, commands) = mpsc::channel(16);

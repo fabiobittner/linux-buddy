@@ -1,43 +1,43 @@
 # The .deb and .rpm packages, https://nfpm.goreleaser.com/docs/configuration/
 ---
-name: linux-buddy
+name: cresco
 arch: amd64
 version: ${VERSION}
 section: utils
-homepage: https://gitlab.com/fabio-totti-05/linux-buddy
+homepage: https://github.com/fabiobittner/cresco
 license: GPL-3.0-or-later
-maintainer: Linux Buddy <https://gitlab.com/fabio-totti-05/linux-buddy>
+maintainer: Cresco <https://github.com/fabiobittner/cresco>
 description: |
   Hold a key, ask out loud, and an arrow shows you where to click
   An on-screen helper for GNOME that answers aloud with the help of Claude.
 umask: 0o022
 contents:
-- dst: /usr/lib/linux-buddy
+- dst: /usr/lib/cresco
   type: dir
-- src: target/release/linux-buddy
-  dst: /usr/lib/linux-buddy/
+- src: target/release/cresco
+  dst: /usr/lib/cresco/
 - src: target/release/libonnxruntime.so
-  dst: /usr/lib/linux-buddy/
+  dst: /usr/lib/cresco/
 - src: target/release/libsherpa-onnx-c-api.so
-  dst: /usr/lib/linux-buddy/
-- src: /usr/lib/linux-buddy/linux-buddy
-  dst: /usr/bin/linux-buddy
+  dst: /usr/lib/cresco/
+- src: /usr/lib/cresco/cresco
+  dst: /usr/bin/cresco
   type: symlink
 - src: data/*.desktop
   dst: /usr/share/applications/
 - src: data/*.svg
   dst: /usr/share/icons/hicolor/scalable/apps/
 - src: extension
-  dst: /usr/share/gnome-shell/extensions/linux-buddy@linuxbuddy.org
+  dst: /usr/share/gnome-shell/extensions/cresco@fabiobittner.github.io
   type: tree
-- dst: /usr/share/doc/linux-buddy
+- dst: /usr/share/doc/cresco
   type: dir
 - src: LICENSE
-  dst: /usr/share/doc/linux-buddy/
+  dst: /usr/share/doc/cresco/
 - src: THIRD_PARTY_NOTICES.md
-  dst: /usr/share/doc/linux-buddy/
+  dst: /usr/share/doc/cresco/
 - src: target/licenses
-  dst: /usr/share/doc/linux-buddy/licenses
+  dst: /usr/share/doc/cresco/licenses
   type: tree
 overrides:
   deb:
