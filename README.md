@@ -55,15 +55,6 @@ processors, come with each
 history and the speech models stay in `~/.local/share/cresco` until you delete
 that folder.
 
-### Coming from Linux Buddy
-
-Cresco is the new name of Linux Buddy. Quit Linux Buddy before you install
-Cresco, and remove the old package. On NixOS, replace `linux-buddy` with
-`cresco` in the three parts of your flake, and the address with the one above.
-Log out and log in again, open Cresco once, and allow the keys and screenshots.
-Your settings, history, speech models and API keys move by themselves. Scripts
-of your own need the new command `cresco`.
-
 ## Set up
 
 Open "Cresco" and follow the steps at the top of the settings. They lead you to
