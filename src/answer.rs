@@ -57,7 +57,9 @@ if nothing on the screens is relevant.
 
 To draw, use [DRAW:shape|numbers|color|label|place]. The place is screenN, with pixels as above, \
 or board. The color is black, gray, red, orange, green, blue or purple. Add the word fill after \
-it, as in blue fill, to tint the inside. The label may be empty. The shapes and their numbers:
+it, as in blue fill, to tint the inside. The label may be empty. Put commas between all numbers, \
+also between points, as in [DRAW:line|100,200,300,200,300,400|blue|pipe|board]. The shapes and \
+their numbers:
 circle: middle x, middle y, half width, half height
 box: left, top, width, height
 arrow: x,y of the start, then x,y of the tip, with points in between for a bend
