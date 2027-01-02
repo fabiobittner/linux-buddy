@@ -1,6 +1,6 @@
 //! GNOME: the Shell extension draws the arrow, portals provide the shortcut and screenshots.
 
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use ashpd::{
@@ -16,7 +16,10 @@ use ashpd::{
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use serde::Deserialize;
-use tokio::{sync::mpsc, time::Instant};
+use tokio::{
+    sync::{Mutex, mpsc},
+    time::Instant,
+};
 use zbus::{Connection, OwnedVariant, proxy};
 
 use super::{Desktop, Phase};
@@ -241,6 +244,8 @@ impl Shortcuts {
 pub struct Gnome {
     connection: Connection,
     overlay: OverlayProxy<'static>,
+    /// Held while GNOME takes a picture, because it never answers a second request meanwhile.
+    camera: Arc<Mutex<()>>,
 }
 
 impl Gnome {
@@ -261,6 +266,7 @@ impl Gnome {
         Ok(Self {
             connection,
             overlay,
+            camera: Arc::default(),
         })
     }
 
@@ -500,7 +506,13 @@ impl Desktop for Gnome {
         let state = self.state().await?;
         // A task of its own, so that the file is deleted even if the question is cancelled.
         let start = Instant::now();
-        let bytes = tokio::spawn(take_screenshot(self.connection.clone())).await??;
+        let (camera, connection) = (Arc::clone(&self.camera), self.connection.clone());
+        let taking = tokio::spawn(async move {
+            // The picture of a cancelled question may still be on its way.
+            let _turn = camera.lock().await;
+            take_screenshot(connection).await
+        });
+        let bytes = taking.await??;
         if let Err(error) = self.overlay.remember_windows().await {
             tracing::warn!("scrolling will go unnoticed: {error}");
         }
