@@ -65,6 +65,17 @@ ANSWERS = [
             "[SUGGEST:How do I mute it?]"
         ),
     ),
+    (
+        "two paragraphs",
+        (
+            "[LANG:en]"
+            # Too low for its four lines, as in an answer of the real Claude.
+            "[DRAW:box|656,396,628,83|orange|cause|screen1]"
+            "The first paragraph is about the cause. "
+            "[DRAW:box|656,500,628,91|blue|question|screen1]"
+            "The second one is a question to you."
+        ),
+    ),
     ("mute", "[LANG:en]Click on the small loudspeaker next to the volume."),
     (
         "headphones",

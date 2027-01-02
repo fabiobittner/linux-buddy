@@ -18,7 +18,7 @@ import time
 import tomllib
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 from desktop import HERE, Desktop, Problem, wait_until
 
@@ -46,6 +46,29 @@ ROWS = {
 }
 SUSPEND_ROW = (760, 510, 1501, 575)
 OTHER_ROWS = ("battery level", "power mode", "dim screen", "battery percentage")
+# Left and top of each paragraph on a made-up page, and its lines.
+PARAGRAPHS = (
+    (
+        (660, 400),
+        "The boxes are too small because Claude only estimates where they go.",
+        "Nothing is wrong with the scaling, and nothing moves while you scroll.",
+        "Moving their edges behind the words that they cut through should help,",
+        "mostly where the lines are close.",
+    ),
+    (
+        (660, 504),
+        "May the labels move? At the moment each of them goes below its box,",
+        "and covers what stands there. To keep everything readable, they could",
+        "look for a free place beside the box, and above it if there is none.",
+        "The lines stay where they are.",
+    ),
+    (
+        (660, 608),
+        "Yes: every label looks for a place where it hides nothing.",
+        "No: they stay below the box, and hide a part of the next paragraph.",
+    ),
+)
+LINE_HEIGHT = 23
 # Words that say nothing. The voice would start with them and only seem fast.
 FILLER = re.compile(
     r"(sure|of course|okay|ok|great|good question|let me|klar|gerne|natürlich|"
@@ -516,6 +539,55 @@ class Test:
         self.say(f"     {self.last_times()}")
         self.check_sync(entry["answer"], recording, recording_began)
         self.show_board_again(drawn)
+
+    def test_marks(self):
+        page = Image.new("RGB", (1920, 1200), "#1f1f1f")
+        pen = ImageDraw.Draw(page)
+        lines = []
+        for (x, y), *texts in PARAGRAPHS:
+            for i, text in enumerate(texts):
+                line = (x, y + i * LINE_HEIGHT), text
+                pen.text(*line, fill="#e0e0e0", font=ImageFont.load_default(17))
+                lines.append(pen.textbbox(*line, font=ImageFont.load_default(17)))
+        file = self.desktop.folder / "paragraphs.png"
+        page.save(file)
+        self.desktop.evaluate(f"test.showPicture({json.dumps(str(file))}); 1")
+        try:
+            self.command(
+                "ask",
+                "Draw a box with a label around each of the first two paragraphs, "
+                "and say what they are about.",
+            )
+            marks = wait_until(
+                lambda: (
+                    len((m := self.desktop.evaluate("test.marks()"))["labels"]) >= 2
+                    and not self.desktop.state()["isDrawing"]
+                    and m
+                ),
+                60,
+                "The boxes with their labels",
+            )
+            time.sleep(1)
+            self.desktop.picture("marks")
+            cut = [
+                edge
+                for left, top, right, bottom in marks["outlines"]
+                for edge in (top, bottom)
+                for x0, y0, x1, y1 in lines
+                if x0 < right and x1 > left and y0 < edge < y1
+            ]
+            self.check("Boxes don't cut through lines", not cut, f"{cut or ''}")
+            others = lines + marks["outlines"]
+            hidden = sum(
+                x0 < right and x1 > left and y0 < bottom and y1 > top
+                for left, top, right, bottom in marks["labels"]
+                for x0, y0, x1, y1 in others
+            )
+            self.check("Labels hide no text and no other mark", hidden == 0)
+            self.next_answer()
+        finally:
+            self.desktop.evaluate("test.buddy()._marks.clear(); 1")
+            self.desktop.evaluate(f"test.showPicture({json.dumps(str(self.page))}); 1")
 
     def show_board_again(self, drawn):
         self.desktop.evaluate("test.buddy()._closeBoard(); 1")
@@ -1253,6 +1325,7 @@ class Test:
         self.step("German", self.test_german)
         self.step("Circling", self.test_circle)
         self.step("Picture board", self.test_board)
+        self.step("Labels beside boxes", self.test_marks)
         self.step("Typed question", self.test_typed)
         self.step("Whole page", self.test_page)
         self.step("Scrolling", self.test_scroll)

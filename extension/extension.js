@@ -105,7 +105,7 @@ const INTERFACE = `
       <arg type="s" direction="in" name="color"/>
       <arg type="b" direction="in" name="isFilled"/>
       <arg type="a(dd)" direction="in" name="points"/>
-      <arg type="s" direction="in" name="label"/>
+      <arg type="(sa(dddd))" direction="in" name="label"/>
     </method>
   </interface>
 </node>`;
@@ -139,7 +139,7 @@ const NEW_WINDOW_MS = 500;
 
 // Must match OVERLAY_VERSION in src/desktop/gnome.rs. Counted up whenever the
 // interface changes.
-const VERSION = 18;
+const VERSION = 19;
 // Stands for the picture board where a monitor is expected.
 const BOARD = -1;
 
@@ -544,10 +544,19 @@ export default class LinuxBuddyExtension extends Extension {
   }
 
   // x and y of each point run from 0 to 1 across the monitor, or across the
-  // board.
+  // board. The label comes with the left, top, right and bottom of the words
+  // that it should not cover.
   DrawAsync([index, shape, color, isFilled, points, label], invocation) {
+    const [text, content] = label;
     this._answer(invocation, () => {
-      const mark = { shape, color, isFilled, points, label: shorten(label) };
+      const mark = {
+        shape,
+        color,
+        isFilled,
+        points,
+        content,
+        label: shorten(text),
+      };
       if (index !== BOARD) {
         const monitor = Main.layoutManager.monitors[index];
         if (!monitor) throw new Error("unknown monitor");

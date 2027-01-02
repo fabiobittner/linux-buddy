@@ -13,8 +13,9 @@ use tokio::{
 use crate::{
     answer::{AnswerEngine, Exchange},
     audio::{AudioDevice, Recording, Sound},
+    content::Contents,
     desktop::{Desktop, Phase},
-    drawing::Cue,
+    drawing::{Cue, Surface},
     pacing::{place, split_for_quick_start, split_late, wait_for_rest},
     reply::{ReplyParser, ReplyPart},
     screen::{Screen, add_trail, locate},
@@ -863,6 +864,7 @@ impl Turn {
         let mut language = DEFAULT_LANGUAGE.to_owned();
         let mut reply = Reply::default();
         let mut cues = Vec::new();
+        let mut contents = Contents::default();
         let mut said: Vec<String> = Vec::new();
         // The first sentence behind the drawings before.
         let mut since = 0;
@@ -942,7 +944,17 @@ impl Turn {
                         continue;
                     }
                     ReplyPart::Board(title) => Some(Cue::Board(title)),
-                    ReplyPart::Draw(tag) => tag.place(screens).map(Cue::Draw),
+                    ReplyPart::Draw(tag) => {
+                        let mut drawing = tag.place(screens);
+                        if let Some(drawing) = &mut drawing
+                            && let Surface::Monitor(monitor) = drawing.surface
+                            && let Some(screen) = screens.iter().find(|s| s.monitor == monitor)
+                        {
+                            let size = (f64::from(screen.width), f64::from(screen.height));
+                            drawing.fit(contents.of(monitor, &screen.jpeg).await, size);
+                        }
+                        drawing.map(Cue::Draw)
+                    }
                     ReplyPart::Point(tag) => locate(&tag, screens).map(Cue::Point),
                     ReplyPart::Command(command) => {
                         reply.has_command = true;

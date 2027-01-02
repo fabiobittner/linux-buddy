@@ -202,6 +202,7 @@ mod tests {
                 is_filled: false,
                 points: vec![],
                 label: (*label).to_owned(),
+                content: vec![],
             })
         };
         labels.iter().map(draw).collect()

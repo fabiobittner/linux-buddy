@@ -1,6 +1,9 @@
-// Finds a free place for each label on the picture board.
+// Finds a free place for each label on the screen and on the picture board.
 
 const STEP = 4;
+// Hiding another label is worse than hiding a word or a line.
+const LABEL_COST = 1000;
+const LINE_WIDTH = 8;
 
 /** How long the line is up to each of its points. */
 export function lengths(path) {
@@ -52,6 +55,29 @@ export function besideLine(path, width, height, gap) {
   });
 }
 
+/** Places around an outline, best first. `gaps` are distances from it. */
+export function besideOutline(
+  { left, right, top, bottom },
+  width,
+  height,
+  gaps,
+) {
+  // From the middle towards both ends.
+  const along = (start, end, size) =>
+    [0.5, 0, 1, 0.25, 0.75].map(
+      (share) => start + (end - start - size) * share,
+    );
+  const [xs, ys] = [along(left, right, width), along(top, bottom, height)];
+  return xs.flatMap((x, i) =>
+    gaps.flatMap((gap) => [
+      [x, bottom + gap],
+      [x, top - gap - height],
+      [right + gap, ys[i]],
+      [left - gap - width, ys[i]],
+    ]),
+  );
+}
+
 /** How much of the line runs through the rectangle. */
 function lengthInside(path, [left, top, width, height]) {
   let inside = 0;
@@ -71,6 +97,9 @@ function lengthInside(path, [left, top, width, height]) {
   return inside;
 }
 
+const within = (value, least, most) =>
+  Math.round(Math.max(least, Math.min(value, most)));
+
 function sharedArea([x0, y0, w0, h0], [x1, y1, w1, h1]) {
   const width = Math.min(x0 + w0, x1 + w1) - Math.max(x0, x1);
   const height = Math.min(y0 + h0, y1 + h1) - Math.max(y0, y1);
@@ -78,29 +107,30 @@ function sharedArea([x0, y0, w0, h0], [x1, y1, w1, h1]) {
 }
 
 /**
- * The first place that covers no label and no line, or else the one that covers
- * least, labels before lines.
+ * The first place that covers nothing, or else the one that covers least.
+ * `words` are rectangles like `labels`, but less important. No label comes
+ * closer than `margin` to the edge of the sheet.
  */
 export function freePlace(
   places,
   [width, height],
-  { sheet, gap, labels, lines },
+  { sheet: [left, top, across, down], margin, labels, lines, words = [] },
 ) {
   let best = null;
   for (const [x, y] of places) {
     const place = [
-      Math.round(Math.max(gap, Math.min(x, sheet[0] - width - gap))),
-      Math.round(Math.max(gap, Math.min(y, sheet[1] - height - gap))),
+      within(x, left + margin, left + across - width - margin),
+      within(y, top + margin, top + down - height - margin),
       width,
       height,
     ];
-    const covered = labels.reduce(
-      (sum, label) => sum + sharedArea(place, label),
-      0,
-    );
+    const covered = (areas) =>
+      areas.reduce((sum, area) => sum + sharedArea(place, area), 0);
     const cost =
-      covered * 1000 +
-      lines.reduce((sum, line) => sum + lengthInside(line, place), 0);
+      covered(labels) * LABEL_COST +
+      covered(words) +
+      lines.reduce((sum, line) => sum + lengthInside(line, place), 0) *
+        LINE_WIDTH;
     if (best === null || cost < best.cost) best = { place, cost };
     if (cost === 0) break;
   }

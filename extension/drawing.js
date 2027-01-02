@@ -7,7 +7,8 @@ import St from "gi://St";
 
 import * as Main from "resource:///org/gnome/shell/ui/main.js";
 
-import { besideLine, freePlace, lengths, pointAt } from "./labels.js";
+import { fitted } from "./fit.js";
+import { besideLine, besideOutline, freePlace, lengths } from "./labels.js";
 import { mayMove } from "./motion.js";
 import { makeMovable } from "./movable.js";
 import { typeOut } from "./typewriter.js";
@@ -37,6 +38,7 @@ const FILLED_OPACITY = 0.13;
 // read.
 const FILLED_OPACITY_ON_GLASS = 0.08;
 const MAX_DRAWINGS = 200;
+const MAX_WORDS = 1000;
 
 const HEADER_HEIGHT = 56;
 const BOARD_RATIO = 0.7;
@@ -381,7 +383,7 @@ function drawWith(pen, line, label, origin) {
 /**
  * Checks everything that arrives over D-Bus, even though only the app may call.
  */
-function check({ shape, color, points }) {
+function check({ shape, color, points, content = [] }) {
   if (!SHAPES.includes(shape)) throw new Error("unknown shape");
   if (!Object.hasOwn(COLORS, color)) throw new Error("unknown color");
   const least = { text: 1, area: 3 }[shape] ?? 2;
@@ -391,6 +393,11 @@ function check({ shape, color, points }) {
     !points.flat().every((value) => value >= 0 && value <= 1)
   )
     throw new Error("the shape has invalid points");
+  if (
+    content.length > MAX_WORDS ||
+    !content.flat().every((value) => value >= 0 && value <= 1)
+  )
+    throw new Error("the words around the shape are invalid");
 }
 
 function boundsOf(points) {
@@ -410,27 +417,47 @@ export class ScreenMarks {
     this._pen = pen;
     this._follower = follower;
     this._layer = new St.Widget({ reactive: false });
+    // No line ever crosses a label, also not one that is drawn later.
+    this._lines = new St.Widget({ reactive: false });
+    this._labels = new St.Widget({ reactive: false });
+    this._layer.add_child(this._lines);
+    this._layer.add_child(this._labels);
+    // What the next label should not cover, for each mark, where the page was
+    // when Claude saw it.
+    this._taken = new Map();
     Main.uiGroup.add_child(this._layer);
   }
 
   get isEmpty() {
-    return this._layer.get_n_children() === 0;
+    return this._lines.get_n_children() === 0;
   }
 
   draw(monitor, mark) {
     check(mark);
-    if (this._layer.get_n_children() >= MAX_DRAWINGS)
+    if (this._lines.get_n_children() >= MAX_DRAWINGS)
       throw new Error("too many drawings");
     this._layer.remove_all_transitions();
     this._layer.opacity = 255;
     Main.uiGroup.set_child_above_sibling(this._layer, null);
-    const points = mark.points.map(([x, y]) => [
+    const place = ([x, y]) => [
       monitor.x + x * (monitor.width - 1),
       monitor.y + y * (monitor.height - 1),
+    ];
+    const words = (mark.content ?? []).map(([left, top, right, bottom]) => [
+      ...place([left, top]),
+      ...place([right, bottom]),
     ]);
-    // Holds the line and its label, and moves with the page.
-    const group = new St.Widget({ reactive: false });
-    this._layer.add_child(group);
+    let points = mark.points.map(place);
+    if (mark.shape === "box") points = fitted(points, words, this._scale);
+    // One holds the line and one its label. Both move with the page.
+    const groups = [this._lines, this._labels].map((layer) => {
+      const group = new St.Widget({ reactive: false });
+      layer.add_child(group);
+      return group;
+    });
+    const [lineGroup, labelGroup] = groups;
+    const taken = { lines: [], labels: [] };
+    this._taken.set(lineGroup, taken);
     let line = null;
     if (mark.shape !== "text") {
       line = sketch({
@@ -440,39 +467,48 @@ export class ScreenMarks {
         hasEdge: true,
         scale: this._scale,
       });
-      group.add_child(line.actor);
+      lineGroup.add_child(line.actor);
+      taken.lines.push(line.path);
     }
     const label = mark.label
-      ? this._addLabel(group, monitor, mark, points)
+      ? this._addLabel(labelGroup, monitor, mark, points, words)
       : null;
+    if (label) taken.labels.push([label.x, label.y, label.width, label.height]);
     if (line || label)
-      drawWith(this._pen, line, label, () => [group.x, group.y]);
-    this._follow(group, boundsOf(points));
+      drawWith(this._pen, line, label, () => [lineGroup.x, lineGroup.y]);
+    this._follow(groups, boundsOf(points));
   }
 
-  _follow(group, bounds) {
+  _follow(groups, bounds) {
     const end = this._follower.add(
       bounds,
       (place) => {
-        group.visible = place !== null;
-        if (!place) return;
-        const { dx, dy, area } = place;
-        group.set_position(dx, dy);
-        if (area)
-          group.set_clip(
-            -dx,
-            area.top - dy,
-            global.stage.width,
-            Math.max(0, area.bottom - area.top),
-          );
-        else group.remove_clip();
+        for (const group of groups) {
+          group.visible = place !== null;
+          if (!place) continue;
+          const { dx, dy, area } = place;
+          group.set_position(dx, dy);
+          if (area)
+            group.set_clip(
+              -dx,
+              area.top - dy,
+              global.stage.width,
+              Math.max(0, area.bottom - area.top),
+            );
+          else group.remove_clip();
+        }
       },
-      () => group.destroy(),
+      () => {
+        for (const group of groups) group.destroy();
+      },
     );
-    group.connect("destroy", end);
+    groups[0].connect("destroy", () => {
+      this._taken.delete(groups[0]);
+      end();
+    });
   }
 
-  _addLabel(group, monitor, { shape, color, label: text }, points) {
+  _addLabel(group, monitor, { shape, color, label: text }, points, words) {
     const { label, measure } = textLabel(
       text,
       `background-color: ${css(color)}; color: white; border-radius: 99px; ` +
@@ -481,23 +517,27 @@ export class ScreenMarks {
     );
     const [width, height] = measure(group);
     const isOutline = ["circle", "box", "area"].includes(shape);
-    // A label belongs below an outline, but beside the middle of a line.
-    const middle = pointAt(pathOf(shape, points), 0.5);
-    const { left, right, top, bottom } = boundsOf(
-      isOutline ? points : [[middle.x, middle.y]],
-    );
     const gap = 12 * this._scale;
-    let [x, y] = [(left + right - width) / 2, bottom + gap];
-    if (shape === "text") y = top - height / 2;
-    else if (y + height > monitor.y + monitor.height) y = top - gap - height;
-    label.set_position(
-      Math.round(
-        Math.max(monitor.x, Math.min(x, monitor.x + monitor.width - width)),
-      ),
-      Math.round(
-        Math.max(monitor.y, Math.min(y, monitor.y + monitor.height - height)),
-      ),
-    );
+    let places;
+    if (shape === "text") {
+      const [[x, y]] = points;
+      // Claude has chosen this place.
+      places = [[x - width / 2, y - height / 2]];
+    } else if (isOutline) {
+      const gaps = [gap, gap / 2, 2 * gap];
+      places = besideOutline(boundsOf(points), width, height, gaps);
+    } else {
+      places = besideLine(pathOf(shape, points), width, height, gap);
+    }
+    const taken = [...this._taken.values()];
+    const [x, y] = freePlace(places, [width, height], {
+      sheet: [monitor.x, monitor.y, monitor.width, monitor.height],
+      margin: 0,
+      labels: taken.flatMap((other) => other.labels),
+      lines: taken.flatMap((other) => other.lines),
+      words: words.map(([x0, y0, x1, y1]) => [x0, y0, x1 - x0, y1 - y0]),
+    });
+    label.set_position(x, y);
     return label;
   }
 
@@ -516,7 +556,8 @@ export class ScreenMarks {
 
   clear() {
     this._layer.remove_all_transitions();
-    this._layer.destroy_all_children();
+    this._lines.destroy_all_children();
+    this._labels.destroy_all_children();
     this._layer.opacity = 255;
   }
 
@@ -786,8 +827,8 @@ export class PictureBoard {
       places = besideLine(pathOf(shape, points), width, height, gap);
     }
     const place = freePlace(places, [width, height], {
-      sheet: [this._width, this._height],
-      gap,
+      sheet: [0, 0, this._width, this._height],
+      margin: gap,
       labels: this._labels,
       lines: this._lines,
     });
