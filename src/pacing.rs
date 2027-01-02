@@ -12,6 +12,8 @@ const MAX_CUE_CHARS: usize = 18;
 const MIN_WORD_CHARS: usize = 4;
 /// The voice does not take exactly the same time for each letter.
 const CAUTION: f64 = 1.2;
+/// Even the shortest text takes the voice as long as this many letters more.
+const EFFORT_CHARS: f64 = 20.0;
 
 /// Cuts a long sentence behind its first comma, where a speaker pauses anyway.
 pub fn split_for_quick_start(sentence: &str) -> (&str, &str) {
@@ -33,7 +35,8 @@ pub fn split_for_quick_start(sentence: &str) -> (&str, &str) {
 /// How long the beginning has to wait so that the rest is ready when it ends. `took` is the time
 /// that the voice needed to prepare the beginning, and `length` how long that part sounds.
 pub fn wait_for_rest(beginning: &str, rest: &str, took: Duration, length: Duration) -> Duration {
-    let share = rest.chars().count() as f64 / beginning.chars().count().max(1) as f64;
+    let effort = |text: &str| text.chars().count() as f64 + EFFORT_CHARS;
+    let share = effort(rest) / effort(beginning);
     took.mul_f64(share * CAUTION).saturating_sub(length)
 }
 
@@ -183,7 +186,7 @@ mod tests {
 
     #[rstest]
     #[case::fast_computer(200, 0)]
-    #[case::slow_computer(2_000, 2_400 * 2 - 1_500)]
+    #[case::slow_computer(3_000, 4_800 - 1_500)]
     fn begins_later_if_the_rest_takes_long(#[case] took: u64, #[case] wait: u64) {
         let [took, length, wait] = [took, 1_500, wait].map(Duration::from_millis);
         let actual = wait_for_rest("Ten chars,", "and here are twenty.", took, length);

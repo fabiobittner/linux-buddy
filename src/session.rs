@@ -1410,7 +1410,8 @@ mod tests {
         }
         async fn speak(&self, text: &str, language: &str) -> Result<Sound> {
             self.0.note(format!("voice {language} {text}"));
-            tokio::time::sleep(self.0.voice_takes * text.len() as u32).await;
+            // Like the real voice, it is not much faster with a short text.
+            tokio::time::sleep(self.0.voice_takes * (20 + text.len() as u32)).await;
             // Every sentence takes three seconds.
             let rate = text.len() as u32;
             Ok(Sound {
@@ -1620,8 +1621,8 @@ mod tests {
 
     #[rstest]
     #[case::fast(0, 0.0)]
-    // The beginning takes 3 s to prepare and 3 s to hear, and the rest takes 6 s with caution.
-    #[case::slow(100, 6.1)]
+    // The beginning takes 5 s to prepare and 3 s to hear, and the rest takes 8.5 s with caution.
+    #[case::slow(100, 10.5)]
     #[tokio::test(start_paused = true)]
     async fn a_split_sentence_has_no_pause_and_draws_at_the_right_words(
         #[case] voice_takes: u64,

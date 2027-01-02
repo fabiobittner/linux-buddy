@@ -13,7 +13,9 @@ use super::{SpeechToText, TextToSpeech};
 use crate::audio::{Sound, from_floats, to_floats};
 
 /// More threads barely help, and the rest of the desktop stays responsive.
-const MAX_THREADS: usize = 4;
+const RECOGNITION_THREADS: usize = 4;
+/// Four take almost twice as long on a processor with only two fast cores.
+const VOICE_THREADS: usize = 2;
 /// Languages that the voice model knows. Anything else is read with the English rules.
 const VOICE_LANGUAGES: [&str; 31] = [
     "ar", "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hi", "hr", "hu", "id", "it",
@@ -21,8 +23,8 @@ const VOICE_LANGUAGES: [&str; 31] = [
 ];
 const FALLBACK_LANGUAGE: &str = "en";
 
-fn threads() -> i32 {
-    std::thread::available_parallelism().map_or(2, |count| count.get().min(MAX_THREADS)) as i32
+fn threads(most: usize) -> i32 {
+    std::thread::available_parallelism().map_or(2, |count| count.get().min(most)) as i32
 }
 
 fn file(folder: &Path, name: &str) -> Option<String> {
@@ -43,7 +45,7 @@ impl Parakeet {
         };
         config.model_config.tokens = file(folder, "tokens.txt");
         config.model_config.model_type = Some("nemo_transducer".into());
-        config.model_config.num_threads = threads();
+        config.model_config.num_threads = threads(RECOGNITION_THREADS);
         let recognizer =
             OfflineRecognizer::create(&config).context("could not load the speech recognition")?;
         Ok(Self(Arc::new(recognizer)))
@@ -110,7 +112,7 @@ impl Supertonic {
         let config = OfflineTtsConfig {
             model: OfflineTtsModelConfig {
                 supertonic,
-                num_threads: threads(),
+                num_threads: threads(VOICE_THREADS),
                 ..OfflineTtsModelConfig::default()
             },
             ..OfflineTtsConfig::default()
