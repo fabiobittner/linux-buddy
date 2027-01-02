@@ -55,6 +55,10 @@ them with `--no-verify`. GitHub repeats the checks for each pull request.
 - **Extension:** when its interface to the app changes, count up `VERSION` in
   `extension/extension.js` and `OVERLAY_VERSION` in `src/desktop/gnome.rs`. They
   must be the same.
+- **New features:** when you add or change something that people can see or
+  hear, add or update its part in "Test every feature…" of the settings, in
+  [`src/selftest.rs`](src/selftest.rs). If it doesn't fit there, say why in the
+  pull request.
 - **Licenses:** new files are under the license of the project. If you add
   something from others, name its author and license in `REUSE.toml`, and get
   the license text with `reuse download --all`.
