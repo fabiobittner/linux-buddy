@@ -2,8 +2,9 @@
 //! microphone and voice, but with answers written in advance. Claude itself is tested apart, with a
 //! made-up picture. The report names durations and results, never anything from the user's screen.
 
+mod guides;
+
 use std::{
-    collections::VecDeque,
     fmt::Write as _,
     sync::{
         Arc, Mutex, PoisonError,
@@ -14,17 +15,20 @@ use std::{
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
+use futures_util::FutureExt;
 use image::imageops::FilterType;
 use tokio::{
     sync::{Notify, mpsc, oneshot},
     time::{Instant, timeout},
 };
 
+pub use guides::{LAST_LINE, SPOT_COLORS, TITLE};
+
 use crate::{
     answer::{AnswerEngine, AnswerError, Claude, Exchange},
     checks::{Check, check_microphone},
     desktop::{Desktop, Phase, gnome::Gnome},
-    page::Unread,
+    page::{Page, Unread},
     reply::{ReplyParser, ReplyPart},
     screen::Screen,
     session::{Command, Event, Parts},
@@ -37,6 +41,8 @@ const PATIENCE: Duration = Duration::from_secs(60);
 const OFFER_TIME: Duration = Duration::from_secs(14);
 /// How long the finished picture stays.
 const LOOK_TIME: Duration = Duration::from_secs(4);
+/// Enough for the conversation to stop.
+const STOP_TIME: Duration = Duration::from_secs(2);
 const TEST_SCREEN: &[u8] = include_bytes!("../data/test-screen.png");
 const VOICE_QUESTION: &str = "Where can I change the sound volume?";
 const DICTATION: &str = "This is a test of the dictation.";
@@ -52,16 +58,102 @@ const HAIKU: &str = "claude-haiku-5-5";
 /// What the test window shows, and what it asks for.
 #[derive(Debug)]
 pub enum Update {
-    /// The test works on its own.
-    Busy(String),
-    /// Something to do. The user can skip it.
-    Todo(String, Arc<Notify>),
+    /// The next part begins. The user can skip it at any time.
+    Part(String, Arc<Notify>),
+    /// What happens now, or what the user has to do.
+    Todo(String),
     Question(String, oneshot::Sender<bool>),
     /// Puts the cursor into the text field and sends what arrives there.
     WantText(oneshot::Sender<String>),
+    Practice(Practice),
     Finished(String),
     /// The test could not start.
     Problem(String),
+}
+
+/// Something in the test window to try a guide on.
+#[derive(Debug)]
+pub enum Practice {
+    /// A long list with a colored spot near its beginning and another one at its end.
+    List,
+    /// A page that is not there yet.
+    Loading,
+    /// Looks like a terminal, but runs nothing.
+    Terminal {
+        command: &'static str,
+        /// The user has typed the command and pressed Enter.
+        started: oneshot::Sender<()>,
+        /// Its output is complete.
+        finished: oneshot::Sender<()>,
+    },
+}
+
+/// What the user can skip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Basics,
+    Question,
+    Suggestion,
+    Board,
+    Circle,
+    Stop,
+    Steps,
+    Follow,
+    Scroll,
+    Loading,
+    Command,
+    WholePage,
+    Menu,
+    Dictation,
+    Claude,
+}
+
+impl Part {
+    const ALL: [Self; 15] = [
+        Self::Basics,
+        Self::Question,
+        Self::Suggestion,
+        Self::Board,
+        Self::Circle,
+        Self::Stop,
+        Self::Steps,
+        Self::Follow,
+        Self::Scroll,
+        Self::Loading,
+        Self::Command,
+        Self::WholePage,
+        Self::Menu,
+        Self::Dictation,
+        Self::Claude,
+    ];
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Basics => "Microphone, screen and speech",
+            Self::Question => "Question by voice",
+            Self::Suggestion => "Suggested question",
+            Self::Board => "Picture board",
+            Self::Circle => "Circling while speaking",
+            Self::Stop => "Stopping an answer",
+            Self::Steps => "Step by step",
+            Self::Follow => "Marks that stay on their target",
+            Self::Scroll => "Scrolling when asked",
+            Self::Loading => "Waiting for a page",
+            Self::Command => "Typing a command",
+            Self::WholePage => "Reading a whole page",
+            Self::Menu => "Menu in the top bar",
+            Self::Dictation => "Dictation",
+            Self::Claude => "Claude",
+        }
+    }
+
+    /// Whether it asks a question, which comes with a picture of the screen.
+    fn needs_screenshots(self) -> bool {
+        !matches!(
+            self,
+            Self::Basics | Self::WholePage | Self::Menu | Self::Dictation | Self::Claude
+        )
+    }
 }
 
 /// Everything that the test works with.
@@ -76,6 +168,8 @@ pub struct Bench {
     pub recent: Vec<Times>,
     pub talk_key: String,
     pub dictation_key: String,
+    /// Whether the icon in the top bar is switched on.
+    pub has_icon: bool,
 }
 
 /// Makes an engine for a model.
@@ -86,17 +180,32 @@ pub struct ClaudeBench {
     pub engine: EngineMaker,
 }
 
+/// Writes the answer to the question with this number, counted from 0, about these screens.
+type Writer = Arc<dyn Fn(usize, &[Screen]) -> String + Send + Sync>;
+
 /// Gives the answers that were written in advance, one after the other.
-#[derive(Clone, Default)]
-struct Script {
-    answers: Arc<Mutex<VecDeque<String>>>,
-    has_seen_circle: Arc<AtomicBool>,
+#[derive(Clone)]
+struct Script(Arc<Mutex<(usize, Writer)>>);
+
+impl Default for Script {
+    fn default() -> Self {
+        let writer: Writer = Arc::new(|_, _| String::new());
+        Self(Arc::new(Mutex::new((0, writer))))
+    }
 }
 
 impl Script {
-    fn set(&self, answers: &[&str]) {
-        *self.answers.lock().unwrap_or_else(PoisonError::into_inner) =
-            answers.iter().map(|answer| (*answer).to_owned()).collect();
+    fn set(&self, writer: impl Fn(usize, &[Screen]) -> String + Send + Sync + 'static) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = (0, Arc::new(writer));
+    }
+
+    fn next(&self, screens: &[Screen]) -> String {
+        let (number, writer) = {
+            let mut script = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            script.0 += 1;
+            (script.0 - 1, Arc::clone(&script.1))
+        };
+        writer(number, screens)
     }
 }
 
@@ -110,24 +219,10 @@ impl AnswerEngine for Script {
         _: Option<Unread<'_>>,
         text: mpsc::Sender<String>,
     ) -> Result<(), AnswerError> {
-        let has_circle = screens.iter().any(|screen| screen.circled.is_some());
-        self.has_seen_circle.store(has_circle, Ordering::Relaxed);
-        let answer = self
-            .answers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .pop_front();
-        let answer = answer.unwrap_or_else(|| "[LANG:en]This part of the test is over.".into());
         // A closed channel means that the user moved on.
-        text.send(answer).await.ok();
+        text.send(self.next(screens)).await.ok();
         Ok(())
     }
-}
-
-enum Waited<T> {
-    Found(T),
-    Skipped,
-    TooLong,
 }
 
 impl Bench {
@@ -135,12 +230,7 @@ impl Bench {
     pub async fn run(mut self) -> String {
         let mut report = format!("Linux Buddy {} test report\n", env!("CARGO_PKG_VERSION"));
         self.add_recent(&mut report);
-        self.update(Update::Busy("Checking the parts…".to_owned()))
-            .await;
-        self.check_parts(&mut report).await;
-        self.check_voice(&mut report).await;
         let script = Script::default();
-        let width_and_height = self.check_screenshots(&mut report).await;
         let parts = Parts {
             desktop: Arc::clone(&self.real.desktop),
             audio: Arc::clone(&self.real.audio),
@@ -150,32 +240,88 @@ impl Bench {
             has_captions: true,
             reads_pages: false,
         };
-        if self
-            .session
-            .send(Command::Use(Arc::new(parts)))
-            .await
-            .is_err()
-        {
+        if !self.send(Command::Use(Arc::new(parts))).await {
             return report + "The conversation stopped.\n";
         }
-        if let Some((width, height)) = width_and_height {
-            self.test_question(&script, width, height, &mut report)
-                .await;
-            self.test_circle(&script, &mut report).await;
-            self.test_guide(&script, width, &mut report).await;
+        let may_take_screenshots = self.gnome.may_take_screenshots().await;
+        let mut parts = Vec::new();
+        for part in Part::ALL {
+            match self.obstacle(part, may_take_screenshots) {
+                Some(reason) => line(&mut report, part.title(), reason),
+                None => parts.push(part),
+            }
         }
-        self.test_dictation(&mut report).await;
-        if let Some(claude) = self.claude.take() {
-            self.test_claude(&claude, &mut report).await;
+        for (index, part) in parts.iter().enumerate() {
+            let title = format!("{} of {}: {}", index + 1, parts.len(), part.title());
+            let skip = Arc::new(Notify::new());
+            self.update(Update::Part(title, Arc::clone(&skip))).await;
+            let is_skipped = tokio::select! {
+                () = skip.notified() => true,
+                () = self.test(*part, &script, &mut report) => false,
+            };
+            if is_skipped {
+                line(&mut report, part.title(), "skipped");
+            }
+            self.calm_down().await;
         }
         report
     }
 
-    async fn say(&self, text: &str) -> Arc<Notify> {
-        let skip = Arc::new(Notify::new());
-        self.update(Update::Todo(text.to_owned(), Arc::clone(&skip)))
-            .await;
-        skip
+    /// Why a part can't be tested.
+    fn obstacle(&self, part: Part, may_take_screenshots: bool) -> Option<&'static str> {
+        match part {
+            _ if part.needs_screenshots() && !may_take_screenshots => {
+                Some("not tested, because screenshots are not allowed yet")
+            }
+            Part::WholePage if !self.real.reads_pages => Some("switched off in the settings"),
+            Part::Menu if !self.has_icon => Some("the icon is switched off in the settings"),
+            Part::Dictation if self.dictation_key.is_empty() => Some("no key is set"),
+            Part::Claude if self.claude.is_none() => Some("not chosen"),
+            _ => None,
+        }
+    }
+
+    async fn test(&mut self, part: Part, script: &Script, report: &mut String) {
+        match part {
+            Part::Basics => self.test_basics(report).await,
+            Part::Question => self.test_question(script, report).await,
+            Part::Suggestion => self.test_suggestion(script, report).await,
+            Part::Board => self.test_board(script, report).await,
+            Part::Circle => self.test_circle(script, report).await,
+            Part::Stop => self.test_stop(script, report).await,
+            Part::Steps => self.test_steps(script, report).await,
+            Part::Follow => self.test_follow(script, report).await,
+            Part::Scroll => self.test_scroll(script, report).await,
+            Part::Loading => self.test_loading(script, report).await,
+            Part::Command => self.test_command(script, report).await,
+            Part::WholePage => self.test_whole_page(report).await,
+            Part::Menu => self.test_menu(report).await,
+            Part::Dictation => self.test_dictation(report).await,
+            Part::Claude => self.test_claude(report).await,
+        }
+    }
+
+    /// Returns whether the conversation still runs.
+    async fn send(&self, command: Command) -> bool {
+        self.session.send(command).await.is_ok()
+    }
+
+    /// Asks a question for which the script has the answer.
+    async fn start(&mut self, question: &str) {
+        while self.events.try_recv().is_ok() {}
+        self.send(Command::Ask(question.to_owned())).await;
+    }
+
+    /// Takes away what a part has left on the screen, also when it was skipped halfway.
+    async fn calm_down(&mut self) {
+        while self.events.try_recv().is_ok() {}
+        self.send(Command::Cancel).await;
+        self.wait_for(STOP_TIME, is_idle).await;
+        while self.events.try_recv().is_ok() {}
+    }
+
+    async fn say(&self, text: &str) {
+        self.update(Update::Todo(text.to_owned())).await;
     }
 
     async fn update(&self, update: Update) {
@@ -204,6 +350,14 @@ impl Bench {
         for times in &self.recent {
             line(report, "Earlier answer", &describe(times));
         }
+    }
+
+    async fn test_basics(&self, report: &mut String) {
+        self.say("This part runs by itself. It takes a few seconds.")
+            .await;
+        self.check_parts(report).await;
+        self.check_voice(report).await;
+        self.check_screenshots(report).await;
     }
 
     async fn check_parts(&self, report: &mut String) {
@@ -251,13 +405,10 @@ impl Bench {
         }
     }
 
-    /// Returns the size of the first screen.
-    async fn check_screenshots(&self, report: &mut String) -> Option<(u32, u32)> {
-        let mut size = None;
+    async fn check_screenshots(&self, report: &mut String) {
         for _ in 0..2 {
             let start = Instant::now();
             let result = self.gnome.capture().await.map(|screens| {
-                size = screens.first().map(|screen| (screen.width, screen.height));
                 let sizes = screens.iter().map(|screen| {
                     format!(
                         "{}x{} {} KB",
@@ -271,97 +422,98 @@ impl Bench {
             });
             line(report, "Picture of the screen", &outcome(result));
         }
-        size
     }
 
-    async fn test_question(&mut self, script: &Script, w: u32, h: u32, report: &mut String) {
-        let (x, y) = (w / 2, h / 2);
-        script.set(&[
-            &format!(
+    async fn test_question(&mut self, script: &Script, report: &mut String) {
+        script.set(|_, screens| {
+            let (w, h) = screens
+                .first()
+                .map_or((0, 0), |screen| (screen.width, screen.height));
+            let (x, y) = (w / 2, h / 2);
+            format!(
                 "[LANG:en][POINT:{x},{y}:Middle:screen1]I heard you, and I am pointing at the \
                  middle of your screen. [DRAW:circle|{x},{y},{r},{r}|red|Circle|screen1]\
                  [DRAW:arrow|{a},{y},{b},{y}|green|Arrow|screen1]Now I draw a red circle and a \
-                 green arrow. [SUGGEST:{SUGGESTION}]",
+                 green arrow.",
                 r = h / 6,
                 a = w / 10,
                 b = w / 2 - h / 5,
-            ),
-            BOARD_ANSWER,
-        ]);
-        let todo = format!(
+            )
+        });
+        self.say(&format!(
             "Hold your key to ask ({}) and say: “{VOICE_QUESTION}” Then let go.",
             self.talk_key
-        );
-        let skip = self.say(&todo).await;
-        let heard = self.wait(&skip, |event| match event {
+        ))
+        .await;
+        let heard = self.wait(|event| match event {
             Event::Heard(text) => Some(likeness(VOICE_QUESTION, text)),
             _ => None,
         });
+        let name = Part::Question.title();
         let Some(share) = heard.await else {
-            line(report, "Question by voice", "skipped, or nothing was heard");
+            line(report, name, "nothing was heard");
             return;
         };
-        let times = self.wait_for_times(&skip).await;
+        let times = self.wait_for_times().await;
         line(
             report,
-            "Question by voice",
+            name,
             &format!("{share}% of the words right, {times}"),
         );
-
-        let skip = self
-            .say(&format!(
-                "Now click “{SUGGESTION}” at the bottom of the screen."
-            ))
+        let seen = self
+            .ask(
+                "Did you hear the voice, and see the arrow in the middle, the red circle, the \
+                 green arrow, and the text at the bottom?",
+            )
             .await;
+        line(report, "Voice, arrow, marks and captions seen", seen);
+        let seen = self
+            .ask("And while you spoke: was the arrow a sound wave that moved with your voice?")
+            .await;
+        line(report, "Sound wave seen", seen);
+    }
+
+    async fn test_suggestion(&mut self, script: &Script, report: &mut String) {
+        script.set(|number, _| match number {
+            0 => format!(
+                "[LANG:en]You can click on the question that appears now. [SUGGEST:{SUGGESTION}]"
+            ),
+            _ => "[LANG:en]That click worked.".to_owned(),
+        });
+        self.say(&format!(
+            "Click “{SUGGESTION}” at the bottom of the screen, as soon as it appears."
+        ))
+        .await;
+        self.start("Test the suggestions").await;
         // They vanish after a while, but reading what to do takes time too.
         let suggestions = [SUGGESTION.to_owned()];
         let mut has_clicked = false;
         for _ in 0..4 {
-            let clicked = self.wait_for(OFFER_TIME, &skip, |event| match event {
-                Event::Heard(text) => Some(text == SUGGESTION),
-                _ => None,
+            let clicked = self.wait_for(OFFER_TIME, |event| {
+                matches!(event, Event::Heard(text) if text == SUGGESTION).then_some(())
             });
-            match clicked.await {
-                Waited::Found(is_right) => has_clicked = is_right,
-                Waited::Skipped => (),
-                Waited::TooLong => {
-                    if let Err(error) = self.gnome.suggest(&suggestions).await {
-                        tracing::warn!("could not show the suggestion again: {error:#}");
-                    }
-                    continue;
-                }
+            has_clicked = clicked.await.is_some();
+            if has_clicked {
+                break;
             }
-            break;
+            if let Err(error) = self.gnome.suggest(&suggestions).await {
+                tracing::warn!("could not show the suggestion again: {error:#}");
+            }
         }
         let state = if has_clicked {
+            self.wait(is_idle).await;
             "works"
         } else {
             "was not clicked"
         };
-        line(report, "Suggested question", state);
-        self.test_board(has_clicked, report).await;
-        let seen = self
-            .ask(
-                "And before the picture: did you hear the voice, and see the arrow in the middle, \
-                 the red circle, the green arrow, and the text at the bottom?",
-            )
-            .await;
-        line(report, "Voice, arrow, marks and captions seen", seen);
+        line(report, Part::Suggestion.title(), state);
     }
 
-    /// The board opens as the answer to the suggested question.
-    async fn test_board(&mut self, is_open: bool, report: &mut String) {
-        if !is_open
-            && self
-                .session
-                .send(Command::Ask(SUGGESTION.to_owned()))
-                .await
-                .is_err()
-        {
-            return;
-        }
-        let skip = self.say("Look at the picture that builds up.").await;
-        self.wait_for_times(&skip).await;
+    async fn test_board(&mut self, script: &Script, report: &mut String) {
+        script.set(|_, _| BOARD_ANSWER.to_owned());
+        self.say("Look at the picture that builds up.").await;
+        self.start("Show me the picture").await;
+        self.wait_for_times().await;
         // The board may cover the buttons of the test.
         tokio::time::sleep(LOOK_TIME).await;
         if let Err(error) = self.gnome.close_board().await {
@@ -373,120 +525,103 @@ impl Bench {
                  arrow, and could you read all the labels?",
             )
             .await;
-        line(report, "Picture board", seen);
+        line(report, Part::Board.title(), seen);
     }
 
     async fn test_circle(&mut self, script: &Script, report: &mut String) {
-        script.set(&["[LANG:en]Thank you."]);
-        let todo = format!(
+        let has_circle = Arc::new(AtomicBool::new(false));
+        let found = Arc::clone(&has_circle);
+        script.set(move |_, screens| {
+            let has_circle = screens.iter().any(|screen| screen.circled.is_some());
+            found.store(has_circle, Ordering::Relaxed);
+            "[LANG:en]Thank you.".to_owned()
+        });
+        self.say(&format!(
             "Hold your key to ask ({}), draw a circle around these words with the mouse, and say: \
              “What is this?” Then let go.",
             self.talk_key
-        );
-        let skip = self.say(&todo).await;
-        while self.events.try_recv().is_ok() {}
-        let answered = self.wait(&skip, |event| {
-            matches!(event, Event::Timed(_)).then_some(())
-        });
+        ))
+        .await;
+        let answered = self.wait(|event| matches!(event, Event::Timed(_)).then_some(()));
         let state = match answered.await {
-            None => "skipped, or nothing was heard",
-            Some(()) if script.has_seen_circle.load(Ordering::Relaxed) => "found the circle",
+            None => "nothing was heard",
+            Some(()) if has_circle.load(Ordering::Relaxed) => "found the circle",
             Some(()) => "did NOT find the circle",
         };
-        line(report, "Circling while speaking", state);
-        self.wait(&skip, |event| {
-            (*event == Event::Phase(Phase::Idle)).then_some(())
-        })
-        .await;
+        line(report, Part::Circle.title(), state);
     }
 
-    async fn test_guide(&mut self, script: &Script, width: u32, report: &mut String) {
-        script.set(&[
-            &format!(
-                "[LANG:en][POINT:{},14:Clock:screen1][NEXT]Click on the clock at the top of the \
-                 screen, right now, while I am still talking. I will simply go on talking until \
-                 you have clicked, because this is the part that did not work before. You do not \
-                 have to wait until I am done, so please do not be polite.",
-                width / 2
-            ),
-            "[LANG:en]Well done, that click counted.",
-        ]);
-        let skip = self
-            .say("Click where the arrow points, while Linux Buddy is still talking.")
+    async fn test_stop(&mut self, script: &Script, report: &mut String) {
+        script.set(|_, _| TALKATIVE_ANSWER.to_owned());
+        self.say(&format!(
+            "Linux Buddy talks now. Stop it with a short tap on your key to ask ({}).",
+            self.talk_key
+        ))
+        .await;
+        self.start("Talk until I stop you").await;
+        // The question itself is heard as well.
+        self.wait(|event| matches!(event, Event::Heard(_)).then_some(()))
             .await;
-        while self.events.try_recv().is_ok() {}
-        if self
-            .session
-            .send(Command::Ask("Test the steps".to_owned()))
-            .await
-            .is_err()
-        {
-            return;
-        }
-        let mut has_waited = false;
-        let mut has_spoken = false;
-        let clicked = self.wait(&skip, |event| match event {
-            Event::Phase(Phase::Speaking) => {
-                has_spoken = true;
+        let mut has_tapped = false;
+        let stopped = self.wait(|event| match event {
+            Event::Phase(Phase::Listening) => {
+                has_tapped = true;
                 None
             }
-            Event::Phase(Phase::Waiting) => {
-                has_waited = true;
-                None
+            Event::Phase(Phase::Idle) if has_tapped => Some("a tap stopped it"),
+            Event::Phase(Phase::Thinking) if has_tapped => {
+                Some("the key was held too long for a tap")
             }
-            Event::Phase(Phase::Thinking) if has_spoken => Some(()),
+            Event::Timed(_) => Some("nobody tapped the key before the end"),
             _ => None,
         });
-        if clicked.await.is_none() {
-            line(report, "Step by step", "no click arrived");
-            self.session.send(Command::Cancel).await.ok();
-            return;
-        }
-        let when = if has_waited {
-            "only after the voice"
-        } else {
-            "during the voice"
-        };
-        let times = self.wait_for_times(&skip).await;
-        line(
-            report,
-            "Step by step",
-            &format!("click counted {when}, then {times}"),
-        );
-        self.wait(&skip, |event| {
-            (*event == Event::Phase(Phase::Idle)).then_some(())
-        })
-        .await;
+        let state = stopped.await.unwrap_or("did NOT stop");
+        line(report, Part::Stop.title(), state);
+    }
+
+    async fn test_menu(&mut self, report: &mut String) {
+        let seen = self
+            .ask(
+                "Click the icon of Linux Buddy in the top bar. Does a menu open, with Settings, \
+                 Usage and Quit?",
+            )
+            .await;
+        line(report, Part::Menu.title(), seen);
     }
 
     async fn test_dictation(&mut self, report: &mut String) {
-        if self.dictation_key.is_empty() {
-            line(report, "Dictation", "no key is set");
-            return;
-        }
         let todo = format!(
             "Hold your key to dictate ({}) and say: “{DICTATION}” \
              The text should appear in the field below.",
             self.dictation_key
         );
-        let skip = self.say(&todo).await;
+        self.say(&todo).await;
         let (text, arrived) = oneshot::channel();
         self.update(Update::WantText(text)).await;
         while self.events.try_recv().is_ok() {}
-        let state = tokio::select! {
-            result = timeout(PATIENCE, arrived) => match result {
-                Ok(Ok(text)) => format!("{}% of the words right", likeness(DICTATION, &text)),
-                _ => missing_dictation(std::iter::from_fn(|| self.events.try_recv().ok())),
-            },
-            () = skip.notified() => "skipped".to_owned(),
+        let name = Part::Dictation.title();
+        let Ok(Ok(text)) = timeout(PATIENCE, arrived).await else {
+            let state = missing_dictation(std::iter::from_fn(|| self.events.try_recv().ok()));
+            line(report, name, &state);
+            return;
         };
-        line(report, "Dictation", &state);
+        line(report, name, &compare_dictation(&text));
+        let seen = self
+            .ask(&format!(
+                "This text arrived in the field: “{}” Is that what you said?",
+                text.trim()
+            ))
+            .await;
+        line(report, "Dictated text is what was said", seen);
     }
 
-    async fn test_claude(&self, claude: &ClaudeBench, report: &mut String) {
-        self.update(Update::Busy(
-            "Asking Claude about a made-up picture. This takes about a minute.".to_owned(),
-        ))
+    async fn test_claude(&self, report: &mut String) {
+        let Some(claude) = &self.claude else {
+            return;
+        };
+        self.say(
+            "This part runs by itself. Claude gets a made-up picture, and needs about a minute.",
+        )
         .await;
         let screen = match test_screen(TEST_SCREEN_WIDTH) {
             Ok(screen) => screen,
@@ -527,40 +662,37 @@ impl Bench {
             if index == 0 {
                 let result = draw(&engine, &screen).await;
                 line(report, &format!("{title}, picture"), &outcome(result));
+                let result = read_page(&engine, &screen).await;
+                line(report, &format!("{title}, whole page"), &outcome(result));
+                let result = wish(&engine, &screen).await;
+                line(report, &format!("{title}, answer style"), &outcome(result));
             }
         }
     }
 
-    /// Waits for an event that matters. `None` if the user skips or takes too long.
-    async fn wait<T>(&mut self, skip: &Notify, find: impl FnMut(&Event) -> Option<T>) -> Option<T> {
-        match self.wait_for(PATIENCE, skip, find).await {
-            Waited::Found(found) => Some(found),
-            Waited::Skipped | Waited::TooLong => None,
-        }
+    /// Waits for an event that matters. `None` if the user takes too long.
+    async fn wait<T>(&mut self, find: impl FnMut(&Event) -> Option<T>) -> Option<T> {
+        self.wait_for(PATIENCE, find).await
     }
 
     async fn wait_for<T>(
         &mut self,
         patience: Duration,
-        skip: &Notify,
         mut find: impl FnMut(&Event) -> Option<T>,
-    ) -> Waited<T> {
+    ) -> Option<T> {
         let search = async {
             while let Some(event) = self.events.recv().await {
                 if let Some(found) = find(&event) {
-                    return Waited::Found(found);
+                    return Some(found);
                 }
             }
-            Waited::Skipped
+            None
         };
-        tokio::select! {
-            found = timeout(patience, search) => found.unwrap_or(Waited::TooLong),
-            () = skip.notified() => Waited::Skipped,
-        }
+        timeout(patience, search).await.ok().flatten()
     }
 
-    async fn wait_for_times(&mut self, skip: &Notify) -> String {
-        let times = self.wait(skip, |event| match event {
+    async fn wait_for_times(&mut self) -> String {
+        let times = self.wait(|event| match event {
             Event::Timed(times) => Some(describe(times)),
             _ => None,
         });
@@ -569,6 +701,18 @@ impl Bench {
             .unwrap_or_else(|| "it did not finish".to_owned())
     }
 }
+
+fn is_idle(event: &Event) -> Option<()> {
+    (*event == Event::Phase(Phase::Idle)).then_some(())
+}
+
+const TALKATIVE_ANSWER: &str = "[LANG:en]Please stop me with a short tap on your key. \
+    Until then, I simply go on talking, and I have a lot to say about nothing at all. \
+    The sun comes up in the morning, and it goes down again in the evening. \
+    Water is wet, stones are hard, and most cats do what they want. \
+    A week has seven days, and after the last one it starts all over again. \
+    If you can still hear this, the tap has not arrived, or you like to listen to me. \
+    This was the last thing that I had to say.";
 
 const BOARD_ANSWER: &str = "[LANG:en][BOARD:Test picture]\
     [DRAW:box|60,100,240,180|blue fill|Box|board]\
@@ -638,7 +782,12 @@ pub async fn ask_about_test_screen(engine: &Claude, width: u32) -> Result<Vec<St
 }
 
 /// Collects a whole answer and the time to its first word, its first sentence and its end.
-async fn listen(engine: &Claude, question: &str, screen: &Screen) -> Result<(String, String)> {
+async fn listen(
+    engine: &Claude,
+    question: &str,
+    screen: &Screen,
+    page: Option<Unread<'_>>,
+) -> Result<(String, String)> {
     let start = Instant::now();
     let (sender, mut pieces) = mpsc::channel::<String>(64);
     let mut parser = ReplyParser::default();
@@ -656,7 +805,7 @@ async fn listen(engine: &Claude, question: &str, screen: &Screen) -> Result<(Str
         Ok(())
     };
     let screens = std::slice::from_ref(screen);
-    tokio::try_join!(engine.answer(question, screens, &[], None, sender), reading)?;
+    tokio::try_join!(engine.answer(question, screens, &[], page, sender), reading)?;
     let end = start.elapsed();
     let seconds = |time: Option<Duration>| time.unwrap_or(end).as_secs_f64();
     let times = format!(
@@ -676,7 +825,7 @@ fn parts(answer: &str) -> Vec<ReplyPart> {
 }
 
 async fn examine(engine: &Claude, case: &Case, screen: &Screen) -> Result<String> {
-    let (answer, times) = listen(engine, case.question, screen).await?;
+    let (answer, times) = listen(engine, case.question, screen, None).await?;
     Ok(format!("{times}; {}", judge(case, &answer, screen.width)))
 }
 
@@ -720,7 +869,7 @@ fn judge(case: &Case, answer: &str, width: u32) -> String {
 /// The answer goes into the report, so that the picture can be looked at later. It is about a heat
 /// pump and nothing else.
 async fn draw(engine: &Claude, screen: &Screen) -> Result<String> {
-    let (answer, times) = listen(engine, "Show me how a heat pump works.", screen).await?;
+    let (answer, times) = listen(engine, "Show me how a heat pump works.", screen, None).await?;
     let written = answer.matches("[DRAW:").count();
     let parts = parts(&answer);
     let usable = parts
@@ -735,6 +884,51 @@ async fn draw(engine: &Claude, screen: &Screen) -> Result<String> {
     Ok(format!(
         "{times}; {board}, {usable} of {written} drawings usable\n{answer}"
     ))
+}
+
+/// The answer is only in the text of a made-up page, and not in the picture.
+async fn read_page(engine: &Claude, screen: &Screen) -> Result<String> {
+    let rules = (1..=100).map(|number| format!("Rule {number}: Goods come back within a month.\n"));
+    let page = Page {
+        title: "Shop rules".to_owned(),
+        text: rules.collect::<String>() + "The refund code is MARMALADE 42.\n",
+        is_cut: false,
+    };
+    let page = async { Ok(page) }.boxed();
+    let question = "What is the refund code on this page?";
+    let (answer, times) = listen(engine, question, screen, Some(page)).await?;
+    let state = if answer.to_lowercase().contains("marmalade") {
+        "found the answer"
+    } else {
+        "did NOT find the answer"
+    };
+    Ok(format!("{times}; {state}"))
+}
+
+/// Only looks at the answer. The wish does not get into the settings.
+async fn wish(engine: &Claude, screen: &Screen) -> Result<String> {
+    let question = "From now on, please give me shorter answers.";
+    let (answer, times) = listen(engine, question, screen, None).await?;
+    let is_noted = |part: &ReplyPart| matches!(part, ReplyPart::Style(style) if !style.is_empty());
+    let state = if parts(&answer).iter().any(is_noted) {
+        "noted the wish"
+    } else {
+        "did NOT note the wish"
+    };
+    Ok(format!("{times}; {state}"))
+}
+
+/// Only shows the words if some of them differ.
+fn compare_dictation(text: &str) -> String {
+    let share = likeness(DICTATION, text);
+    let result = format!("{share}% of the words right");
+    if share == 100 {
+        return result;
+    }
+    format!(
+        "{result}, expected “{DICTATION}”, understood “{}”",
+        text.trim()
+    )
 }
 
 /// Says how far a dictation got whose text never reached the field.
@@ -810,6 +1004,16 @@ mod tests {
         #[case] expected: &str,
     ) {
         assert!(missing_dictation(events.into_iter()).starts_with(expected));
+    }
+
+    #[test]
+    fn shows_only_a_dictation_that_differs() {
+        assert_eq!(compare_dictation(DICTATION), "100% of the words right");
+        assert_eq!(
+            compare_dictation("This is a test of the station. "),
+            "85% of the words right, expected “This is a test of the dictation.”, understood “This \
+             is a test of the station.”"
+        );
     }
 
     #[test]

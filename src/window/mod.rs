@@ -1,6 +1,7 @@
 //! The settings, with the setup and the usage, and the about dialog.
 
 mod checks;
+mod practice;
 mod test;
 
 use std::{cell::Cell, rc::Rc};

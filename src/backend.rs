@@ -579,6 +579,7 @@ impl Backend {
             recent,
             talk_key: keys.talk,
             dictation_key: keys.dictate,
+            has_icon: self.config.look.top_bar_icon,
         };
         let (session, observer) = (self.session.clone(), Arc::clone(&self.observer));
         let updates = self.updates.clone();
