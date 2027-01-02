@@ -200,7 +200,8 @@ fn voice_choice() -> (adw::PreferencesRow, [adw::ToggleGroup; 2]) {
     area.append(&text_label("Voice"));
     let bars = VOICES.map(|(who, voices)| {
         let bar = adw::ToggleGroup::builder()
-            .homogeneous(true)
+            // Each part is as wide as its name needs, so that all of them fit into a narrow window.
+            .can_shrink(false)
             .css_classes(["voices"])
             .build();
         for voice in voices {
@@ -288,7 +289,6 @@ fn key_entry(
     area
 }
 
-/// Scrolls sideways only where large text needs more room than a narrow window has.
 fn scrolled(sections: &[&gtk::Widget]) -> gtk::ScrolledWindow {
     let page = vertical(SPACING * 2);
     page.set_margin_top(MARGIN);
@@ -302,7 +302,10 @@ fn scrolled(sections: &[&gtk::Widget]) -> gtk::ScrolledWindow {
         .maximum_size(PAGE_WIDTH)
         .child(&page)
         .build();
-    gtk::ScrolledWindow::builder().child(&clamp).build()
+    gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&clamp)
+        .build()
 }
 
 impl Setup {
@@ -876,8 +879,6 @@ impl Window {
             .title("Linux Buddy Settings")
             .default_width(600)
             .default_height(720)
-            .width_request(420)
-            .height_request(300)
             .hide_on_close(true)
             .build();
         let this = Rc::new(Self {
@@ -962,21 +963,6 @@ impl Window {
         let view = adw::ToolbarView::builder().content(&self.pages).build();
         view.add_top_bar(&adw::HeaderBar::builder().title_widget(&switcher).build());
         self.window.set_content(Some(&view));
-        // Where the names of the voices don't fit side by side, they go below each other. The
-        // limit grows with the size of the text.
-        let narrow = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-            adw::BreakpointConditionLengthType::MaxWidth,
-            560.0,
-            adw::LengthUnit::Sp,
-        ));
-        for bar in &self.settings.voices {
-            narrow.add_setter(
-                bar,
-                "orientation",
-                Some(&gtk::Orientation::Vertical.to_value()),
-            );
-        }
-        self.window.add_breakpoint(narrow);
     }
 
     pub fn update(&self, update: Update) {
